@@ -1,26 +1,25 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  ShoppingBag,
-  Truck,
-  CreditCard,
-  GraduationCap,
-  HeartPulse,
-  Building,
-  Briefcase,
-  Layers,
-  Code2,
-  CheckCircle2,
-  ArrowRight,
-  Sparkles,
-} from 'lucide-react'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  ShoppingBagIcon as ShoppingBag,
+  TruckIcon as Truck,
+  CreditCardIcon as CreditCard,
+  AcademicCapIcon as GraduationCap,
+  HeartIcon as HeartPulse,
+  BuildingOfficeIcon as Building,
+  BriefcaseIcon as Briefcase,
+  Square3Stack3DIcon as Layers,
+  CodeBracketIcon as Code2,
+  CheckCircleIcon as CheckCircle2,
+  ArrowRightIcon as ArrowRight,
+} from '@heroicons/react/24/outline'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
 
 const INDUSTRIES = [
   {
     name: 'E-commerce & Retail',
     icon: ShoppingBag,
-    color: '#375a8a',
+    color: '#0a74cc',
     image: '/img/retail-1.webp',
     challenge:
       'High cart abandonment, chaotic inventory tracking across multiple branches, manual WhatsApp receipt verification, and order fulfillment errors.',
@@ -120,55 +119,13 @@ const INDUSTRIES = [
 
 export default function Industries() {
   return (
-    <div className="space-y-24 sm:space-y-32 pb-24">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-4 shadow-2xs"
-              >
-                <Sparkles className="size-3.5" />
-                <span>Vertical Domain Architectures</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Technology Solutions Designed Around Your Business Model
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                Technology should fit your operational workflow—not the other way around. We design system architectures,
-                databases, and automated workflows tailored to the specific economics and operational realities of your industry.
-              </motion.p>
-            </div>
-
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Sector-Specific Engineering"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="space-y-20 sm:space-y-28 pb-24">
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Vertical Domain Architectures"
+        title="Technology Solutions Designed Around Your Business Model"
+        subtitle="Technology should fit your operational workflow—not the other way around. We design system architectures, databases, and automated workflows tailored to the specific economics and operational realities of your industry."
+      />
 
       {/* Industries Grid with Photographic Headers */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
@@ -182,7 +139,7 @@ export default function Industries() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.35, delay: (idx % 3) * 0.1 }}
-                className="theme-card group flex flex-col justify-between overflow-hidden rounded-3xl shadow-xl transition-all duration-300 hover:-translate-y-1"
+                className="bg-[#f4f5f7] dark:bg-[#0e1629] group flex flex-col justify-between overflow-hidden rounded-3xl shadow-xs transition-all duration-300 hover:-translate-y-1"
               >
                 <div>
                   {/* Photo Header */}
@@ -208,28 +165,28 @@ export default function Industries() {
                   </div>
 
                   <div className="p-6 space-y-4">
-                    <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3.5">
-                      <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-rose-500 mb-1">
+                    <div className="rounded-2xl bg-white dark:bg-[#080d1a] p-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">
                         Common Bottleneck
                       </p>
                       <p className="text-xs theme-muted leading-relaxed font-normal">{ind.challenge}</p>
                     </div>
 
-                    <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5">
-                      <p className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-500 mb-1">
+                    <div className="rounded-2xl bg-[#0a74cc]/10 p-4">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff] mb-1">
                         Aqivo Architecture
                       </p>
                       <p className="text-xs theme-muted leading-relaxed font-normal">{ind.solution}</p>
                     </div>
 
                     <div>
-                      <p className="text-[11px] font-mono font-bold uppercase tracking-wider theme-muted mb-2">
+                      <p className="text-[11px] font-bold uppercase tracking-wider theme-muted mb-2">
                         Key Capabilities
                       </p>
-                      <ul className="space-y-1.5 text-xs theme-muted font-mono">
+                      <ul className="space-y-1.5 text-xs theme-muted">
                         {ind.capabilities.map((cap) => (
                           <li key={cap} className="flex items-center gap-2">
-                            <CheckCircle2 className="size-3.5 text-[#375a8a] shrink-0" />
+                            <CheckCircle2 className="size-3.5 text-[#0a74cc] shrink-0" />
                             <span>{cap}</span>
                           </li>
                         ))}
@@ -242,7 +199,7 @@ export default function Industries() {
                   <div className="pt-4">
                     <Link
                       to={`/contact?industry=${encodeURIComponent(ind.name)}`}
-                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#375a8a] hover:underline transition-colors"
+                      className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0a74cc] hover:underline transition-colors"
                     >
                       <span>Discuss {ind.name} architecture</span>
                       <ArrowRight className="size-3.5 transition-transform group-hover:translate-x-1" />
@@ -257,7 +214,7 @@ export default function Industries() {
 
       {/* Domain Consultation CTA */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="rounded-3xl border border-slate-700/40 bg-[#0f172a] dark:bg-[#0a0f1d] p-8 sm:p-14 text-center text-white shadow-2xl relative overflow-hidden">
+        <div className="rounded-3xl bg-[#0a74cc] dark:bg-[#04111f] p-8 sm:p-14 text-center text-white shadow-sm relative overflow-hidden">
           <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">Operating in a Highly Specialized Sector?</h2>
           <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-white/95 font-normal">
             If your industry has bespoke regulatory requirements, proprietary hardware integrations, or specialized
@@ -266,7 +223,7 @@ export default function Industries() {
           <div className="mt-8 flex justify-center">
             <Link
               to="/contact"
-              className="rounded-full bg-white text-[#09090b] px-8 py-3.5 text-sm sm:text-base font-bold shadow-xl transition hover:bg-zinc-100 hover:scale-105 active:scale-95"
+              className="rounded-full bg-[#d2ff3a] text-[#0f172a] px-8 py-3.5 text-sm sm:text-base font-bold shadow-xs transition hover:bg-[#dcff63] hover:scale-105 active:scale-95"
             >
               Start Industry Discovery
             </Link>

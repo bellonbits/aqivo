@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
-import { Sun, Moon } from 'lucide-react'
+import { SunIcon as Sun, MoonIcon as Moon } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/cn'
 
 export type Theme = 'dark' | 'light'
@@ -90,7 +90,7 @@ export function ThemeToggle({ className }: { className?: string }) {
         {isDark ? (
           <Sun className="size-4.5 text-amber-300" />
         ) : (
-          <Moon className="size-4.5 text-[#375a8a]" />
+          <Moon className="size-4.5 text-[#0a74cc]" />
         )}
       </motion.div>
     </button>

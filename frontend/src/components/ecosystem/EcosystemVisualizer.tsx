@@ -1,19 +1,19 @@
 import { useState } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Lightbulb,
-  Compass,
-  Code2,
-  Database,
-  Bot,
-  Users,
-  TrendingUp,
-  ArrowRight,
-  CheckCircle2,
-  Sparkles,
-  ShieldCheck,
-  Cpu,
-} from 'lucide-react'
+  LightBulbIcon as Lightbulb,
+  MapIcon as Compass,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Bot,
+  UsersIcon as Users,
+  PresentationChartBarIcon as TrendingUp,
+  ArrowRightIcon as ArrowRight,
+  CheckCircleIcon as CheckCircle2,
+  SparklesIcon as Sparkles,
+  ShieldCheckIcon as ShieldCheck,
+  CpuChipIcon as Cpu,
+} from '@heroicons/react/24/outline'
 import { cn } from '@/lib/cn'
 
 export interface EcosystemStage {
@@ -204,8 +204,8 @@ export function EcosystemVisualizer() {
       {/* Top Header */}
       <div className="flex flex-col items-start justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-6 sm:flex-row sm:items-center">
         <div>
-          <div className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 px-3 py-1 text-xs font-semibold text-[#375a8a] dark:text-[#8ea9d4] border border-[#375a8a]/25">
-            <Sparkles className="size-3.5 text-[#375a8a] dark:text-[#8ea9d4]" />
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#0a74cc]/10 px-3 py-1 text-xs font-semibold text-[#0a74cc] dark:text-[#7fb7ff] border border-[#0a74cc]/25">
+            <Sparkles className="size-3.5 text-[#0a74cc] dark:text-[#7fb7ff]" />
             <span>Interactive Technology Ecosystem</span>
           </div>
           <h3 className="mt-2 text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">
@@ -238,7 +238,7 @@ export function EcosystemVisualizer() {
                   className={cn(
                     'group relative flex flex-col items-center rounded-2xl p-3 sm:p-3.5 transition-all duration-200 w-full text-center shrink-0 min-w-[90px]',
                     isSelected
-                      ? 'bg-[#375a8a] text-white shadow-md border-2 border-[#375a8a]'
+                      ? 'bg-[#0a74cc] text-white shadow-md border-2 border-[#0a74cc]'
                       : 'theme-pill-inactive'
                   )}
                 >
@@ -309,7 +309,7 @@ export function EcosystemVisualizer() {
                   <activeStage.icon className="size-6" />
                 </div>
                 <div>
-                  <span className="text-xs font-bold uppercase tracking-wider text-[#375a8a] dark:text-[#8ea9d4]">
+                  <span className="text-xs font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff]">
                     Phase {activeStage.number} — {activeStage.label}
                   </span>
                   <h4 className="text-xl font-bold text-slate-900 dark:text-white sm:text-2xl">{activeStage.title}</h4>
@@ -323,13 +323,13 @@ export function EcosystemVisualizer() {
               {/* Questions Answered */}
               <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 p-4 shadow-2xs">
                 <h5 className="text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-zinc-200 mb-3 flex items-center gap-1.5">
-                  <ShieldCheck className="size-4 text-[#375a8a] dark:text-[#8ea9d4]" />
+                  <ShieldCheck className="size-4 text-[#0a74cc] dark:text-[#7fb7ff]" />
                   <span>Strategic Questions Solved</span>
                 </h5>
                 <ul className="space-y-2">
                   {activeStage.keyQuestions.map((q, i) => (
                     <li key={i} className="flex items-start gap-2.5 text-xs sm:text-sm text-slate-700 dark:text-zinc-300">
-                      <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#375a8a]/15 text-[10px] font-bold text-[#375a8a] dark:text-[#8ea9d4] mt-0.5">
+                      <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-[#0a74cc]/15 text-[10px] font-bold text-[#0a74cc] dark:text-[#7fb7ff] mt-0.5">
                         ?
                       </span>
                       <span>{q}</span>
@@ -361,10 +361,10 @@ export function EcosystemVisualizer() {
             <div className="flex flex-col justify-between space-y-5 rounded-2xl bg-[#0f172a] border border-slate-800 p-6 text-slate-100 shadow-md">
               <div className="space-y-4">
                 <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-                  <span className="text-xs font-semibold uppercase tracking-wider text-[#8ea9d4]">
+                  <span className="text-xs font-semibold uppercase tracking-wider text-[#7fb7ff]">
                     Technology & Stack Capabilities
                   </span>
-                  <Cpu className="size-4 text-[#8ea9d4]" />
+                  <Cpu className="size-4 text-[#7fb7ff]" />
                 </div>
 
                 <div className="flex flex-wrap gap-1.5">
@@ -386,8 +386,8 @@ export function EcosystemVisualizer() {
                 </div>
               </div>
 
-              <div className="rounded-xl bg-[#375a8a]/15 border border-[#375a8a]/30 p-4">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-[#8ea9d4]">Validated Outcome</p>
+              <div className="rounded-xl bg-[#0a74cc]/15 border border-[#0a74cc]/30 p-4">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-[#7fb7ff]">Validated Outcome</p>
                 <p className="mt-1 text-xs text-slate-300 leading-relaxed">{activeStage.outcome}</p>
               </div>
             </div>

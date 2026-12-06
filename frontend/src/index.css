@@ -21,8 +21,8 @@
   --color-bad: #ef4444;
   --color-info: #375a8a;
   --radius-card: 20px;
-  --color-brand: #375a8a;
-  --color-brand-2: #2c476f;
+  --color-brand: #0a74cc;
+  --color-brand-2: #085da6;
   --color-navy: #0f172a;
   --color-sky: #080d1a;
 }
@@ -66,7 +66,7 @@
   }
 
   :focus-visible {
-    outline: 2px solid #375a8a;
+    outline: 2px solid #0a74cc;
     outline-offset: 2px;
   }
 
@@ -75,7 +75,7 @@
   }
 
   ::selection {
-    background: #375a8a;
+    background: #0a74cc;
     color: #ffffff;
   }
 }
@@ -136,8 +136,8 @@
     transition: all 0.2s ease;
   }
   .theme-card:hover {
-    border-color: #375a8a;
-    box-shadow: 0 4px 16px rgba(55, 90, 138, 0.08);
+    border-color: #0a74cc;
+    box-shadow: 0 4px 16px rgba(10, 116, 204, 0.08);
   }
   html.dark .theme-card {
     background-color: #0e1629;
@@ -258,15 +258,15 @@
     color: #94a3b8;
   }
 
-  /* Solid Buttons - Dim Refined Colors */
+  /* Solid Buttons - Sky & Lime System */
   .btn-brand {
-    background: #375a8a;
+    background: #0a74cc;
     color: #ffffff;
     font-weight: 600;
     transition: all 0.2s ease;
   }
   .btn-brand:hover {
-    background: #2c476f;
+    background: #085da6;
   }
 
   .btn-dark {
@@ -294,9 +294,9 @@
   }
 
   .banner-brand {
-    background: #0d182e;
+    background: #0a74cc;
     color: #ffffff;
-    border: 1px solid rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
   }
 
   .banner-navy {

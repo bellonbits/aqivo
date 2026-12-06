@@ -2,18 +2,17 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Sparkles,
-  ArrowRight,
-  Code2,
-  Database,
-  Bot,
-  Cloud,
-  Users,
-  Compass,
-  Clock,
-  ChevronDown,
-} from 'lucide-react'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  ArrowRightIcon as ArrowRight,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Bot,
+  CloudIcon as Cloud,
+  UsersIcon as Users,
+  MapIcon as Compass,
+  ClockIcon as Clock,
+  ChevronDownIcon as ChevronDown,
+} from '@heroicons/react/24/outline'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
 import { cn } from '@/lib/cn'
 
 const INSIGHTS = [
@@ -89,55 +88,13 @@ export default function Insights() {
   const [selectedPost, setSelectedPost] = useState<string | null>(null)
 
   return (
-    <div className="space-y-24 sm:space-y-32 pb-24">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-4 shadow-2xs"
-              >
-                <Sparkles className="size-3.5" />
-                <span>Engineering & Strategy Perspectives</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Strategic Insights for Technical Founders & Executives
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                Clear, pragmatic frameworks on software engineering, database design, applied artificial intelligence, and
-                building durable technology foundations. No marketing fluff.
-              </motion.p>
-            </div>
-
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Pragmatic Architectural Thinking"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="space-y-20 sm:space-y-28 pb-24">
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Engineering & Strategy Perspectives"
+        title="Strategic Insights for Technical Founders & Executives"
+        subtitle="Clear, pragmatic frameworks on software engineering, database design, applied artificial intelligence, and building durable technology foundations. No marketing fluff."
+      />
 
       {/* Articles Grid */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
@@ -153,11 +110,11 @@ export default function Insights() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.35, delay: (idx % 3) * 0.1 }}
-                className="theme-card flex flex-col justify-between rounded-3xl p-6 sm:p-8 shadow-xl transition-all duration-300 group"
+                className="bg-[#f4f5f7] dark:bg-[#0e1629] flex flex-col justify-between rounded-3xl p-6 sm:p-8 shadow-xs transition-all duration-300 group"
               >
                 <div>
                   <div className="flex items-center justify-between text-xs theme-muted mb-4 font-mono">
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#375a8a]/10 px-2.5 py-0.5 font-bold text-[#375a8a] border border-[#375a8a]/30">
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0a74cc]/10 px-2.5 py-0.5 font-bold text-[#0a74cc] border border-[#0a74cc]/30">
                       <Icon className="size-3.5" />
                       <span>{post.category}</span>
                     </span>
@@ -182,8 +139,8 @@ export default function Insights() {
                         transition={{ duration: 0.2 }}
                         className="overflow-hidden"
                       >
-                        <div className="mt-4 rounded-xl border border-[#375a8a]/30 bg-[#375a8a]/10 p-4 text-xs space-y-2">
-                          <p className="font-bold text-[#375a8a] uppercase tracking-wider text-[11px] font-mono">
+                        <div className="mt-4 rounded-xl border border-[#0a74cc]/30 bg-[#0a74cc]/10 p-4 text-xs space-y-2">
+                          <p className="font-bold text-[#0a74cc] uppercase tracking-wider text-[11px] font-mono">
                             The Aqivo Principle
                           </p>
                           <p className="leading-relaxed font-normal">{post.summary}</p>
@@ -197,7 +154,7 @@ export default function Insights() {
                   <button
                     type="button"
                     onClick={() => setSelectedPost(isOpen ? null : post.slug)}
-                    className="text-xs font-bold text-[#375a8a] hover:underline inline-flex items-center gap-1 transition cursor-pointer"
+                    className="text-xs font-bold text-[#0a74cc] hover:underline inline-flex items-center gap-1 transition cursor-pointer"
                   >
                     <span>{isOpen ? 'Collapse takeaway' : 'Read key takeaway'}</span>
                     <ChevronDown className={cn('size-3.5 transition-transform duration-200', isOpen && 'rotate-180')} />
@@ -205,7 +162,7 @@ export default function Insights() {
 
                   <Link
                     to={`/contact?topic=${encodeURIComponent(post.title)}`}
-                    className="text-xs theme-muted hover:text-[#375a8a] font-mono transition"
+                    className="text-xs theme-muted hover:text-[#0a74cc] font-mono transition"
                   >
                     Discuss topic →
                   </Link>
@@ -218,7 +175,7 @@ export default function Insights() {
 
       {/* Advisory Newsletter / Call Box */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="rounded-3xl border border-slate-700/40 bg-[#0f172a] dark:bg-[#0a0f1d] p-8 sm:p-14 text-center text-white shadow-2xl relative overflow-hidden">
+        <div className="rounded-3xl bg-[#0a74cc] dark:bg-[#04111f] p-8 sm:p-14 text-center text-white shadow-sm relative overflow-hidden">
           <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">Have a Specific Architecture Challenge?</h2>
           <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-white/95 font-normal">
             Our senior engineering partners review software design, database schemas, and AI roadmaps directly with
@@ -227,7 +184,7 @@ export default function Insights() {
           <div className="mt-8">
             <Link
               to="/contact"
-              className="rounded-full bg-white text-[#09090b] px-8 py-3.5 text-sm sm:text-base font-bold shadow-xl transition hover:bg-zinc-100 hover:scale-105 active:scale-95 inline-flex items-center gap-2"
+              className="rounded-full bg-[#d2ff3a] text-[#0f172a] px-8 py-3.5 text-sm sm:text-base font-bold shadow-xs transition hover:bg-[#dcff63] hover:scale-105 active:scale-95 inline-flex items-center gap-2"
             >
               <span>Schedule Architecture Review</span>
               <ArrowRight className="size-4" />

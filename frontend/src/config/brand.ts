@@ -18,15 +18,17 @@ export const brand = {
     logo: '/brand/aqivo-logo.png',
     logoWhite: '/brand/aqivo-logo-white.png',
     mark: '/brand/aqivo-mark.png',
+    markWhite: '/brand/aqivo-mark-white.png',
     favicon: '/favicon.ico',
     faviconSvg: '/favicon.svg',
     touchIcon: '/apple-touch-icon.png',
     ogImage: '/brand/aqivo-og.png',
   },
   colors: {
-    primary: '#375A8A', // Dim Refined Slate Cobalt
-    secondary: '#2C476F',
-    navy: '#0F172A', // Dim Brand Navy
+    primary: '#0A74CC', // Sky Azure Blue
+    secondary: '#4DB8FF',
+    accent: '#D2FF3A', // Lime Chartreuse
+    navy: '#0F172A',
     background: '#080D1A',
     white: '#FFFFFF',
     text: '#E2E8F0',

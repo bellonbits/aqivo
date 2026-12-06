@@ -2,19 +2,18 @@ import { useState, useEffect } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  Sparkles,
-  ArrowRight,
-  CheckCircle2,
-  Building2,
-  Mail,
-  Code2,
-  Database,
-  Bot,
-  Cloud,
-  Users,
-  Compass,
-} from 'lucide-react'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  ArrowRightIcon as ArrowRight,
+  CheckCircleIcon as CheckCircle2,
+  BuildingOffice2Icon as Building2,
+  EnvelopeIcon as Mail,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Bot,
+  CloudIcon as Cloud,
+  UsersIcon as Users,
+  MapIcon as Compass,
+} from '@heroicons/react/24/outline'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
 import { cn } from '@/lib/cn'
 
 const CATEGORIES = [
@@ -77,67 +76,25 @@ export default function Contact() {
 
   return (
     <div className="space-y-20 sm:space-y-28 pb-24">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-4 shadow-2xs"
-              >
-                <Sparkles className="size-3.5" />
-                <span>Direct Engineering Consultation</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Let's Build What Your Business Needs Next.
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                Tell us about your product vision, architecture bottlenecks, or data challenges. Every inquiry is reviewed
-                directly by a senior technology partner.
-              </motion.p>
-            </div>
-
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Direct Senior Engineer Review"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Direct Engineering Consultation"
+        title="Let's Build What Your Business Needs Next."
+        subtitle="Tell us about your product vision, architecture bottlenecks, or data challenges. Every inquiry is reviewed directly by a senior technology partner."
+      />
 
       {/* Discovery Form Container */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
         <div className="grid gap-12 lg:grid-cols-[1.5fr_1fr]">
           {/* Form / Success Card */}
-          <div className="theme-card rounded-3xl p-6 sm:p-10 shadow-2xl">
+          <div className="bg-[#f4f5f7] dark:bg-[#0e1629] rounded-3xl p-6 sm:p-10 shadow-sm">
             {submitted ? (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 className="py-12 text-center space-y-6"
               >
-                <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#375a8a]/20 text-[#375a8a] border border-[#375a8a]/30">
+                <div className="mx-auto grid size-16 place-items-center rounded-full bg-[#0a74cc]/20 text-[#0a74cc] border border-[#0a74cc]/30">
                   <CheckCircle2 className="size-8" />
                 </div>
                 <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">
@@ -148,7 +105,7 @@ export default function Contact() {
                   team has received your project details for <strong className="text-inherit">{company || 'your business'}</strong>.
                 </p>
                 <div className="mx-auto max-w-md rounded-2xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-5 text-left text-xs text-slate-700 dark:text-zinc-300 space-y-2">
-                  <p className="font-bold text-[#375a8a] font-mono uppercase tracking-wider text-[11px]">Next Steps</p>
+                  <p className="font-bold text-[#0a74cc] font-mono uppercase tracking-wider text-[11px]">Next Steps</p>
                   <p>1. A senior engineer will review your requirements against our feasibility frameworks.</p>
                   <p>2. We will follow up via email ({email}) within 24 business hours to schedule an initial architecture discovery call.</p>
                   <p>3. Zero sales pressure—just direct technical evaluation and actionable guidance.</p>
@@ -166,7 +123,7 @@ export default function Contact() {
                 {/* 1. Category Selection */}
                 <div>
                   <label className="block text-xs font-mono font-bold uppercase tracking-wider theme-muted mb-3">
-                    1. Primary Area of Interest <span className="text-[#375a8a]">*</span>
+                    1. Primary Area of Interest <span className="text-[#0a74cc]">*</span>
                   </label>
                   <div className="grid gap-2.5 sm:grid-cols-2">
                     {CATEGORIES.map((cat) => {
@@ -180,14 +137,14 @@ export default function Contact() {
                           className={cn(
                             'flex items-center gap-3 rounded-2xl border p-3.5 text-left transition-all cursor-pointer',
                             isSelected
-                              ? 'border-[#375a8a] bg-[#375a8a]/15 text-[#375a8a] ring-1 ring-[#375a8a]'
+                              ? 'border-[#0a74cc] bg-[#0a74cc]/15 text-[#0a74cc] ring-1 ring-[#0a74cc]'
                               : 'theme-pill-inactive'
                           )}
                         >
                           <div
                             className={cn(
                               'grid size-8 place-items-center rounded-xl shrink-0 transition-colors',
-                              isSelected ? 'bg-[#375a8a] text-white' : 'bg-slate-200 dark:bg-white/10 text-inherit'
+                              isSelected ? 'bg-[#0a74cc] text-white' : 'bg-slate-200 dark:bg-white/10 text-inherit'
                             )}
                           >
                             <Icon className="size-4" />
@@ -207,7 +164,7 @@ export default function Contact() {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div>
                       <label htmlFor="contact-name" className="block text-xs font-medium theme-muted mb-1">
-                        Your Full Name <span className="text-[#375a8a]">*</span>
+                        Your Full Name <span className="text-[#0a74cc]">*</span>
                       </label>
                       <input
                         id="contact-name"
@@ -222,7 +179,7 @@ export default function Contact() {
 
                     <div>
                       <label htmlFor="contact-company" className="block text-xs font-medium theme-muted mb-1">
-                        Company or Project Name <span className="text-[#375a8a]">*</span>
+                        Company or Project Name <span className="text-[#0a74cc]">*</span>
                       </label>
                       <input
                         id="contact-company"
@@ -237,7 +194,7 @@ export default function Contact() {
 
                     <div>
                       <label htmlFor="contact-email" className="block text-xs font-medium theme-muted mb-1">
-                        Work Email Address <span className="text-[#375a8a]">*</span>
+                        Work Email Address <span className="text-[#0a74cc]">*</span>
                       </label>
                       <input
                         id="contact-email"
@@ -309,7 +266,7 @@ export default function Contact() {
                 <div className="space-y-4">
                   <div>
                     <label htmlFor="project-description" className="block text-xs font-mono font-bold uppercase tracking-wider theme-muted mb-1">
-                      What Are You Looking to Build or Solve? <span className="text-[#375a8a]">*</span>
+                      What Are You Looking to Build or Solve? <span className="text-[#0a74cc]">*</span>
                     </label>
                     <textarea
                       id="project-description"
@@ -342,7 +299,7 @@ export default function Contact() {
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="btn-brand w-full flex items-center justify-center gap-2 rounded-full py-4 text-sm sm:text-base font-bold shadow-xl transition hover:scale-[1.01] active:scale-95 disabled:opacity-70 cursor-pointer"
+                    className="btn-brand w-full flex items-center justify-center gap-2 rounded-full py-4 text-sm sm:text-base font-bold shadow-xs transition hover:scale-[1.01] active:scale-95 disabled:opacity-70 cursor-pointer"
                   >
                     {isSubmitting ? (
                       <span>Transmitting Discovery Brief...</span>
@@ -363,26 +320,26 @@ export default function Contact() {
 
           {/* Consultation Guarantees & Direct Info */}
           <div className="space-y-6">
-            <div className="theme-card rounded-3xl p-6 sm:p-8 shadow-xl space-y-4">
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#375a8a]">
+            <div className="bg-[#f4f5f7] dark:bg-[#0e1629] rounded-3xl p-6 sm:p-8 shadow-xs space-y-4">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#0a74cc]">
                 Direct Engagement
               </span>
               <h3 className="text-xl font-bold text-slate-900 dark:text-white">What to Expect on Your Discovery Call</h3>
               <ul className="space-y-3 text-xs sm:text-sm theme-muted leading-relaxed">
                 <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0 mt-0.5" />
                   <span>
                     <strong className="text-inherit">Zero Aggressive Sales:</strong> You speak with software architects and technical strategists, not commission-based quota reps.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0 mt-0.5" />
                   <span>
                     <strong className="text-inherit">Actionable Feasibility Review:</strong> We analyze your stack, constraints, and cost projections transparently.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <CheckCircle2 className="size-4 text-emerald-500 shrink-0 mt-0.5" />
+                  <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0 mt-0.5" />
                   <span>
                     <strong className="text-inherit">Strict NDA & Confidentiality:</strong> Your proprietary concepts, source logic, and business metrics remain completely confidential.
                   </span>
@@ -391,18 +348,18 @@ export default function Contact() {
             </div>
 
             {/* Direct Contact info */}
-            <div className="theme-card-subtle rounded-3xl p-6 sm:p-8 space-y-4 shadow-xl">
-              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#375a8a]">
+            <div className="bg-white dark:bg-[#080d1a] rounded-3xl p-6 sm:p-8 space-y-4 shadow-xs">
+              <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#0a74cc]">
                 Direct Channels
               </span>
               <h4 className="text-lg font-bold text-slate-900 dark:text-white">Aqivo Advisory & Engineering</h4>
               <div className="space-y-2.5 text-xs theme-muted font-mono">
                 <p className="flex items-center gap-2">
-                  <Mail className="size-4 text-[#375a8a] shrink-0" />
+                  <Mail className="size-4 text-[#0a74cc] shrink-0" />
                   <span>info@aqivo.shop</span>
                 </p>
                 <p className="flex items-center gap-2">
-                  <Building2 className="size-4 text-[#375a8a] shrink-0" />
+                  <Building2 className="size-4 text-[#0a74cc] shrink-0" />
                   <span>Strategic Engineering, Data & AI Partner</span>
                 </p>
               </div>

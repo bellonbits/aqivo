@@ -2,11 +2,11 @@ import { useState, useEffect, type ReactNode } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Menu,
-  X,
-  ArrowRight,
-  ChevronRight,
-} from 'lucide-react'
+  Bars3Icon as Menu,
+  XMarkIcon as X,
+  ArrowRightIcon as ArrowRight,
+  ChevronRightIcon as ChevronRight,
+} from '@heroicons/react/24/outline'
 import { Logo } from '@/components/Logo'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useTheme, ThemeToggle } from '@/context/ThemeContext'
@@ -214,32 +214,44 @@ export function PublicFooter() {
   const isDark = theme === 'dark'
 
   return (
-    <footer
-      className={cn(
-        'relative mt-24 border-t pt-20 pb-12 overflow-hidden transition-colors duration-200',
-        isDark
-          ? 'border-white/10 bg-[#080d1a] text-slate-300'
-          : 'border-slate-200 bg-[#f8fafc] text-slate-700'
-      )}
-    >
-      {/* Subtle Grid Pattern in Footer */}
-      <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
+    <footer className="relative mt-16 w-full overflow-hidden bg-[#0a74cc] dark:bg-[#04111f] pt-20 pb-12 text-white transition-colors duration-300">
+      {/* Sky & Clouds Background Matching Header & Hero */}
+      <img
+        src={isDark ? '/img/theme/sky-clouds-dark.jpg' : '/img/theme/sky-clouds-hero.jpg'}
+        alt=""
+        aria-hidden="true"
+        loading="lazy"
+        decoding="async"
+        className={cn(
+          'absolute inset-0 size-full object-cover object-bottom select-none pointer-events-none transition-opacity duration-300',
+          isDark ? 'opacity-70' : 'opacity-45'
+        )}
+      />
+      <div
+        aria-hidden="true"
+        className={cn(
+          'absolute inset-0 pointer-events-none transition-colors duration-300',
+          isDark
+            ? 'bg-gradient-to-b from-[#020813]/85 via-[#04111f]/75 to-[#020813]/92'
+            : 'bg-gradient-to-b from-[#045096]/90 via-[#0766bc]/80 to-[#06529a]/92'
+        )}
+      />
 
       <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8 md:px-10">
         {/* Top Section: Newsletter & Brand */}
-        <div className={cn('grid gap-12 lg:grid-cols-[1.5fr_1fr_1fr_1fr] pb-16 border-b', isDark ? 'border-white/10' : 'border-slate-200')}>
+        <div className="grid gap-12 lg:grid-cols-[1.5fr_1fr_1fr_1fr] pb-16 border-b border-white/20">
           <div className="space-y-4">
             <Link to="/" className="inline-block" aria-label="Aqivo Home">
-              <Logo size="lg" dark={isDark} />
+              <Logo size="lg" dark={true} />
             </Link>
-            <p className={cn('max-w-sm text-xs sm:text-sm leading-relaxed font-normal', isDark ? 'text-slate-400' : 'text-slate-600')}>
+            <p className="max-w-sm text-xs sm:text-sm leading-relaxed font-normal text-white/85">
               Aqivo is the strategic technology partner for startups and growing businesses. We design, build, and scale
               software, data, and AI systems while creating the technical foundations and teams required for long-term growth.
             </p>
 
             {/* Newsletter input */}
             <div className="pt-2 max-w-sm">
-              <p className={cn('text-xs font-semibold uppercase tracking-wider mb-2', isDark ? 'text-zinc-300' : 'text-slate-700')}>
+              <p className="text-xs font-semibold uppercase tracking-wider mb-2 text-white/90">
                 Engineering & Architecture Insights
               </p>
               <form
@@ -247,23 +259,17 @@ export function PublicFooter() {
                   e.preventDefault()
                   alert('Thank you for subscribing to Aqivo Engineering Insights.')
                 }}
-                className={cn(
-                  'flex items-center gap-2 rounded-full border p-1.5 backdrop-blur-md focus-within:border-[#375a8a]',
-                  isDark ? 'border-white/15 bg-white/5' : 'border-slate-300 bg-white shadow-xs'
-                )}
+                className="flex items-center gap-2 rounded-full border border-white/25 bg-white/15 p-1.5 backdrop-blur-md focus-within:border-[#d2ff3a]"
               >
                 <input
                   type="email"
                   required
                   placeholder="Enter work email..."
-                  className={cn(
-                    'flex-1 bg-transparent px-3 text-xs outline-none',
-                    isDark ? 'text-white placeholder-zinc-500' : 'text-[#0f172a] placeholder-slate-400'
-                  )}
+                  className="flex-1 bg-transparent px-3 text-xs text-white placeholder-white/65 outline-none"
                 />
                 <button
                   type="submit"
-                  className="rounded-full bg-brand px-4 py-2 text-xs font-bold text-white hover:brightness-110 transition shrink-0 uppercase tracking-wider shadow-sm"
+                  className="rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] px-4 py-2 text-xs font-bold text-[#0f172a] transition shrink-0 uppercase tracking-wider shadow-sm cursor-pointer"
                 >
                   Subscribe
                 </button>
@@ -273,37 +279,37 @@ export function PublicFooter() {
 
           {/* Column 1: Capabilities */}
           <div>
-            <h4 className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-zinc-200' : 'text-[#0f172a]')}>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">
               Capabilities
             </h4>
-            <ul className={cn('mt-4 space-y-2.5 text-xs', isDark ? 'text-zinc-400' : 'text-slate-600')}>
+            <ul className="mt-4 space-y-2.5 text-xs text-white/80">
               <li>
-                <Link to="/solutions" className="hover:text-brand transition">
+                <Link to="/solutions" className="hover:text-[#d2ff3a] transition">
                   Technology Strategy & Roadmapping
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-brand transition">
+                <Link to="/services" className="hover:text-[#d2ff3a] transition">
                   Full-Lifecycle Engineering
                 </Link>
               </li>
               <li>
-                <Link to="/solutions" className="hover:text-brand transition">
+                <Link to="/solutions" className="hover:text-[#d2ff3a] transition">
                   Data Architecture & Pipelines
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-brand transition">
+                <Link to="/services" className="hover:text-[#d2ff3a] transition">
                   Applied AI & Intelligent Workflows
                 </Link>
               </li>
               <li>
-                <Link to="/solutions" className="hover:text-brand transition">
+                <Link to="/solutions" className="hover:text-[#d2ff3a] transition">
                   Scalability & Systems Modernization
                 </Link>
               </li>
               <li>
-                <Link to="/services" className="hover:text-brand transition">
+                <Link to="/services" className="hover:text-[#d2ff3a] transition">
                   Technical Due Diligence & Audits
                 </Link>
               </li>
@@ -312,37 +318,37 @@ export function PublicFooter() {
 
           {/* Column 2: Ecosystem & Products */}
           <div>
-            <h4 className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-zinc-200' : 'text-[#0f172a]')}>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">
               Products & Sectors
             </h4>
-            <ul className={cn('mt-4 space-y-2.5 text-xs', isDark ? 'text-zinc-400' : 'text-slate-600')}>
+            <ul className="mt-4 space-y-2.5 text-xs text-white/80">
               <li>
-                <Link to="/products" className="hover:text-brand transition">
+                <Link to="/products" className="hover:text-[#d2ff3a] transition">
                   Aqivo Store Platform
                 </Link>
               </li>
               <li>
-                <Link to="/industries" className="hover:text-brand transition">
+                <Link to="/industries" className="hover:text-[#d2ff3a] transition">
                   Fintech & Payments Infrastructure
                 </Link>
               </li>
               <li>
-                <Link to="/industries" className="hover:text-brand transition">
+                <Link to="/industries" className="hover:text-[#d2ff3a] transition">
                   Healthtech & Clinical Logistics
                 </Link>
               </li>
               <li>
-                <Link to="/industries" className="hover:text-brand transition">
+                <Link to="/industries" className="hover:text-[#d2ff3a] transition">
                   Commerce & Supply Chain
                 </Link>
               </li>
               <li>
-                <Link to="/industries" className="hover:text-brand transition">
+                <Link to="/industries" className="hover:text-[#d2ff3a] transition">
                   B2B SaaS Systems
                 </Link>
               </li>
               <li>
-                <Link to="/ethical-architecture" className="hover:text-brand transition">
+                <Link to="/ethical-architecture" className="hover:text-[#d2ff3a] transition">
                   Ethical Tech Architecture
                 </Link>
               </li>
@@ -351,32 +357,32 @@ export function PublicFooter() {
 
           {/* Column 3: Firm & Direct Contact */}
           <div>
-            <h4 className={cn('text-xs font-bold uppercase tracking-wider', isDark ? 'text-zinc-200' : 'text-[#0f172a]')}>
+            <h4 className="text-xs font-bold uppercase tracking-wider text-white">
               Company & Advisory
             </h4>
-            <ul className={cn('mt-4 space-y-2.5 text-xs', isDark ? 'text-zinc-400' : 'text-slate-600')}>
+            <ul className="mt-4 space-y-2.5 text-xs text-white/80">
               <li>
-                <Link to="/about" className="hover:text-brand transition">
+                <Link to="/about" className="hover:text-[#d2ff3a] transition">
                   Our Engineering Philosophy
                 </Link>
               </li>
               <li>
-                <Link to="/insights" className="hover:text-brand transition">
+                <Link to="/insights" className="hover:text-[#d2ff3a] transition">
                   Strategic Insights
                 </Link>
               </li>
               <li>
-                <Link to="/contact" className="hover:text-brand transition">
+                <Link to="/contact" className="hover:text-[#d2ff3a] transition">
                   Start a Conversation
                 </Link>
               </li>
               <li>
-                <a href="mailto:info@aqivo.shop" className="hover:text-brand transition">
+                <a href="mailto:info@aqivo.shop" className="hover:text-[#d2ff3a] transition">
                   info@aqivo.shop
                 </a>
               </li>
               <li>
-                <Link to="/login" className="hover:text-brand transition">
+                <Link to="/login" className="hover:text-[#d2ff3a] transition">
                   Client Portal
                 </Link>
               </li>
@@ -385,29 +391,24 @@ export function PublicFooter() {
         </div>
 
         {/* GIGANTIC WATERMARK TYPOGRAPHY: AQIVO */}
-        <div className="pt-16 sm:pt-24 pb-8 select-none pointer-events-none text-center">
-          <p
-            className={cn(
-              'font-editorial text-[18vw] font-black tracking-[0.14em] leading-none uppercase transition-colors',
-              isDark ? 'text-white/[0.04]' : 'text-[#0f172a]/[0.05]'
-            )}
-          >
+        <div className="pt-14 sm:pt-20 pb-6 select-none pointer-events-none text-center">
+          <p className="font-editorial text-[18vw] font-black tracking-[0.14em] leading-none uppercase text-white/[0.10]">
             AQIVO
           </p>
         </div>
 
         {/* Bottom Copyright Bar */}
-        <div className={cn('border-t pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs', isDark ? 'border-white/10 text-zinc-400' : 'border-slate-200 text-slate-500')}>
+        <div className="border-t border-white/20 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/80">
           <p>© {currentYear} Aqivo. All rights reserved. Strategic technology partner for startups & growing businesses.</p>
 
           <div className="flex items-center gap-6">
-            <Link to="/ethical-architecture" className="hover:text-brand transition">
+            <Link to="/ethical-architecture" className="hover:text-[#d2ff3a] transition">
               Ethical Architecture
             </Link>
-            <Link to="/products" className="hover:text-brand transition">
+            <Link to="/products" className="hover:text-[#d2ff3a] transition">
               Products
             </Link>
-            <Link to="/confidentiality-security" className="hover:text-brand transition">
+            <Link to="/confidentiality-security" className="hover:text-[#d2ff3a] transition">
               Confidentiality & Security
             </Link>
           </div>
@@ -419,8 +420,7 @@ export function PublicFooter() {
 
 export function PublicLayout({ children }: PublicLayoutProps) {
   return (
-    <div className="min-h-screen flex flex-col bg-white text-[#0f172a] dark:bg-[#080d1a] dark:text-zinc-100 selection:bg-[#375a8a] selection:text-white transition-colors duration-200">
-      <PublicNavbar />
+    <div className="min-h-screen flex flex-col bg-white text-[#0f172a] dark:bg-[#080d1a] dark:text-zinc-100 selection:bg-[#0a74cc] selection:text-white transition-colors duration-200">
       <main className="flex-1">{children}</main>
       <PublicFooter />
     </div>

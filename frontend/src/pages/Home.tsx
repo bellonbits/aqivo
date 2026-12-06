@@ -1,281 +1,272 @@
-import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import {
-  ArrowRight,
-  CheckCircle2,
-  ShoppingBag,
-  Sparkles,
-  ChevronRight,
-  Plus,
-  Minus,
-} from 'lucide-react'
-import { EcosystemVisualizer } from '@/components/ecosystem/EcosystemVisualizer'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  ArrowUpRightIcon as ArrowUpRight,
+  ChartPieIcon as PieChart,
+  LightBulbIcon as Lightbulb,
+  ChartBarIcon as BarChart2,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Bot,
+  CloudIcon as Cloud,
+  MapIcon as Compass,
+  BoltIcon as Zap,
+  GlobeAltIcon as Globe,
+  Square3Stack3DIcon as Layers,
+  CpuChipIcon as Cpu,
+  ShieldCheckIcon as ShieldCheck,
+  SparklesIcon as Sparkles,
+  RocketLaunchIcon as Rocket,
+  BuildingOffice2Icon as Building2,
+  BriefcaseIcon as Briefcase,
+} from '@heroicons/react/24/outline'
+import { StarIcon as Star } from '@heroicons/react/24/solid'
+import { SkyNavbar } from '@/components/layout/SkyHeader'
+import { CurvedCardCarousel } from '@/components/landing/CurvedCardCarousel'
+import { useTheme } from '@/context/ThemeContext'
 import { cn } from '@/lib/cn'
 
-const FEATURE_CARDS = [
-  {
-    title: 'Precision Architecture',
-    sub: 'Startup Technology Strategy',
-    desc: 'Systematic technical roadmaps, stack selection, and MVP scoping before heavy engineering commitments.',
-    image: '/img/theme/feature-target.webp',
-    tag: 'Strategy',
-  },
-  {
-    title: 'Modern Tech Stack',
-    sub: 'Full-Stack Software Engineering',
-    desc: 'Engineered with high-concurrency databases, clean API contracts, and modular production architectures.',
-    image: '/img/theme/feature-processor.webp',
-    tag: 'Engineering',
-  },
-  {
-    title: 'Practical AI & Data',
-    sub: 'Data Architecture & Applied AI',
-    desc: 'Practical AI agents, RAG on internal knowledge, and single-source-of-truth operational data warehouses.',
-    image: '/img/theme/feature-network.webp',
-    tag: 'Intelligence',
-  },
-  {
-    title: 'Engineered to Scale',
-    sub: 'Cloud Infrastructure & DevOps',
-    desc: 'Automated CI/CD pipelines, container orchestration, and zero-downtime infrastructure ready for growth.',
-    image: '/img/theme/feature-scale.webp',
-    tag: 'Scale',
-  },
+const PARTNER_LOGOS = [
+  { name: 'Aqivo Cloud', Icon: Layers },
+  { name: 'Vertex Core', Icon: Zap },
+  { name: 'KubeScale', Icon: Globe },
+  { name: 'DataMesh', Icon: Cpu },
+  { name: 'ShieldOps', Icon: ShieldCheck },
+  { name: 'NexaFlow', Icon: Sparkles },
 ]
 
-const SERVICES_LIST = [
+const SERVICES = [
   {
-    id: '01',
-    name: 'Startup Technology Strategy',
-    tagline: 'Start with the right technology decisions.',
-    desc: 'Feasibility analysis, product roadmapping, tech stack selection, and infrastructure cost modeling.',
-    link: '/services#strategy',
-  },
-  {
-    id: '02',
-    name: 'Software & Product Engineering',
-    tagline: 'From idea to production-ready software.',
-    desc: 'Web & mobile applications, multi-tenant SaaS platforms, custom enterprise systems, and high-throughput APIs.',
+    title: 'Software Engineering',
+    desc: 'Custom web applications, business platforms, enterprise systems and digital products designed around your operations.',
+    icon: Code2,
+    tone: 'bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white',
+    iconTone: 'bg-[#0a74cc] text-white',
     link: '/services#software',
   },
   {
-    id: '03',
-    name: 'Data Architecture & Intelligence',
-    tagline: 'Turn business data into better decisions.',
-    desc: 'Database schema design, ETL/ELT pipelines, data warehouses, real-time analytics, and executive KPI systems.',
+    title: 'Data & Business Intelligence',
+    desc: 'Turn business data into actionable insights through analytics, reporting, data engineering and intelligent dashboards.',
+    icon: Database,
+    tone: 'bg-[#0a74cc] text-white',
+    iconTone: 'bg-white text-[#0a74cc]',
     link: '/services#data',
   },
   {
-    id: '04',
-    name: 'Artificial Intelligence & Automation',
-    tagline: 'Build AI that creates real business value.',
-    desc: 'Retrieval-augmented generation (RAG), autonomous AI agents, customer support copilots, and document AI.',
+    title: 'Artificial Intelligence & Automation',
+    desc: 'Integrate AI, intelligent workflows and automation to reduce repetitive work and improve decision-making.',
+    icon: Bot,
+    tone: 'bg-[#d2ff3a] text-[#0f172a]',
+    iconTone: 'bg-[#0f172a] text-white',
     link: '/services#ai',
   },
   {
-    id: '05',
-    name: 'Cloud & Scalable Infrastructure',
-    tagline: 'Build technology that is ready to grow.',
-    desc: 'Cloud architecture (AWS/GCP), DevOps, CI/CD, database optimization, monitoring, and security hardening.',
-    link: '/services#infrastructure',
+    title: 'Technology Infrastructure',
+    desc: 'Cloud infrastructure, deployment, system architecture, cybersecurity and ongoing technical management.',
+    icon: Cloud,
+    tone: 'bg-[#111315] text-white',
+    iconTone: 'bg-[#d2ff3a] text-[#0f172a]',
+    link: '/services#cloud',
   },
   {
-    id: '06',
-    name: 'Technical Team Building & Fractional CTO',
-    tagline: 'Build the team behind your technology.',
-    desc: 'Fractional CTO advisory, technical hiring rubrics, candidate coding interviews, and engineering mentorship.',
-    link: '/services#teams',
+    title: 'Technology Consulting',
+    desc: 'Strategic technology planning, digital transformation, technical assessments and technology team development.',
+    icon: Compass,
+    tone: 'bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white lg:col-span-2',
+    iconTone: 'bg-[#4db8ff] text-white',
+    link: '/services#strategy',
   },
 ]
 
-const CAPABILITIES_STACK = [
+const WHY_AQIVO = [
+  {
+    title: 'Business-first thinking',
+    desc: 'Every solution starts with understanding your business.',
+  },
+  {
+    title: 'End-to-end delivery',
+    desc: 'From planning and architecture to development and deployment.',
+  },
+  {
+    title: 'Scalable solutions',
+    desc: 'Technology designed to grow with your organisation.',
+  },
+  {
+    title: 'Practical innovation',
+    desc: 'We apply AI and emerging technologies where they create real value.',
+  },
+  {
+    title: 'Long-term partnership',
+    desc: 'We support your technology beyond initial delivery.',
+  },
+]
+
+const PROCESS_STEPS = [
   {
     num: '01',
-    title: 'Build with confidence',
-    desc: 'Composable, modern architectures engineered for low maintenance and zero premature technical debt.',
+    title: 'Understand',
+    desc: 'We learn about your business, challenges and objectives.',
   },
   {
     num: '02',
-    title: 'Unified business data',
-    desc: 'Consolidated database models, real-time webhooks, and single-source-of-truth operational analytics.',
+    title: 'Strategise',
+    desc: 'We develop the right technology approach and implementation plan.',
   },
   {
     num: '03',
-    title: 'Scalable by design',
-    desc: 'Stateless API layers, connection pooling, and multi-region CDN caching for extreme concurrency.',
+    title: 'Build',
+    desc: 'We engineer, integrate and implement your solution.',
   },
   {
     num: '04',
-    title: 'Security & governance',
-    desc: 'Zero-trust access policies, encrypted secrets management, and automated vulnerability scanning.',
+    title: 'Optimise',
+    desc: 'We monitor, improve and support your technology as your business grows.',
   },
 ]
 
-const PRINCIPLES = [
+const AUDIENCE = [
   {
-    title: 'Deterministic Software',
-    desc: 'We engineer with strict typing, automated testing suites, and modular boundaries for lasting code quality.',
+    label: 'Startups',
+    desc: 'Startups building their first digital products.',
+    icon: Rocket,
   },
   {
-    title: 'Pragmatic Business AI',
-    desc: 'We never treat AI as a gimmick. We deploy AI only where it drives measurable ROI and operational efficiency.',
+    label: 'SMEs',
+    desc: 'SMEs looking to modernise their operations.',
+    icon: Briefcase,
   },
   {
-    title: 'Complete IP Ownership',
-    desc: '100% of all source code, database schemas, repository commits, and cloud configurations belong to you.',
+    label: 'Enterprises',
+    desc: 'Enterprises improving technology infrastructure.',
+    icon: Building2,
   },
   {
-    title: 'Long-Term Partnership',
-    desc: 'We support founders across the entire journey: from the first idea to production MVP, scaling, and team building.',
+    label: 'Data & AI Teams',
+    desc: 'Organisations adopting AI and data-driven decision-making.',
+    icon: Sparkles,
   },
 ]
 
-const FAQS = [
-  {
-    question: 'How is Aqivo different from a traditional digital agency?',
-    answer:
-      'Aqivo is a technology partner, software engineering consultancy, and systems architect. Traditional agencies focus on superficial marketing themes. We design, engineer, and scale complex software, data systems, databases, cloud infrastructure, practical AI pipelines, and technical teams that businesses run on.',
-  },
-  {
-    question: 'At what stage should a startup partner with Aqivo?',
-    answer:
-      'We engage with companies across the entire lifecycle: at the Idea stage (to validate feasibility, select tech stacks, and scope the MVP), at the MVP stage (to engineer production-ready software), at the Growth stage (to optimize performance and data infrastructure), and at the Scale stage (for AI automation and team building).',
-  },
-  {
-    question: 'How fast can Aqivo help build and launch a production MVP?',
-    answer:
-      'Most MVPs are scoped and shipped within 4 to 8 weeks. We eliminate non-essential complexity, design clean database schemas, build with battle-tested production stacks, and establish automated CI/CD from day one.',
-  },
-  {
-    question: 'How does Aqivo implement Artificial Intelligence?',
-    answer:
-      'We do not treat AI as a gimmick. We focus strictly on practical AI systems that solve measurable business bottlenecks—such as retrieval-augmented generation (RAG) on proprietary documents, AI-powered customer support agents, document intelligence, and workflow automation.',
-  },
-  {
-    question: 'Do we own 100% of the code, intellectual property, and infrastructure?',
-    answer:
-      'Yes, completely. 100% of all software, database schemas, repository commits, and cloud configurations belong exclusively to your company under strict confidentiality and IP assignment agreements.',
-  },
-]
+function StarRow() {
+  return (
+    <div className="flex items-center justify-center gap-1 text-[#facc15]" aria-label="5 out of 5 stars">
+      {Array.from({ length: 5 }).map((_, i) => (
+        <Star key={i} className="size-3.5 fill-current" />
+      ))}
+    </div>
+  )
+}
 
 export default function Home() {
-  const [activeService, setActiveService] = useState<number>(0)
-  const [openFaq, setOpenFaq] = useState<number | null>(0)
+  const { theme } = useTheme()
+  const isDark = theme === 'dark'
 
   return (
-    <div className="space-y-24 sm:space-y-36 pb-24 overflow-x-hidden selection:bg-[#375a8a] selection:text-white">
+    <div className="w-full overflow-x-clip bg-white dark:bg-[#080d1a] transition-colors duration-200">
       {/* =========================================================================
-          SECTION 1 — HERO SECTION (Matching Orange Gradient Banner & Showcase)
+          SECTION 1 — FULL-WIDTH SKY HERO WITH INTEGRATED NAV & CURVED ROTATING CARDS
           ========================================================================= */}
-      <section className="relative px-3 sm:px-6 pt-4 sm:pt-6">
-        <div className="relative mx-auto max-w-[1400px] overflow-hidden rounded-[32px] sm:rounded-[44px] bg-[#0f172a] border border-[#375a8a]/30 p-6 sm:p-12 md:p-16 shadow-2xl">
-          {/* Subtle Grid Lines Overlay */}
-          <div className="absolute inset-0 tech-grid-dark opacity-15 pointer-events-none" />
+      <section className="relative w-full overflow-hidden min-h-[760px] sm:min-h-[840px] flex flex-col justify-between bg-[#0a74cc] dark:bg-[#04111f] transition-colors duration-300">
+        <img
+          src={isDark ? '/img/theme/sky-clouds-dark.jpg' : '/img/theme/sky-clouds-hero.jpg'}
+          alt=""
+          aria-hidden="true"
+          fetchPriority="high"
+          decoding="async"
+          className="absolute inset-0 size-full object-cover object-bottom select-none pointer-events-none transition-opacity duration-300"
+        />
+        <div
+          aria-hidden="true"
+          className={cn(
+            'absolute inset-x-0 top-0 h-[55%] pointer-events-none transition-colors duration-300',
+            isDark
+              ? 'bg-gradient-to-b from-[#020813]/75 via-[#04111f]/35 to-transparent'
+              : 'bg-gradient-to-b from-[#034f96]/55 via-[#0766bc]/20 to-transparent'
+          )}
+        />
 
-          {/* Top Row: Headline on Left, Supporting Text & CTA on Right */}
-          <div className="relative z-10 grid gap-8 lg:grid-cols-[1.3fr_1fr] items-start">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-black/25 backdrop-blur-md px-3.5 py-1 text-xs font-semibold text-white/95 border border-white/20 mb-5">
-                <Sparkles className="size-3.5 text-[#375a8a]" />
-                <span>Strategic Technology Partner for Growing Businesses</span>
-              </div>
+        <SkyNavbar />
 
-              <h1 className="text-3xl sm:text-5xl md:text-6xl lg:text-[68px] font-extrabold tracking-tight text-white leading-[1.08] text-balance">
-                Building Digital Experiences That Create Real Business Growth
-              </h1>
+        {/* Center Hero Copy & CTAs */}
+        <div className="relative z-20 mx-auto max-w-4xl px-5 pt-6 sm:pt-10 text-center">
+          <motion.h1
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="text-4xl sm:text-6xl md:text-[62px] font-medium tracking-[-0.03em] text-white leading-[1.06]"
+          >
+            Build Smarter. Operate Better.
+            <br />
+            Scale Faster.
+          </motion.h1>
 
-              {/* Tagline numbers */}
-              <div className="mt-6 flex flex-wrap items-center gap-3 text-xs sm:text-sm font-semibold text-white/80">
-                <span className="flex items-center gap-1.5 bg-black/20 px-3 py-1 rounded-full border border-white/10">
-                  <span className="text-[#375a8a] font-mono">01</span> Strategy & Architecture
-                </span>
-                <span className="flex items-center gap-1.5 bg-black/20 px-3 py-1 rounded-full border border-white/10">
-                  <span className="text-[#375a8a] font-mono">02</span> Production Software
-                </span>
-                <span className="flex items-center gap-1.5 bg-black/20 px-3 py-1 rounded-full border border-white/10">
-                  <span className="text-[#375a8a] font-mono">03</span> Scalable Cloud & Data
-                </span>
-              </div>
-            </div>
+          <motion.p
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.1 }}
+            className="mx-auto mt-4 max-w-2xl text-xs sm:text-[15px] text-white/95 leading-relaxed font-normal"
+          >
+            Aqivo helps businesses transform ideas into powerful digital solutions through software engineering, data
+            intelligence, AI and technology infrastructure. We design, build and manage the technology that moves
+            businesses forward.
+          </motion.p>
 
-            <div className="space-y-6 lg:pt-6 lg:pl-6 flex flex-col justify-between h-full">
-              <p className="text-sm sm:text-base md:text-lg text-white/90 leading-relaxed font-normal">
-                From startup ideas and MVPs to scalable software, data infrastructure, AI systems, and technical teams,
-                Aqivo helps businesses build the technology foundations they need to grow.
-              </p>
-
-              <div>
-                <Link
-                  to="/contact"
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-white hover:bg-zinc-100 text-[#09090b] font-bold px-8 py-4 text-sm sm:text-base shadow-2xl transition-all hover:scale-[1.02] active:scale-95"
-                >
-                  <span>Talk to Our Team</span>
-                  <ArrowRight className="size-4" />
-                </Link>
-              </div>
-            </div>
-          </div>
-
-          {/* Bottom Showcase Gallery (Matching Image 1's horizontal screen cards) */}
-          <div className="relative z-10 mt-12 sm:mt-16 pt-8 border-t border-white/20">
-            <p className="text-xs font-bold uppercase tracking-wider text-white/70 mb-4">
-              Real-World Platform & Storefront Architecture
-            </p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4 overflow-hidden">
-              {[
-                { title: 'Storefront Commerce', img: '/img/retail-1.webp', tag: 'E-commerce' },
-                { title: 'Booking & Scheduling', img: '/img/spa-facial.webp', tag: 'Bookings' },
-                { title: 'Logistics Telemetry', img: '/img/professional-3.webp', tag: 'Logistics' },
-                { title: 'Restaurant Ordering', img: '/img/restaurant-1.webp', tag: 'Food & Bar' },
-                { title: 'Fitness & Memberships', img: '/img/fitness-1.webp', tag: 'Wellness' },
-              ].map((item, idx) => (
-                <div
-                  key={idx}
-                  className="group relative overflow-hidden rounded-2xl bg-black/40 border border-white/20 aspect-[4/3] shadow-lg transition-transform duration-300 hover:scale-[1.03]"
-                >
-                  <img
-                    src={item.img}
-                    alt={item.title}
-                    className="size-full object-cover transition-transform duration-700 group-hover:scale-110"
-                  />
-                  <div className="absolute inset-0 bg-black/60" />
-                  <div className="absolute bottom-2.5 left-2.5 right-2.5">
-                    <span className="text-[10px] font-bold text-[#375a8a] uppercase tracking-wider block">
-                      {item.tag}
-                    </span>
-                    <span className="text-xs font-bold text-white truncate block">
-                      {item.title}
-                    </span>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, delay: 0.18 }}
+            className="mt-7 flex flex-wrap items-center justify-center gap-3"
+          >
+            <Link
+              to="/services"
+              className="inline-flex items-center justify-center rounded-full bg-[#094e87]/75 hover:bg-[#094e87]/90 backdrop-blur-md border border-white/20 px-6 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition active:scale-95"
+            >
+              Explore Our Services
+            </Link>
+            <Link
+              to="/products"
+              className="inline-flex items-center justify-center rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-md border border-white/25 px-6 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition active:scale-95"
+            >
+              Products
+            </Link>
+            <Link
+              to="/contact"
+              className="inline-flex items-center gap-3 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-6 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
+            >
+              <span>Get Started</span>
+              <span className="grid size-8 place-items-center rounded-full bg-[#0f172a] text-white">
+                <ArrowUpRight className="size-4" />
+              </span>
+            </Link>
+          </motion.div>
         </div>
 
-        {/* Ghost Outline Watermark & 4 Pillars Strip Below Hero (Matching Image 1) */}
-        <div className="relative mx-auto max-w-7xl pt-10 sm:pt-14 text-center">
-          {/* Subtle Watermark */}
-          <p className="font-editorial text-[14vw] font-black tracking-[0.16em] text-slate-900/[0.04] dark:text-white/[0.04] uppercase select-none pointer-events-none leading-none -mb-8 sm:-mb-14">
-            AQIVO
-          </p>
+        {/* 3D Curved Rotating Cards & Rating */}
+        <div className="relative z-20 mt-8 sm:mt-10 pb-8 sm:pb-10">
+          <CurvedCardCarousel />
 
-          {/* 4 Pillars Strip */}
-          <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4">
-            {[
-              { num: '01', title: 'Strategy & Architecture' },
-              { num: '02', title: 'Production MVPs' },
-              { num: '03', title: 'Scalable Cloud & Data' },
-              { num: '04', title: 'Dedicated Tech Teams' },
-            ].map((p) => (
+          <div className="mt-5 text-center space-y-1.5">
+            <p className="text-[11px] sm:text-xs font-medium text-white/95 drop-shadow-xs">
+              Aqivo — Technology. Intelligence. Growth.
+            </p>
+            <StarRow />
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION 2 — LOGO MARQUEE STRIP
+          ========================================================================= */}
+      <section className="py-10 sm:py-12 border-b border-slate-100 dark:border-white/5 overflow-hidden">
+        <div className="mx-auto max-w-6xl px-4">
+          <div className="flex flex-wrap items-center justify-center sm:justify-between gap-8 sm:gap-10">
+            {PARTNER_LOGOS.map(({ name, Icon }) => (
               <div
-                key={p.num}
-                className="theme-card rounded-2xl p-3.5 sm:p-4 text-center transition shadow-xs"
+                key={name}
+                className="flex items-center gap-2 text-slate-400 dark:text-slate-500 hover:text-slate-600 dark:hover:text-slate-300 transition-colors select-none"
               >
-                <span className="text-[11px] font-mono font-bold text-[#375a8a] mr-1.5">{p.num}</span>
-                <span className="text-xs sm:text-sm font-bold text-inherit">{p.title}</span>
+                <Icon className="size-5 shrink-0" />
+                <span className="text-sm sm:text-base font-bold tracking-tight">{name}</span>
               </div>
             ))}
           </div>
@@ -283,50 +274,249 @@ export default function Home() {
       </section>
 
       {/* =========================================================================
-          SECTION 2 — ABOUT US: WE ARE MORE THAN A TRADITIONAL AGENCY (4 3D Cards)
+          SECTION 3 — INTRODUCTION & 3-COLUMN BENTO GRID
           ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 sm:py-24">
         <div className="text-center max-w-3xl mx-auto">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#375a8a]/40 bg-[#375a8a]/10 px-3.5 py-1 text-xs font-bold text-[#375a8a] mb-4">
-            <span>About Us</span>
+          <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+            <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+            <span>Introduction</span>
           </div>
 
-          <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-            We Are More Than a Traditional Agency
+          <h2 className="mt-5 text-3xl sm:text-5xl md:text-[52px] font-medium tracking-[-0.03em] leading-[1.12] text-slate-900 dark:text-white">
+            Technology That Moves
+            <br className="hidden sm:inline" /> Business{' '}
+            <span className="inline-flex size-8 sm:size-10 items-center justify-center rounded-full bg-[#4db8ff] text-white align-middle mx-1 shadow-xs">
+              <PieChart className="size-4 sm:size-5" />
+            </span>{' '}
+            Forward{' '}
+            <span className="inline-flex size-8 sm:size-10 items-center justify-center rounded-full bg-[#d2ff3a] text-[#0f172a] align-middle mx-1 shadow-xs">
+              <Lightbulb className="size-4 sm:size-5" />
+            </span>
           </h2>
 
-          <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-zinc-400 leading-relaxed font-normal">
-            Aqivo is a technology partner that helps startups and growing businesses design, build, and scale software,
-            data, and AI systems while creating the technical foundations and teams required for long-term growth.
+          <p className="mt-5 text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed max-w-2xl mx-auto">
+            Businesses need more than software. They need technology that solves real problems, improves operations and
+            creates opportunities for growth. Aqivo partners with startups, SMEs and established organisations to design,
+            implement and manage technology solutions that deliver measurable business value.
           </p>
         </div>
 
-        {/* 4 Feature 3D Cards (Target, Processor, Network, Scale) */}
-        <div className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-          {FEATURE_CARDS.map((card, i) => (
-            <div
-              key={i}
-              className="theme-card group overflow-hidden rounded-3xl p-4 shadow-xl transition-all duration-300 hover:-translate-y-1"
-            >
-              <div className="relative aspect-square w-full overflow-hidden rounded-2xl bg-black mb-4">
-                <img
-                  src={card.image}
-                  alt={card.title}
-                  className="size-full object-cover transition-transform duration-700 group-hover:scale-105"
-                />
-                <div className="absolute top-2.5 left-2.5">
-                  <span className="rounded-full bg-black/60 backdrop-blur-md px-2.5 py-0.5 text-[10px] font-bold text-[#375a8a] border border-white/10">
-                    {card.tag}
+        {/* 3-Column Bento Grid */}
+        <div className="mt-12 sm:mt-16 grid gap-5 lg:grid-cols-3">
+          {/* Column 1: Sky Portrait Card */}
+          <div className="relative overflow-hidden rounded-[24px] min-h-[340px] sm:min-h-[370px] p-4 flex flex-col justify-between shadow-lg bg-[#2990e6]">
+            <img
+              src="/img/theme/founder-sky.jpg"
+              alt="Aqivo technology partner"
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 size-full object-cover object-top"
+            />
+            <div className="relative z-10 flex items-center justify-between p-1.5">
+              <span className="text-base font-extrabold tracking-tight text-white drop-shadow-xs">
+                AQIVO
+              </span>
+              <span className="grid size-8 place-items-center rounded-lg bg-white text-[#0f172a] shadow-sm">
+                <BarChart2 className="size-4" />
+              </span>
+            </div>
+
+            <div className="relative z-10 rounded-2xl bg-white dark:bg-[#0e1629] p-5 shadow-xl border border-slate-100 dark:border-white/10">
+              <p className="text-4xl font-medium tracking-tight text-slate-900 dark:text-white">
+                5 Pillars
+              </p>
+              <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                Software, data intelligence, AI automation, cloud infrastructure, and consulting.
+              </p>
+            </div>
+          </div>
+
+          {/* Column 2: Measurable Business Value */}
+          <div className="rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 flex flex-col justify-between min-h-[340px] sm:min-h-[370px]">
+            <div>
+              <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                Commitment to measurable value
+              </p>
+              <p className="mt-2 text-4xl sm:text-5xl font-medium tracking-tight text-slate-900 dark:text-white">
+                100%
+              </p>
+            </div>
+
+            <div className="pt-8">
+              <div className="flex -space-x-2.5">
+                {[
+                  '/img/portrait-smile-sm.webp',
+                  '/img/portrait-makeup-sm.webp',
+                  '/img/professional-1-sm.webp',
+                  '/img/professional-2-sm.webp',
+                ].map((src, i) => (
+                  <img
+                    key={i}
+                    src={src}
+                    alt="Client avatar"
+                    loading="lazy"
+                    className="size-9 rounded-full object-cover ring-2 ring-[#f4f5f7] dark:ring-[#0e1629]"
+                  />
+                ))}
+              </div>
+              <p className="mt-4 text-xs sm:text-[13px] text-slate-700 dark:text-slate-300 leading-relaxed font-normal">
+                “Aqivo turns complex operational bottlenecks into clean, scalable systems that deliver real growth.”
+              </p>
+            </div>
+          </div>
+
+          {/* Column 3: Stacked Lime + Matte Black Cards */}
+          <div className="flex flex-col gap-5 min-h-[340px] sm:min-h-[370px]">
+            <div className="flex-1 rounded-[24px] bg-[#d2ff3a] p-7 text-[#0f172a] flex flex-col justify-between shadow-sm">
+              <div>
+                <p className="text-xs font-semibold text-[#0f172a]/80">Data & AI Intelligence</p>
+                <p className="mt-3 text-4xl sm:text-5xl font-medium tracking-tight text-[#0f172a]">
+                  520k+
+                </p>
+              </div>
+              <p className="mt-6 text-xs text-[#0f172a]/80 leading-relaxed max-w-[230px]">
+                Signals processed to automate workflows and sharpen business decisions.
+              </p>
+            </div>
+
+            <div className="rounded-[24px] bg-[#111315] px-7 py-6 text-white flex items-center justify-between shadow-md">
+              <span className="text-xs font-medium text-white/85">End-to-End Delivery</span>
+              <span className="text-3xl sm:text-4xl font-medium tracking-tight text-white">
+                4 Phases
+              </span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION 4 — OUR SERVICES (BENTO GRID)
+          ========================================================================= */}
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-10 sm:py-16">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div>
+            <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+              <span className="size-1.5 rounded-full bg-[#0a74cc]" />
+              <span>Our Services</span>
+            </div>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-slate-900 dark:text-white">
+              End-to-End Technology Capabilities
+            </h2>
+          </div>
+            <div className="flex flex-wrap items-center gap-4">
+              <Link
+                to="/products"
+                className="inline-flex items-center gap-1.5 rounded-full bg-[#f4f5f7] dark:bg-[#0e1629] px-4 py-2 text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white hover:bg-[#d2ff3a] hover:text-[#0f172a] transition"
+              >
+                <span>View Products</span>
+                <ArrowUpRight className="size-3.5" />
+              </Link>
+              <Link
+                to="/services"
+                className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff] hover:underline"
+              >
+                <span>Explore All Services</span>
+                <ArrowUpRight className="size-4" />
+              </Link>
+            </div>
+        </div>
+
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
+          {SERVICES.map((srv) => {
+            const Icon = srv.icon
+            return (
+              <Link
+                key={srv.title}
+                to={srv.link}
+                className={`group rounded-[24px] p-7 flex flex-col justify-between min-h-[230px] transition-transform duration-200 hover:-translate-y-1 ${srv.tone}`}
+              >
+                <div className="flex items-center justify-between">
+                  <span className={`grid size-11 place-items-center rounded-2xl ${srv.iconTone}`}>
+                    <Icon className="size-5" />
                   </span>
+                  <ArrowUpRight className="size-5 opacity-50 group-hover:opacity-100 transition-opacity" />
+                </div>
+                <div className="mt-8">
+                  <h3 className="text-xl font-medium tracking-tight">{srv.title}</h3>
+                  <p className="mt-2 text-xs sm:text-sm opacity-80 leading-relaxed font-normal">{srv.desc}</p>
+                </div>
+              </Link>
+            )
+          })}
+        </div>
+      </section>
+
+      {/* =========================================================================
+          SECTION 5 — WHY AQIVO?
+          ========================================================================= */}
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-16 sm:py-20">
+        <div className="rounded-[28px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 sm:p-12">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+              <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+              <span>Why Aqivo?</span>
+            </div>
+            <h2 className="mt-4 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-slate-900 dark:text-white leading-tight">
+              A Technology Partner, Not Just a Service Provider.
+            </h2>
+          </div>
+
+          <div className="mt-10 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {WHY_AQIVO.map((item, idx) => (
+              <div
+                key={item.title}
+                className="rounded-2xl bg-white dark:bg-[#080d1a] p-5 flex flex-col justify-between"
+              >
+                <span className="text-xs font-bold text-[#0a74cc] dark:text-[#7fb7ff]">0{idx + 1}</span>
+                <div className="mt-6">
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">{item.title}</h3>
+                  <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{item.desc}</p>
                 </div>
               </div>
+            ))}
+          </div>
+        </div>
+      </section>
 
-              <div className="px-2 pb-2">
-                <h3 className="text-base font-bold text-slate-900 dark:text-white group-hover:text-[#375a8a] transition-colors">
-                  {card.title}
-                </h3>
-                <p className="text-[11px] font-semibold text-[#375a8a] mt-0.5">{card.sub}</p>
-                <p className="mt-2 text-xs text-slate-600 dark:text-zinc-400 leading-relaxed font-normal">{card.desc}</p>
+      {/* =========================================================================
+          SECTION 6 — HOW WE WORK (4 PHASES)
+          ========================================================================= */}
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-10 sm:py-16">
+        <div className="text-center max-w-2xl mx-auto mb-12">
+          <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+            <span className="size-1.5 rounded-full bg-[#0a74cc]" />
+            <span>How We Work</span>
+          </div>
+          <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-slate-900 dark:text-white">
+            From Challenge to Scalable Execution
+          </h2>
+        </div>
+
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {PROCESS_STEPS.map((step, i) => (
+            <div
+              key={step.num}
+              className={
+                i === 2
+                  ? 'rounded-[24px] bg-[#111315] text-white p-7 flex flex-col justify-between min-h-[200px]'
+                  : 'rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white p-7 flex flex-col justify-between min-h-[200px]'
+              }
+            >
+              <span
+                className={
+                  i === 2
+                    ? 'inline-flex w-fit rounded-full bg-[#d2ff3a] px-3 py-1 text-[11px] font-bold text-[#0f172a]'
+                    : 'inline-flex w-fit rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]'
+                }
+              >
+                {step.num}
+              </span>
+              <div className="mt-8">
+                <h3 className="text-xl font-medium tracking-tight">{step.title}</h3>
+                <p className={i === 2 ? 'mt-2 text-xs text-white/75 leading-relaxed' : 'mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed'}>
+                  {step.desc}
+                </p>
               </div>
             </div>
           ))}
@@ -334,473 +524,75 @@ export default function Home() {
       </section>
 
       {/* =========================================================================
-          SECTION 3 — OUR VISION (Mascot on Orange + 3 Value Tabs)
+          SECTION 7 — WHO WE WORK WITH
           ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="grid gap-8 lg:grid-cols-[1.1fr_1fr] items-center">
-          {/* Left Text & Tabs */}
-          <div className="space-y-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#375a8a]/40 bg-[#375a8a]/10 px-3.5 py-1 text-xs font-bold text-[#375a8a]">
-              <span>Our Vision</span>
-            </div>
-
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              We Believe Every Business Has the Potential to Grow Digitally
-            </h2>
-
-            <p className="text-sm sm:text-base text-slate-600 dark:text-zinc-400 leading-relaxed font-normal">
-              Building a business is hard. Choosing the right architecture, selecting the right database engine, and
-              building the right technical team shouldn't hold you back.
-            </p>
-
-            <div className="space-y-3 pt-2">
-              {[
-                {
-                  title: 'Eliminate architectural technical debt early',
-                  desc: 'Validate feasibility, database boundaries, and scale trajectories before heavy capital commitments.',
-                },
-                {
-                  title: 'Production-ready software from day one',
-                  desc: 'Ship clean, well-tested code with automated CI/CD pipelines and low ongoing maintenance overhead.',
-                },
-                {
-                  title: 'Build the team behind your technology',
-                  desc: 'Transition smoothly from early partner execution to an in-house engineering team as you scale.',
-                },
-              ].map((item, idx) => (
-                <div
-                  key={idx}
-                  className="theme-card rounded-2xl p-4 sm:p-5 flex items-start gap-3.5 transition"
-                >
-                  <div className="grid size-6 place-items-center rounded-full bg-[#375a8a]/20 text-[#375a8a] shrink-0 mt-0.5">
-                    <CheckCircle2 className="size-4" />
-                  </div>
-                  <div>
-                    <h4 className="text-sm font-bold text-inherit">{item.title}</h4>
-                    <p className="text-xs theme-muted mt-1 leading-relaxed">{item.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-10 sm:py-16">
+        <div className="max-w-2xl mb-10">
+          <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+            <span className="size-1.5 rounded-full bg-slate-900 dark:bg-white" />
+            <span>Who We Work With</span>
           </div>
-
-          {/* Right Mascot on Vibrant Orange Card */}
-          <div className="relative overflow-hidden rounded-[36px] bg-[#0f172a] border border-[#375a8a]/30 p-6 sm:p-10 shadow-2xl flex flex-col justify-between aspect-[4/5]">
-            <div className="relative z-10">
-              <span className="rounded-full bg-black/25 backdrop-blur-md px-3 py-1 text-xs font-bold text-white border border-white/20">
-                Aqivo Intelligence & Systems
-              </span>
-            </div>
-
-            {/* Mascot Image - Cutout Asset with Floating Physics & Orbit Rings */}
-            <div className="relative z-10 my-auto flex justify-center py-4">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Aqivo Autonomous Vanguard"
-                mascot="2"
-                showOrbits={true}
-              />
-            </div>
-
-            {/* Quote box at bottom */}
-            <div className="relative z-10 rounded-2xl bg-black/35 backdrop-blur-md border border-white/20 p-4 text-white">
-              <p className="text-xs sm:text-sm font-semibold leading-relaxed">
-                “Transforming ambitious ideas and operational bottlenecks into scalable technology systems that stand the test of time.”
-              </p>
-              <p className="text-[11px] font-mono text-white mt-1.5 uppercase tracking-wider">
-                — Aqivo Core Philosophy
-              </p>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 4 — SERVICES: HELPING BUSINESSES BUILD DIGITAL EXPERIENCES
-          ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-12">
-          <div className="inline-flex items-center gap-2 rounded-full border border-[#375a8a]/40 bg-[#375a8a]/10 px-3.5 py-1 text-xs font-bold text-[#375a8a] mb-4">
-            <span>Services</span>
-          </div>
-          <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-            Helping Businesses Build Scalable Digital Experiences
+          <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-slate-900 dark:text-white">
+            Built for Businesses Ready to Move Forward.
           </h2>
-          <p className="mt-4 text-sm sm:text-base text-slate-600 dark:text-zinc-400">
-            From idea to production-ready software, data architecture, practical AI systems, and technical leadership.
-          </p>
         </div>
 
-        <div className="grid gap-8 lg:grid-cols-[1fr_1.3fr] items-start">
-          {/* Left: 4 Preview Screens Grid */}
-          <div className="grid grid-cols-2 gap-3 sm:gap-4">
-            {[
-              { title: 'Storefront Suite', img: '/img/retail-2.webp' },
-              { title: 'Booking Flow', img: '/img/spa-massage.webp' },
-              { title: 'Inventory Engine', img: '/img/retail-3.webp' },
-              { title: 'Executive Analytics', img: '/img/professional-4.webp' },
-            ].map((s, idx) => (
-              <div
-                key={idx}
-                className="relative overflow-hidden rounded-2xl border border-white/10 bg-black aspect-video shadow-md group"
-              >
-                <img
-                  src={s.img}
-                  alt={s.title}
-                  className="size-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
-                <div className="absolute inset-0 bg-black/60" />
-                <span className="absolute bottom-2 left-2 text-[11px] font-bold text-white">
-                  {s.title}
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          {AUDIENCE.map(({ label, desc, icon: Icon }) => (
+            <div
+              key={label}
+              className="rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] p-6 flex flex-col justify-between min-h-[175px]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="grid size-10 place-items-center rounded-xl bg-white dark:bg-white/10 text-[#0a74cc] dark:text-[#7fb7ff]">
+                  <Icon className="size-5" />
                 </span>
+                <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">{label}</span>
               </div>
-            ))}
-          </div>
-
-          {/* Right: 6 Interactive Service Accordions */}
-          <div className="space-y-2.5">
-            {SERVICES_LIST.map((srv, idx) => {
-              const isOpen = activeService === idx
-              return (
-                <div
-                  key={srv.id}
-                  className={cn(
-                    'overflow-hidden rounded-2xl transition-all duration-200',
-                    isOpen
-                      ? 'border border-[#375a8a] bg-blue-50/50 dark:bg-[#11224d] shadow-lg shadow-blue-500/5'
-                      : 'theme-card-interactive'
-                  )}
-                >
-                  <button
-                    type="button"
-                    onClick={() => setActiveService(isOpen ? -1 : idx)}
-                    className="flex w-full items-center justify-between p-4 sm:p-5 text-left"
-                  >
-                    <div className="flex items-center gap-3">
-                      <span className={cn('font-mono text-xs font-bold', isOpen ? 'text-[#375a8a]' : 'text-zinc-500')}>
-                        {srv.id}
-                      </span>
-                      <span className="text-sm sm:text-base font-bold text-slate-900 dark:text-white">{srv.name}</span>
-                    </div>
-                    <ChevronRight
-                      className={cn(
-                        'size-4 text-zinc-400 transition-transform duration-200',
-                        isOpen && 'rotate-90 text-[#375a8a]'
-                      )}
-                    />
-                  </button>
-
-                  <AnimatePresence>
-                    {isOpen && (
-                      <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.2 }}
-                      >
-                        <div className="border-t border-slate-200 dark:border-white/10 px-5 pb-5 pt-3 space-y-3">
-                          <p className="text-xs font-semibold text-[#375a8a] font-mono">"{srv.tagline}"</p>
-                          <p className="text-xs sm:text-sm text-slate-700 dark:text-zinc-300 leading-relaxed font-normal">{srv.desc}</p>
-                          <Link
-                            to={srv.link}
-                            className="inline-flex items-center gap-1.5 text-xs font-bold text-[#375a8a] hover:underline pt-1"
-                          >
-                            <span>Explore {srv.name}</span>
-                            <ArrowRight className="size-3" />
-                          </Link>
-                        </div>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-              )
-            })}
-          </div>
+              <p className="mt-6 text-sm font-medium text-slate-900 dark:text-white leading-snug">{desc}</p>
+            </div>
+          ))}
         </div>
       </section>
 
       {/* =========================================================================
-          SECTION 5 — CAPABILITIES: EVERYTHING YOU NEED TO BUILD YOUR DIGITAL FUTURE
+          SECTION 8 — FINAL SKY CTA
           ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="grid gap-10 lg:grid-cols-[1.1fr_1.3fr] items-start">
-          <div className="space-y-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#375a8a]/40 bg-[#375a8a]/10 px-3.5 py-1 text-xs font-bold text-[#375a8a]">
-              <span>Capabilities</span>
-            </div>
-
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              Everything You Need to Build Your Digital Future
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-8">
+        <div className="relative overflow-hidden rounded-[28px] bg-[#0a74cc] dark:bg-[#04111f] p-8 sm:p-16 text-center text-white shadow-xl transition-colors duration-300">
+          <img
+            src={isDark ? '/img/theme/sky-clouds-dark.jpg' : '/img/theme/sky-clouds-hero.jpg'}
+            alt=""
+            aria-hidden="true"
+            loading="lazy"
+            decoding="async"
+            className="absolute inset-0 size-full object-cover object-bottom opacity-45 dark:opacity-75 pointer-events-none select-none"
+          />
+          <div className="relative z-10 mx-auto max-w-2xl space-y-5">
+            <span className="inline-flex items-center gap-2 rounded-full bg-white/15 backdrop-blur-md border border-white/25 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.16em] text-white">
+              Let&apos;s Build Something Better
+            </span>
+            <h2 className="text-3xl sm:text-5xl font-medium tracking-[-0.03em] text-white leading-tight">
+              Your Next Business Advantage Starts With Technology.
             </h2>
-
-            <p className="text-sm sm:text-base text-slate-600 dark:text-zinc-400 leading-relaxed font-normal">
-              Whether architecting a zero-downtime transactional database, designing an MVP, or deploying practical AI
-              assistants, Aqivo supplies the deep engineering rigor required.
+            <p className="text-sm sm:text-base text-white/90 leading-relaxed">
+              Whether you&apos;re starting a new project, improving existing systems or exploring AI, Aqivo is ready to
+              help you move forward.
             </p>
-
-            {/* Giant Background Outline Watermark in this section */}
-            <div className="pt-4 select-none pointer-events-none">
-              <p className="font-editorial text-[10vw] font-black tracking-[0.14em] text-slate-900/[0.04] dark:text-white/[0.04] leading-none uppercase">
-                AQIVO
-              </p>
-            </div>
-          </div>
-
-          {/* Vertical Stack of Dark Cards with Orange Badges */}
-          <div className="space-y-3.5">
-            {CAPABILITIES_STACK.map((cap) => (
-              <div
-                key={cap.num}
-                className="theme-card rounded-2xl p-5 sm:p-6 transition shadow-md"
-              >
-                <div className="flex items-center gap-3 mb-2">
-                  <span className="grid size-7 place-items-center rounded-lg bg-[#375a8a] text-white font-mono font-bold text-xs shadow-xs">
-                    {cap.num}
-                  </span>
-                  <h3 className="text-base font-bold text-inherit">{cap.title}</h3>
-                </div>
-                <p className="text-xs sm:text-sm theme-muted leading-relaxed pl-10 font-normal">{cap.desc}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 6 — PRINCIPLES BEHIND OUR WORK (Mascot Dark + 4 Principles)
-          ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="grid gap-10 lg:grid-cols-[1fr_1.3fr] items-center">
-          {/* Left: Mascot on dark pedestal */}
-          <div className="theme-card-subtle relative overflow-hidden rounded-[36px] p-6 sm:p-10 shadow-2xl flex items-center justify-center aspect-[4/5]">
-            <CreativeRobot
-              variant="pedestal"
-              size="lg"
-              badgeText="Zero Architectural Debt"
-              mascot="1"
-              showOrbits={true}
-            />
-          </div>
-
-          {/* Right: Principles List */}
-          <div className="space-y-6">
-            <div className="inline-flex items-center gap-2 rounded-full border border-[#375a8a]/40 bg-[#375a8a]/10 px-3.5 py-1 text-xs font-bold text-[#375a8a]">
-              <span>Principles</span>
-            </div>
-
-            <h2 className="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-              The Principles Behind Our Work
-            </h2>
-
-            <div className="space-y-3.5 pt-2">
-              {PRINCIPLES.map((prin) => (
-                <div
-                  key={prin.title}
-                  className="theme-card rounded-2xl p-5 transition"
-                >
-                  <h4 className="text-sm sm:text-base font-bold text-[#375a8a]">{prin.title}</h4>
-                  <p className="text-xs sm:text-sm theme-muted mt-1.5 leading-relaxed font-normal">{prin.desc}</p>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 7 — INTERACTIVE LIFECYCLE: THE AQIVO ECOSYSTEM
-          ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="text-center max-w-3xl mx-auto mb-10">
-          <p className="text-xs font-bold uppercase tracking-wider text-[#375a8a]">Full Lifecycle Engineering</p>
-          <h2 className="mt-2 text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            From Idea to Scalable Technology Engine
-          </h2>
-          <p className="mt-3 text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
-            Click through each phase below to inspect the architectural questions, deliverables, and capabilities.
-          </p>
-        </div>
-
-        <EcosystemVisualizer />
-      </section>
-
-      {/* =========================================================================
-          SECTION 8 — PRODUCT ECOSYSTEM: AQIVO STORE
-          ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6 md:px-8">
-        <div className="theme-card overflow-hidden rounded-3xl p-7 sm:p-12 md:p-16 shadow-xl">
-          <div className="grid gap-8 lg:grid-cols-2 items-center">
-            <div>
-              <div className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/15 border border-[#375a8a]/30 px-3 py-1 text-xs font-bold text-[#375a8a] mb-4">
-                <ShoppingBag className="size-3.5" />
-                <span>Aqivo Products Ecosystem</span>
-              </div>
-
-              <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white leading-tight">
-                Aqivo Store — Turn your physical business into an online store.
-              </h2>
-
-              <p className="mt-2 text-sm font-bold text-[#375a8a]">
-                Physical Shop → Aqivo → Online Store
-              </p>
-
-              <p className="mt-4 text-sm sm:text-base theme-muted leading-relaxed font-normal">
-                While Aqivo operates as a broad technology partner for ambitious businesses, the company also builds
-                purpose-driven digital products. <strong className="text-inherit">Aqivo Store</strong> is a digital storefront platform that
-                helps businesses move from physical selling to online selling without complexity.
-              </p>
-
-              <div className="mt-6 grid grid-cols-2 gap-3 text-xs sm:text-sm text-slate-700 dark:text-zinc-300">
-                {[
-                  'Digital storefront',
-                  'Product management',
-                  'Inventory management',
-                  'Order management',
-                  'Customer ordering',
-                  'WhatsApp integration',
-                  'Social media sharing',
-                  'Business dashboard & branding',
-                ].map((feat) => (
-                  <div key={feat} className="flex items-center gap-2">
-                    <CheckCircle2 className="size-3.5 text-[#375a8a] shrink-0" />
-                    <span>{feat}</span>
-                  </div>
-                ))}
-              </div>
-
-              <div className="mt-8 flex flex-wrap items-center gap-3.5">
-                <Link
-                  to="/products"
-                  className="btn-brand inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs sm:text-sm font-bold shadow-md transition hover:scale-[1.02] active:scale-95"
-                >
-                  <span>Explore Aqivo Store</span>
-                  <ArrowRight className="size-4" />
-                </Link>
-                <Link
-                  to="/register"
-                  className="inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs sm:text-sm font-bold text-slate-900 dark:text-white bg-slate-100 hover:bg-slate-200 dark:bg-white/10 dark:hover:bg-white/15 border border-slate-300 dark:border-white/15 transition active:scale-95"
-                >
-                  <span>Launch Merchant Storefront</span>
-                </Link>
-              </div>
-
-              <p className="mt-4 text-[11px] text-zinc-500">
-                * Future ecosystem products (Aqivo Analytics, Aqivo AI, Aqivo Cloud, Aqivo Teams) are on our internal roadmap.
-              </p>
-            </div>
-
-            {/* Visual Storefront Mockup Card */}
-            <div className="relative rounded-2xl overflow-hidden border border-white/10 shadow-2xl bg-black aspect-[16/11]">
-              <img
-                src="/img/retail-4.webp"
-                alt="Aqivo Store Digital Platform"
-                loading="lazy"
-                decoding="async"
-                className="size-full object-cover"
-              />
-              <div className="absolute inset-0 bg-black/60" />
-              <div className="absolute bottom-5 left-5 right-5 text-white">
-                <span className="rounded-full bg-[#375a8a] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-                  Live Merchant Product
-                </span>
-                <p className="text-base font-bold mt-1">Multi-Tenant Digital Commerce Engine</p>
-                <p className="text-xs text-zinc-300 mt-0.5">
-                  Integrated with M-Pesa STK, Daraja webhooks, automated WhatsApp receipts, and catalog management.
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 9 — FAQS
-          ========================================================================= */}
-      <section className="mx-auto max-w-4xl px-4 sm:px-6 md:px-8">
-        <div className="text-center">
-          <h2 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            Frequently Asked Questions
-          </h2>
-          <p className="mt-2 text-xs sm:text-sm text-slate-600 dark:text-zinc-400 max-w-md mx-auto">
-            Direct answers about our architectural methodology, engagement structures, and engineering standards.
-          </p>
-        </div>
-
-        <div className="mt-10 space-y-3">
-          {FAQS.map((faq, i) => {
-            const isOpen = openFaq === i
-            return (
-              <div
-                key={i}
-                className="theme-card overflow-hidden rounded-2xl transition shadow-xs"
-              >
-                <button
-                  type="button"
-                  onClick={() => setOpenFaq(isOpen ? null : i)}
-                  className="flex w-full items-center justify-between p-5 text-left transition hover:bg-slate-50 dark:hover:bg-white/5 cursor-pointer"
-                  aria-expanded={isOpen}
-                >
-                  <span className="text-sm sm:text-base font-bold text-inherit pr-4">{faq.question}</span>
-                  <div className="grid size-7 place-items-center rounded-full bg-slate-100 dark:bg-white/10 text-inherit shrink-0">
-                    {isOpen ? <Minus className="size-4" /> : <Plus className="size-4" />}
-                  </div>
-                </button>
-
-                <AnimatePresence>
-                  {isOpen && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <div className="border-t border-slate-200 dark:border-white/10 p-5 pt-3 text-xs sm:text-sm theme-muted leading-relaxed font-normal bg-slate-50/70 dark:bg-black/30">
-                        {faq.answer}
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      {/* =========================================================================
-          SECTION 10 — BOTTOM RADIANT ORANGE CTA BANNER (Matching Image 1)
-          ========================================================================= */}
-      <section className="mx-auto max-w-7xl px-4 sm:px-6">
-        <div className="relative overflow-hidden rounded-3xl sm:rounded-[40px] bg-[#0f172a] dark:bg-[#0a0f1d] border border-slate-700/40 p-8 sm:p-16 text-center text-white shadow-2xl">
-          <div className="relative z-10 mx-auto max-w-3xl space-y-6">
-            <h2 className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight text-white leading-tight">
-              Ready to Build a Stronger Digital Future?
-            </h2>
-
-            <p className="text-sm sm:text-base md:text-lg text-white/95 leading-relaxed font-normal max-w-2xl mx-auto">
-              From startup ideas and MVPs to scalable software, data infrastructure, AI systems, and technical teams,
-              Aqivo helps businesses build the technology foundations they need to grow.
-            </p>
-
-            <div className="pt-4 flex flex-col xs:flex-row items-center justify-center gap-3.5 sm:gap-4">
+            <div className="pt-2 flex flex-col items-center gap-4">
               <Link
                 to="/contact"
-                className="w-full xs:w-auto inline-flex items-center justify-center gap-2 rounded-full bg-white hover:bg-zinc-100 text-[#09090b] px-8 py-4 text-sm sm:text-base font-bold shadow-xl transition-all hover:scale-[1.02] active:scale-95"
+                className="inline-flex items-center gap-3 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-6 pr-1.5 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
               >
-                <span>Talk to Our Team</span>
-                <ArrowRight className="size-4" />
+                <span>Start a Conversation</span>
+                <span className="grid size-8 place-items-center rounded-full bg-[#0f172a] text-white">
+                  <ArrowUpRight className="size-4" />
+                </span>
               </Link>
-              <Link
-                to="/solutions"
-                className="inline-flex items-center justify-center gap-2 rounded-full bg-black/25 backdrop-blur-md border border-white/30 px-8 py-4 text-sm sm:text-base font-bold text-white transition hover:bg-black/35 active:scale-95 w-full xs:w-auto"
-              >
-                <span>Explore Solutions</span>
-              </Link>
+              <p className="text-xs font-semibold tracking-wide text-white/85">
+                Aqivo — Technology. Intelligence. Growth.
+              </p>
             </div>
-
-            <p className="text-xs text-white/80 pt-2 font-mono">
-              Confidential discussions · Direct senior engineering review · Pragmatic solutions
-            </p>
           </div>
         </div>
       </section>

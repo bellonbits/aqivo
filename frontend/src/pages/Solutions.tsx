@@ -2,15 +2,14 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
-  Sparkles,
-  ArrowRight,
-  CheckCircle2,
-  ShieldCheck,
-  Layers,
-  Terminal,
-} from 'lucide-react'
+  ArrowRightIcon as ArrowRight,
+  CheckCircleIcon as CheckCircle2,
+  ShieldCheckIcon as ShieldCheck,
+  Square3Stack3DIcon as Layers,
+  CommandLineIcon as Terminal,
+} from '@heroicons/react/24/outline'
 import { EcosystemVisualizer } from '@/components/ecosystem/EcosystemVisualizer'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
 import { cn } from '@/lib/cn'
 
 const FOUNDER_CHALLENGES = [
@@ -92,88 +91,38 @@ export default function Solutions() {
     : FOUNDER_CHALLENGES.filter((c) => c.category === selectedCategory)
 
   return (
-    <div className="space-y-24 sm:space-y-32 pb-24">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-20 sm:pt-20 sm:pb-28 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
+    <div className="space-y-20 sm:space-y-28 pb-24">
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Problem-Driven Technology Architecture"
+        title="Solutions Built for Real Business Problems"
+        subtitle="We don't sell generic software packages or one-size-fits-all templates. Explore how Aqivo solves concrete technical bottlenecks across the entire lifecycle of growing companies."
+      >
+        <a
+          href="#scenarios"
+          className="inline-flex items-center gap-2 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] px-7 py-3 text-xs font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
+        >
+          <span>Explore Scenario Matrix</span>
+          <ArrowRight className="size-4" />
+        </a>
+        <Link
+          to="/contact"
+          className="inline-flex items-center gap-2 rounded-full bg-[#094e87]/75 hover:bg-[#094e87]/90 backdrop-blur-md border border-white/25 px-6 py-3 text-xs font-bold uppercase tracking-[0.12em] text-white transition active:scale-95"
+        >
+          <span>Request Technical Scoping</span>
+        </Link>
+      </SkyPageHero>
 
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-12 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-5 shadow-2xs"
-              >
-                <Sparkles className="size-3.5 text-[#375a8a]" />
-                <span>Problem-Driven Technology Architecture</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Solutions Built for Real Business Problems
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                We don't sell generic software packages or one-size-fits-all templates. Explore how Aqivo solves concrete
-                technical bottlenecks across the entire lifecycle of growing companies.
-              </motion.p>
-
-              <motion.div
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.3 }}
-                className="mt-8 flex flex-wrap items-center gap-4"
-              >
-                <a
-                  href="#scenarios"
-                  className="btn-brand inline-flex items-center gap-2 rounded-full px-7 py-3 text-sm font-bold shadow-lg transition hover:scale-[1.02] active:scale-95"
-                >
-                  <span>Explore Scenario Matrix</span>
-                  <ArrowRight className="size-4" />
-                </a>
-                <Link
-                  to="/contact"
-                  className="btn-dark inline-flex items-center gap-2 rounded-full px-6 py-3 text-sm font-semibold transition"
-                >
-                  <span>Request Technical Scoping</span>
-                </Link>
-              </motion.div>
-            </div>
-
-            {/* Creative Floating Robot Vanguard in Hero */}
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Tactical Engineering Partner"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-
-          {/* Interactive Ecosystem Visualizer in Solutions */}
-          <div className="mt-16 pt-12 border-t border-slate-200 dark:border-white/10">
-            <EcosystemVisualizer />
-          </div>
-        </div>
+      {/* Interactive Ecosystem Visualizer */}
+      <section className="mx-auto max-w-7xl px-5 sm:px-8">
+        <EcosystemVisualizer />
       </section>
 
       {/* Founder Challenges Matrix */}
       <section id="scenarios" className="scroll-mt-24 mx-auto max-w-7xl px-5 sm:px-8">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-6">
           <div>
-            <div className="flex items-center gap-2 text-[#375a8a] text-xs font-mono uppercase tracking-wider mb-1">
+            <div className="flex items-center gap-2 text-[#0a74cc] text-xs font-mono uppercase tracking-wider mb-1">
               <Layers className="size-3.5" />
               <span>Diagnostic Scenarios</span>
             </div>
@@ -191,7 +140,7 @@ export default function Solutions() {
                 className={cn(
                   'rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer',
                   selectedCategory === cat
-                    ? 'bg-[#375a8a] text-white shadow-lg'
+                    ? 'bg-[#0a74cc] text-white shadow-lg'
                     : 'theme-pill-inactive'
                 )}
               >
@@ -212,17 +161,17 @@ export default function Solutions() {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.98 }}
                 transition={{ duration: 0.25 }}
-                className="theme-card flex flex-col justify-between rounded-3xl p-6 sm:p-8 shadow-xl transition-all duration-300 group"
+                className="bg-[#f4f5f7] dark:bg-[#0e1629] flex flex-col justify-between rounded-3xl p-6 sm:p-8 shadow-xs transition-all duration-300 group"
               >
                 <div>
                   <div className="flex items-center justify-between">
-                    <span className="rounded-full bg-[#375a8a]/10 px-3 py-1 text-xs font-bold text-[#375a8a] border border-[#375a8a]/30">
+                    <span className="rounded-full bg-[#0a74cc]/10 px-3 py-1 text-xs font-bold text-[#0a74cc] border border-[#0a74cc]/30">
                       {item.category}
                     </span>
                     <span className="text-xs font-mono theme-muted">Duration: {item.targetTimeline}</span>
                   </div>
 
-                  <h3 className="mt-4 text-xl font-bold leading-snug text-slate-900 dark:text-white group-hover:text-[#375a8a] transition-colors">
+                  <h3 className="mt-4 text-xl font-bold leading-snug text-slate-900 dark:text-white group-hover:text-[#0a74cc] transition-colors">
                     "{item.title}"
                   </h3>
                   <p className="mt-3 text-xs sm:text-sm theme-muted leading-relaxed font-normal">{item.description}</p>
@@ -234,8 +183,8 @@ export default function Solutions() {
                       </p>
                       <div className="grid grid-cols-2 gap-2">
                         {item.deliverables.map((del) => (
-                          <div key={del} className="flex items-center gap-2 text-xs theme-card-subtle rounded-lg px-2.5 py-1.5">
-                            <CheckCircle2 className="size-3.5 text-emerald-500 shrink-0" />
+                          <div key={del} className="flex items-center gap-2 text-xs bg-white dark:bg-[#080d1a] rounded-lg px-2.5 py-1.5">
+                            <CheckCircle2 className="size-3.5 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0" />
                             <span className="truncate">{del}</span>
                           </div>
                         ))}
@@ -244,12 +193,12 @@ export default function Solutions() {
 
                     <div>
                       <p className="text-[11px] font-bold uppercase tracking-wider theme-muted mb-2 font-mono flex items-center gap-1.5">
-                        <Terminal className="size-3 text-[#375a8a]" />
+                        <Terminal className="size-3 text-[#0a74cc]" />
                         <span>Recommended Stack</span>
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {item.recommendedStack.map((tech) => (
-                          <span key={tech} className="rounded-md theme-card-subtle px-2 py-0.5 text-[11px] font-mono">
+                          <span key={tech} className="rounded-md bg-white dark:bg-[#080d1a] px-2 py-0.5 text-[11px] font-mono">
                             {tech}
                           </span>
                         ))}
@@ -276,9 +225,9 @@ export default function Solutions() {
 
       {/* Cross-Cutting Engineering Discipline */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="theme-card rounded-3xl p-8 sm:p-14 shadow-2xl relative overflow-hidden">
+        <div className="bg-[#f4f5f7] dark:bg-[#0e1629] rounded-3xl p-8 sm:p-14 shadow-sm relative overflow-hidden">
           <div className="max-w-2xl">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#375a8a]">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[#0a74cc]/10 border border-[#0a74cc]/30 px-3 py-0.5 text-xs font-bold uppercase tracking-wider text-[#0a74cc]">
               Our Long-Term Guarantee
             </span>
             <h2 className="mt-3 text-2xl sm:text-4xl font-extrabold leading-tight text-slate-900 dark:text-white">
@@ -305,8 +254,8 @@ export default function Solutions() {
                 desc: 'We train your engineers and document systems thoroughly so you are never dependent on any agency.',
               },
             ].map((f, i) => (
-              <div key={i} className="theme-card-subtle rounded-2xl p-5 hover:border-[#375a8a]/30 transition">
-                <ShieldCheck className="size-5 text-emerald-500 mb-2.5" />
+              <div key={i} className="bg-white dark:bg-[#080d1a] rounded-2xl p-5 hover:border-[#0a74cc]/30 transition">
+                <ShieldCheck className="size-5 text-[#0a74cc] dark:text-[#7fb7ff] mb-2.5" />
                 <h3 className="text-base font-bold text-slate-900 dark:text-white">{f.title}</h3>
                 <p className="mt-1.5 text-xs theme-muted leading-relaxed">{f.desc}</p>
               </div>
@@ -316,7 +265,7 @@ export default function Solutions() {
           <div className="mt-10 text-center sm:text-left">
             <Link
               to="/contact"
-              className="btn-brand inline-flex items-center gap-2 rounded-full px-8 py-3.5 text-xs sm:text-sm font-bold shadow-xl transition hover:scale-105 active:scale-95"
+              className="btn-brand inline-flex items-center gap-2 rounded-full px-8 py-3.5 text-xs sm:text-sm font-bold shadow-xs transition hover:scale-105 active:scale-95"
             >
               <span>Discuss Your Specific Architecture</span>
               <ArrowRight className="size-4" />

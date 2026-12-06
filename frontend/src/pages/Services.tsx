@@ -1,21 +1,16 @@
 import { Link } from 'react-router-dom'
-import { motion } from 'framer-motion'
 import {
-  Compass,
-  Code2,
-  Database,
-  Bot,
-  Cloud,
-  Users,
-  CheckCircle2,
-  AlertTriangle,
-  ArrowRight,
-  Sparkles,
-  ShieldCheck,
-  Cpu,
-  Workflow,
-} from 'lucide-react'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  MapIcon as Compass,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Bot,
+  CloudIcon as Cloud,
+  UsersIcon as Users,
+  CheckCircleIcon as CheckCircle2,
+  ArrowUpRightIcon as ArrowUpRight,
+} from '@heroicons/react/24/outline'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
+import { useTheme } from '@/context/ThemeContext'
 
 interface ServicePillar {
   id: string
@@ -27,54 +22,18 @@ interface ServicePillar {
   capabilities: string[]
   process: string[]
   icon: typeof Compass
-  color: string
 }
 
 const SERVICE_PILLARS: ServicePillar[] = [
   {
-    id: 'strategy',
-    title: 'Startup Technology Strategy',
-    tagline: 'Start with the right technology decisions.',
-    icon: Compass,
-    color: '#375a8a',
-    problem:
-      'Founders often burn through their initial funding building overly complicated products, choosing inappropriate tech stacks, or failing to anticipate infrastructure scaling costs before launch.',
-    approach:
-      'We conduct rigorous technical feasibility analysis and align architecture directly with commercial milestones. We define clean system boundaries, prioritize high-leverage features, and eliminate architectural debt before code is written.',
-    services: [
-      'Startup Technology Strategy & Feasibility',
-      'Technical Feasibility Analysis',
-      'Product Strategy & MVP Scoping',
-      'Technology Roadmap Development',
-      'Technology Stack Selection (Web, Mobile, Cloud)',
-      'Digital Transformation Strategy',
-      'System Architecture & Domain Modeling',
-      'Cost Trajectory & Cloud Budget Planning',
-    ],
-    capabilities: [
-      'Architecture Decision Records (ADRs)',
-      'Domain-Driven Design (DDD)',
-      'Total Cost of Ownership (TCO) Projections',
-      'Compliance & Security Scoping',
-      'API Contract Design',
-    ],
-    process: [
-      '1. Business Discovery & Discovery Call',
-      '2. Technical Scoping & Risk Evaluation',
-      '3. Architecture Blueprint & Stack Proposal',
-      '4. Iterative Milestone Execution Plan',
-    ],
-  },
-  {
     id: 'software',
-    title: 'Software & Product Engineering',
+    title: 'Software Engineering',
     tagline: 'From idea to production-ready software.',
     icon: Code2,
-    color: '#3b82f6',
     problem:
-      'Startups frequently suffer from buggy MVPs, sluggish load times, tangled codebases, and poor UX, forcing expensive full rewrites when user numbers finally grow.',
+      'Startups and SMEs frequently suffer from brittle MVPs, sluggish load times, and tangled codebases that force expensive rewrites as volume grows.',
     approach:
-      'We design and engineer bespoke web and mobile platforms with clean component boundaries, resilient data access layers, and responsive UI systems that scale smoothly.',
+      'We design and engineer bespoke web applications, business platforms, and enterprise systems with clean domain boundaries and resilient data layers.',
     services: [
       'Custom Web Application Development',
       'Mobile App Development (iOS & Android)',
@@ -82,371 +41,293 @@ const SERVICE_PILLARS: ServicePillar[] = [
       'SaaS Platform Engineering & Multi-Tenancy',
       'API Design & Microservice Integration',
       'Internal Tools, Portals & Operations Dashboards',
-      'E-commerce & Transaction Platforms',
-      'Performance Profiling & Legacy Refactoring',
     ],
-    capabilities: [
-      'React, TypeScript, Tailwind CSS',
-      'FastAPI, Node.js, Go Microservices',
-      'PostgreSQL, Redis, Supabase',
-      'Async Queues & WebSocket Telemetry',
-      'Clean Code & Comprehensive Unit Testing',
-    ],
-    process: [
-      '1. UI/UX Wireframing & Schema Architecture',
-      '2. Rapid Agile Sprint Development',
-      '3. Integration Testing & Edge Case Hardening',
-      '4. Zero-Downtime Deployment & Handover',
-    ],
+    capabilities: ['React & TypeScript', 'FastAPI / Node.js / Go', 'PostgreSQL & Redis', 'Automated Testing & CI/CD'],
+    process: ['Architecture & UX Blueprint', 'Iterative Sprint Delivery', 'Automated QA & Security', 'Production Deployment'],
   },
   {
     id: 'data',
-    title: 'Data Architecture & Intelligence',
-    tagline: 'Turn business data into better decisions.',
+    title: 'Data & Business Intelligence',
+    tagline: 'Turn business data into actionable insights.',
     icon: Database,
-    color: '#06b6d4',
     problem:
-      'Operational records trapped in scattered spreadsheets, siloed tools, and untracked databases make accurate financial reporting, inventory visibility, and user retention tracking nearly impossible.',
+      'Critical operational metrics are often trapped in disconnected spreadsheets, making executive forecasting slow and error-prone.',
     approach:
-      'We establish dependable, single-source-of-truth data architectures with automated ETL pipelines, analytics warehouses, and real-time operational reporting dashboards.',
+      'We unify transactional databases and third-party tools into automated pipelines and real-time intelligence dashboards.',
     services: [
-      'Database Schema Architecture & Modeling',
-      'Data Warehouse Design (PostgreSQL / ClickHouse)',
-      'Automated ETL/ELT Pipeline Engineering',
-      'Executive Dashboards & Business Intelligence',
-      'Real-Time Analytics & User Funnel Tracking',
-      'Data Migration & Consolidation Services',
-      'Data Governance, Audit Trails & Integrity',
+      'Data Architecture & Warehouse Design',
+      'Automated ETL / ELT Data Pipelines',
+      'Executive BI & Reporting Dashboards',
+      'Customer & Revenue Funnel Analytics',
+      'Data Quality & Governance Frameworks',
+      'Real-Time Operational Telemetry',
     ],
-    capabilities: [
-      'Relational & Columnar Database Engineering',
-      'Python Data Pipelines & Scheduled Ingestion',
-      'Event-Driven Analytics & Webhooks',
-      'Interactive Charting & BI Telemetry',
-      'Role-Based Data Access Controls',
-    ],
-    process: [
-      '1. Source Data Audit & Inventory Mapping',
-      '2. Centralized Schema & Warehouse Design',
-      '3. Automated ETL Pipeline Ingestion',
-      '4. Executive BI Dashboard Validation',
-    ],
+    capabilities: ['PostgreSQL / ClickHouse', 'Python Data Pipelines', 'Metric Layer Modeling', 'Automated Sync Jobs'],
+    process: ['Source System Audit', 'Unified Schema Modeling', 'Pipeline Automation', 'Live Executive Dashboards'],
   },
   {
     id: 'ai',
     title: 'Artificial Intelligence & Automation',
-    tagline: 'Build AI that creates real business value.',
+    tagline: 'Practical AI that reduces repetitive work.',
     icon: Bot,
-    color: '#10b981',
     problem:
-      'Companies rush to adopt generic AI wrappers that hallucinate answers, expose confidential internal documents, or fail to connect into underlying transaction engines.',
+      'Teams waste hours on manual document triage, repetitive support routing, and disconnected approval workflows.',
     approach:
-      'We build domain-grounded AI systems using Retrieval-Augmented Generation (RAG) and structured autonomous agents that automate manual operational bottlenecks with verifiable accuracy.',
+      'We implement domain-grounded AI agents, retrieval-augmented generation (RAG), and human-in-the-loop workflow automation.',
     services: [
-      'AI Strategy & Practical Use-Case Discovery',
-      'Custom LLM Integration & Middleware Design',
-      'Retrieval-Augmented Generation (RAG) on Company Docs',
-      'Autonomous Task & Operations Agents',
-      'AI-Powered Customer Support & Live Triage',
-      'Intelligent Business Workflow Automation',
-      'Document Intelligence & OCR Extraction',
-      'Recommendation Engines & Personalization',
+      'Custom AI Agents & Copilots',
+      'Enterprise RAG Knowledge Systems',
+      'Workflow & Process Automation',
+      'Customer Triage & Support Routing',
+      'Document & Invoice Intelligence',
+      'Zero-Retention Enterprise AI Guardrails',
     ],
-    capabilities: [
-      'Large Language Model Orchestration',
-      'Vector Search & Hybrid Retrieval (pgvector, Qdrant)',
-      'Semantic Chunking & Context Grounding',
-      'Structured Tool Calling & Agent Safety Guards',
-      'FastAPI AI Middleware & Latency Streaming',
-    ],
-    process: [
-      '1. High-Value Use Case Identification',
-      '2. Knowledge Base & Vector Indexing Pipeline',
-      '3. Prototype Verification & Accuracy Benchmarking',
-      '4. Secure Production Deployment & Continuous Monitoring',
-    ],
+    capabilities: ['pgvector & Embeddings', 'Tool-Calling Agents', 'Human-in-the-Loop UI', 'Evaluation Benchmarks'],
+    process: ['Workflow Bottleneck Audit', 'Grounded Context Indexing', 'Guardrail & Eval Setup', 'Production Rollout'],
   },
   {
-    id: 'infrastructure',
-    title: 'Cloud & Infrastructure Engineering',
-    tagline: 'Build technology that is ready to grow.',
+    id: 'cloud',
+    title: 'Technology Infrastructure',
+    tagline: 'Resilient cloud, security, and ongoing management.',
     icon: Cloud,
-    color: '#2c476f',
     problem:
-      'Fragile hosting configurations collapse under sudden traffic spikes, suffer from sluggish page loads, lack automated disaster recovery, or incur runaway monthly cloud bills.',
+      'Unplanned downtime, manual deployments, and over-provisioned servers drain engineering time and inflate monthly cloud bills.',
     approach:
-      'We construct automated, hardened, cost-efficient cloud architectures engineered for high availability and zero operational panic with automated CI/CD, multi-region CDN caching, and proactive security.',
+      'We architect hardened, cost-conscious cloud infrastructure with zero-downtime CI/CD, observability, and cybersecurity.',
     services: [
-      'Modern Cloud Architecture (AWS, GCP, DigitalOcean)',
-      'Containerization (Docker, Orchestration)',
-      'Continuous Integration & Continuous Delivery (CI/CD)',
-      'API Gateway & Microservices Infrastructure',
-      'Database Query & Caching Optimization (Redis)',
-      'Application Performance Optimization & Edge CDN',
-      'Security Hardening, SSL/TLS, & Secrets Management',
-      'Observability, Distributed Tracing & Proactive Alerting',
-      'High-Availability Architecture & Disaster Recovery',
+      'Cloud Architecture & Migration',
+      'Zero-Downtime CI/CD Pipelines',
+      'Container Orchestration & Scaling',
+      'Cybersecurity & Access Hardening',
+      'Database Backups & Disaster Recovery',
+      '24/7 Monitoring & Technical Management',
     ],
-    capabilities: [
-      'Docker & Containerized Deployments',
-      'Automated Zero-Downtime Rollouts',
-      'Edge Caching & Cloudflare Infrastructure',
-      'Prometheus, Grafana, & Log Aggregation',
-      'Database Connection Pooling & Replication',
+    capabilities: ['Docker & Containers', 'Cloudflare Edge CDN', 'TLS 1.3 & AES-256', 'Prometheus & Grafana'],
+    process: ['Infrastructure Audit', 'Hardened Topology Design', 'Automated Provisioning', 'Continuous Observability'],
+  },
+  {
+    id: 'strategy',
+    title: 'Technology Consulting',
+    tagline: 'Start with the right technology decisions.',
+    icon: Compass,
+    problem:
+      'Founders often burn runway building overly complex products or choosing stacks that fail to scale with commercial goals.',
+    approach:
+      'We align technical architecture directly with commercial milestones, eliminating architectural debt before code is written.',
+    services: [
+      'Startup Technology Strategy & Feasibility',
+      'Product Strategy & MVP Scoping',
+      'Technology Stack Selection',
+      'Digital Transformation Roadmapping',
+      'Technical Due Diligence & Audits',
+      'Cloud Budget & Cost Trajectory Planning',
     ],
-    process: [
-      '1. Infrastructure Audit & Bottleneck Diagnosis',
-      '2. Cloud Topography Design & Security Blueprint',
-      '3. Automated CI/CD & Container Migration',
-      '4. Load Stress Testing & Monitoring Verification',
-    ],
+    capabilities: ['Architecture Decision Records', 'Domain-Driven Design', 'TCO Projections', 'Risk & Security Scoping'],
+    process: ['Business Discovery', 'Technical Feasibility Review', 'Architecture Blueprint', 'Execution Roadmap'],
   },
   {
     id: 'teams',
-    title: 'Technical Team Building & Fractional CTO',
-    tagline: 'Build the team behind your technology.',
+    title: 'Fractional CTO & Tech Teams',
+    tagline: 'Build the engineering capability you need to scale.',
     icon: Users,
-    color: '#e11d48',
     problem:
-      'Non-technical founders frequently struggle to evaluate engineering candidates, set coding benchmarks, or establish structured development processes, leading to poor hires and misaligned deliverables.',
+      'Hiring senior engineers without technical leadership leads to slow velocity, inconsistent standards, and vendor lock-in.',
     approach:
-      'We act as your interim technical leadership and gradual transition partner. We evaluate engineering candidates, conduct rigorous technical interviews, establish version-control best practices, and mentor your engineers into an independent, high-output team.',
+      'We provide fractional CTO leadership, technical hiring rubrics, and structured knowledge transfer to your internal team.',
     services: [
-      'Fractional CTO Leadership & Executive Advisory',
-      'Technical Team Organization & Capacity Planning',
-      'Developer Screening, Coding Rubrics & Interviews',
-      'Engineering Workflow & Code Review Standards',
-      'Developer Onboarding Handbooks',
-      'Codebase Ownership & IP Transfer Management',
+      'Fractional CTO Advisory',
+      'Engineering Team Structuring & Hiring',
+      'Technical Interview & Assessment Design',
+      'Code Review & Engineering Standards',
+      'Architecture Documentation & Handover',
+      'Developer Onboarding & Mentorship',
     ],
-    capabilities: [
-      'Senior Engineering Hiring Rubrics',
-      'Live Coding Architecture Assessment',
-      'Sprint Ceremony & Agile Cadence Coaching',
-      'Git Branching & Release Management Protocols',
-      'Technical Roadmap Mentorship',
-    ],
-    process: [
-      '1. Organizational Gap & Skill Audit',
-      '2. Job Specification & Candidate Screening Rubrics',
-      '3. Technical Interviews & Live Code Evaluations',
-      '4. Structured Onboarding & Process Mentorship',
-    ],
+    capabilities: ['Git & PR Standards', 'CI/CD Governance', 'Hiring Scorecards', 'Full IP Handover'],
+    process: ['Capability Assessment', 'Role & Rubric Design', 'Guided Team Onboarding', 'Independent Handover'],
   },
 ]
 
 export default function Services() {
+  const { theme } = useTheme()
+  const isDark = theme === 'dark'
+
   return (
-    <div className="space-y-20 sm:space-y-28 pb-20">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-4 shadow-2xs"
-              >
-                <Sparkles className="size-3.5" />
-                <span>End-to-End Technology Services</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Strategic Engineering Services for Growing Businesses
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                Aqivo provides comprehensive technology capabilities across strategy, product engineering, data systems,
-                applied AI, cloud infrastructure, and technical leadership.
-              </motion.p>
-            </div>
-
-            {/* Creative Floating Robot Vanguard in Hero */}
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Precision Full-Stack Engineering"
-                mascot="1"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-
-          {/* Quick Nav Anchors */}
-          <div className="mt-12 flex flex-wrap gap-2 border-t border-slate-200 dark:border-white/10 pt-6">
-            {SERVICE_PILLARS.map((p) => (
-              <a
-                key={p.id}
-                href={`#${p.id}`}
-                className="theme-pill-inactive rounded-full px-4 py-2 text-xs font-semibold transition shadow-2xs cursor-pointer"
-              >
-                {p.title}
-              </a>
-            ))}
-          </div>
+    <div className="w-full overflow-x-clip bg-white dark:bg-[#080d1a] pb-20 transition-colors duration-200">
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Our Services"
+        title="End-to-End Technology Capabilities"
+        subtitle="Aqivo partners with startups, SMEs and established organisations across software engineering, data intelligence, AI automation, cloud infrastructure, and strategic consulting."
+      >
+        <div className="flex flex-wrap justify-center gap-2 pt-2">
+          {SERVICE_PILLARS.map((p) => (
+            <a
+              key={p.id}
+              href={`#${p.id}`}
+              className="rounded-full bg-white/15 hover:bg-[#d2ff3a] hover:text-[#0f172a] backdrop-blur-md border border-white/25 px-4 py-2 text-xs font-semibold text-white transition"
+            >
+              {p.title}
+            </a>
+          ))}
         </div>
-      </section>
+      </SkyPageHero>
 
-      {/* Pillars Deep Dive */}
-      <div className="mx-auto max-w-7xl px-5 sm:px-8 space-y-24">
+      {/* Bento Pillars */}
+      <div className="mx-auto max-w-6xl px-4 sm:px-6 pt-16 sm:pt-24 space-y-16 sm:space-y-20">
         {SERVICE_PILLARS.map((pillar, idx) => {
           const Icon = pillar.icon
+          const isDarkBento = idx % 3 === 1
           return (
-            <motion.section
+            <section
               key={pillar.id}
               id={pillar.id}
-              initial={{ opacity: 0, y: 20 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: '-60px' }}
-              transition={{ duration: 0.4 }}
-              className="theme-card scroll-mt-28 rounded-3xl p-6 sm:p-12 shadow-2xl transition-all duration-300"
+              className="scroll-mt-24 grid gap-5 lg:grid-cols-[1.15fr_1fr]"
             >
-              {/* Header */}
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-6">
-                <div className="flex items-center gap-4">
-                  <div
-                    className="grid size-14 place-items-center rounded-2xl text-white shadow-md shrink-0"
-                    style={{ backgroundColor: pillar.color }}
-                  >
-                    <Icon className="size-7" />
-                  </div>
-                  <div>
-                    <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#375a8a]">
-                      Pillar 0{idx + 1}
-                    </span>
-                    <h2 className="text-2xl sm:text-3xl font-extrabold text-slate-900 dark:text-white">{pillar.title}</h2>
-                  </div>
-                </div>
-                <div className="rounded-full bg-[#375a8a]/10 px-4 py-1.5 text-xs font-mono font-bold text-[#375a8a] border border-[#375a8a]/30">
-                  {pillar.tagline}
-                </div>
-              </div>
-
-              {/* The Business Problem vs How Aqivo Approaches */}
-              <div className="mt-8 grid gap-6 md:grid-cols-2">
-                <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-6">
-                  <div className="flex items-center gap-2 text-rose-500 font-bold text-sm mb-2 font-mono">
-                    <AlertTriangle className="size-4 shrink-0" />
-                    <span>The Business Problem</span>
-                  </div>
-                  <p className="text-xs sm:text-sm theme-muted leading-relaxed font-normal">{pillar.problem}</p>
-                </div>
-
-                <div className="rounded-2xl border border-emerald-500/20 bg-emerald-500/5 p-6">
-                  <div className="flex items-center gap-2 text-emerald-500 font-bold text-sm mb-2 font-mono">
-                    <ShieldCheck className="size-4 shrink-0" />
-                    <span>How Aqivo Solves It</span>
-                  </div>
-                  <p className="text-xs sm:text-sm theme-muted leading-relaxed font-normal">{pillar.approach}</p>
-                </div>
-              </div>
-
-              {/* Services Offered & Capabilities Grid */}
-              <div className="mt-8 grid gap-8 lg:grid-cols-[1.5fr_1fr]">
-                {/* Services list */}
+              {/* Left Summary Bento */}
+              <div
+                className={
+                  isDarkBento
+                    ? 'rounded-[28px] bg-[#111315] text-white p-7 sm:p-10 flex flex-col justify-between'
+                    : 'rounded-[28px] bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white p-7 sm:p-10 flex flex-col justify-between'
+                }
+              >
                 <div>
-                  <h3 className="text-xs font-mono font-bold uppercase tracking-wider theme-muted mb-4">
-                    Services Offered
-                  </h3>
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    {pillar.services.map((item) => (
+                  <div className="flex items-center justify-between gap-4">
+                    <span
+                      className={
+                        isDarkBento
+                          ? 'grid size-12 place-items-center rounded-2xl bg-[#d2ff3a] text-[#0f172a]'
+                          : 'grid size-12 place-items-center rounded-2xl bg-[#0a74cc] text-white'
+                      }
+                    >
+                      <Icon className="size-6" />
+                    </span>
+                    <span
+                      className={
+                        isDarkBento
+                          ? 'rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#d2ff3a]'
+                          : 'rounded-full bg-white dark:bg-white/10 px-3.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff]'
+                      }
+                    >
+                      0{idx + 1} · {pillar.tagline}
+                    </span>
+                  </div>
+
+                  <h2 className="mt-7 text-2xl sm:text-4xl font-medium tracking-[-0.02em]">
+                    {pillar.title}
+                  </h2>
+
+                  <div className="mt-6 space-y-4">
+                    <div>
+                      <p className={isDarkBento ? 'text-[11px] font-bold uppercase tracking-wider text-white/50' : 'text-[11px] font-bold uppercase tracking-wider text-slate-400'}>
+                        The Challenge
+                      </p>
+                      <p className={isDarkBento ? 'mt-1 text-sm text-white/80 leading-relaxed' : 'mt-1 text-sm text-slate-600 dark:text-slate-300 leading-relaxed'}>
+                        {pillar.problem}
+                      </p>
+                    </div>
+                    <div>
+                      <p className={isDarkBento ? 'text-[11px] font-bold uppercase tracking-wider text-[#d2ff3a]' : 'text-[11px] font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff]'}>
+                        Aqivo Approach
+                      </p>
+                      <p className={isDarkBento ? 'mt-1 text-sm text-white/90 leading-relaxed' : 'mt-1 text-sm text-slate-700 dark:text-slate-200 leading-relaxed'}>
+                        {pillar.approach}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="mt-8 pt-6 border-t border-black/10 dark:border-white/10 flex flex-wrap gap-2">
+                  {pillar.capabilities.map((cap) => (
+                    <span
+                      key={cap}
+                      className={
+                        isDarkBento
+                          ? 'rounded-full bg-white/10 px-3 py-1 text-[11px] font-medium text-white/85'
+                          : 'rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-200'
+                      }
+                    >
+                      {cap}
+                    </span>
+                  ))}
+                </div>
+              </div>
+
+              {/* Right Deliverables & Process Stack */}
+              <div className="flex flex-col gap-5">
+                <div className="flex-1 rounded-[28px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 sm:p-8">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-slate-500 dark:text-slate-400 mb-5">
+                    Key Deliverables
+                  </p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    {pillar.services.map((srv) => (
                       <div
-                        key={item}
-                        className="theme-card-subtle flex items-start gap-2.5 rounded-xl p-3 text-xs sm:text-sm font-medium"
+                        key={srv}
+                        className="flex items-start gap-2.5 rounded-2xl bg-white dark:bg-[#080d1a] p-3.5 text-xs font-medium text-slate-800 dark:text-slate-200"
                       >
-                        <CheckCircle2 className="size-4 text-[#375a8a] shrink-0 mt-0.5" />
-                        <span>{item}</span>
+                        <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0 mt-0.5" />
+                        <span>{srv}</span>
                       </div>
                     ))}
                   </div>
                 </div>
 
-                {/* Capabilities and Process */}
-                <div className="space-y-6">
-                  <div className="theme-card-subtle rounded-2xl p-5">
-                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-inherit mb-3 flex items-center gap-1.5">
-                      <Cpu className="size-4 text-[#375a8a]" />
-                      <span>Technology & Stack Capabilities</span>
-                    </h4>
-                    <div className="flex flex-wrap gap-1.5">
-                      {pillar.capabilities.map((cap) => (
-                        <span
-                          key={cap}
-                          className="rounded-md theme-card px-2.5 py-1 text-xs font-mono"
-                        >
-                          {cap}
-                        </span>
-                      ))}
-                    </div>
+                <div className="rounded-[28px] bg-[#d2ff3a] p-6 sm:p-7 text-[#0f172a] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0f172a]/70">
+                      Delivery Flow
+                    </p>
+                    <p className="mt-1 text-xs sm:text-sm font-semibold">
+                      {pillar.process.join(' → ')}
+                    </p>
                   </div>
-
-                  <div className="theme-card-subtle rounded-2xl p-5">
-                    <h4 className="text-xs font-mono font-bold uppercase tracking-wider text-[#375a8a] mb-3 flex items-center gap-1.5">
-                      <Workflow className="size-4 text-[#375a8a]" />
-                      <span>Engagement Cadence</span>
-                    </h4>
-                    <ul className="space-y-1.5 text-xs theme-muted font-mono">
-                      {pillar.process.map((step) => (
-                        <li key={step} className="flex items-center gap-2">
-                          <span className="size-1.5 rounded-full bg-[#375a8a]" />
-                          <span>{step}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  <Link
+                    to="/contact"
+                    className="inline-flex items-center gap-2 rounded-full bg-[#0f172a] px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-white shrink-0 hover:opacity-90 transition"
+                  >
+                    <span>Discuss</span>
+                    <ArrowUpRight className="size-3.5" />
+                  </Link>
                 </div>
               </div>
-
-              {/* CTA footer for section */}
-              <div className="mt-8 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-t border-slate-200 dark:border-white/10 pt-6">
-                <p className="text-xs theme-muted font-mono">
-                  Ready to solve this challenge? Consult directly with a senior Aqivo engineer.
-                </p>
-                <Link
-                  to={`/contact?interest=${pillar.id}`}
-                  className="btn-brand inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition"
-                >
-                  <span>Engage on {pillar.title}</span>
-                  <ArrowRight className="size-3.5" />
-                </Link>
-              </div>
-            </motion.section>
+            </section>
           )
         })}
-      </div>
 
-      {/* Global Bottom CTA */}
-      <section className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="rounded-3xl border border-slate-700/40 bg-[#0f172a] dark:bg-[#0a0f1d] p-8 sm:p-14 text-center text-white shadow-2xl relative overflow-hidden">
-          <h2 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-white">Need a Tailored Combination of Services?</h2>
-          <p className="mx-auto mt-3 max-w-xl text-sm sm:text-base text-white/90 font-normal">
-            Most client engagements combine software development, data design, and cloud architecture into cohesive, high-impact sprints.
-          </p>
-          <div className="mt-8 flex justify-center gap-4">
-            <Link
-              to="/contact"
-              className="rounded-full bg-white text-[#09090b] px-8 py-3.5 text-sm sm:text-base font-bold shadow-xl transition hover:bg-zinc-100 hover:scale-105 active:scale-95"
-            >
-              Start an Architecture Discovery Call
-            </Link>
+        {/* Bottom Sky CTA */}
+        <section className="pt-4">
+          <div className="relative overflow-hidden rounded-[28px] bg-[#0a74cc] dark:bg-[#04111f] p-8 sm:p-16 text-center text-white shadow-xl transition-colors duration-300">
+            <img
+              src={isDark ? '/img/theme/sky-clouds-dark.jpg' : '/img/theme/sky-clouds-hero.jpg'}
+              alt=""
+              aria-hidden="true"
+              loading="lazy"
+              decoding="async"
+              className="absolute inset-0 size-full object-cover object-bottom opacity-45 dark:opacity-75 pointer-events-none select-none"
+            />
+            <div className="relative z-10 mx-auto max-w-2xl space-y-5">
+              <h2 className="text-3xl sm:text-5xl font-medium tracking-[-0.03em] text-white leading-tight">
+                Need a Tailored Combination of Services?
+              </h2>
+              <p className="text-sm sm:text-base text-white/90 leading-relaxed">
+                Most engagements combine software engineering, data intelligence, and cloud architecture into cohesive,
+                high-impact sprints.
+              </p>
+              <div className="pt-2">
+                <Link
+                  to="/contact"
+                  className="inline-flex items-center gap-3 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-6 pr-1.5 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
+                >
+                  <span>Start a Conversation</span>
+                  <span className="grid size-8 place-items-center rounded-full bg-[#0f172a] text-white">
+                    <ArrowUpRight className="size-4" />
+                  </span>
+                </Link>
+              </div>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      </div>
     </div>
   )
 }

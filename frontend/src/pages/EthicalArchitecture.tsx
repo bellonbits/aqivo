@@ -1,69 +1,26 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
-  ShieldCheck,
-  CheckCircle2,
-  ArrowRight,
-  Sparkles,
-  Scale,
-  Code2,
-  Database,
-  Cpu,
-  FileCheck,
-} from 'lucide-react'
-import { CreativeRobot } from '@/components/ui/CreativeRobot'
+  ShieldCheckIcon as ShieldCheck,
+  CheckCircleIcon as CheckCircle2,
+  ArrowRightIcon as ArrowRight,
+  ScaleIcon as Scale,
+  CodeBracketIcon as Code2,
+  CircleStackIcon as Database,
+  CpuChipIcon as Cpu,
+  DocumentCheckIcon as FileCheck,
+} from '@heroicons/react/24/outline'
+import { SkyPageHero } from '@/components/layout/SkyHeader'
 
 export default function EthicalArchitecture() {
   return (
-    <div className="space-y-24 sm:space-y-32 pb-24">
-      {/* Full-Width Hero Header */}
-      <section className="theme-hero-section relative w-full pt-14 pb-16 sm:pt-20 sm:pb-24 overflow-hidden">
-        <div className="tech-grid absolute inset-0 opacity-20 pointer-events-none" />
-
-        <div className="relative z-10 mx-auto max-w-7xl px-5 sm:px-8">
-          <div className="grid gap-10 lg:grid-cols-[1.4fr_1fr] items-center">
-            <div className="max-w-2xl">
-              <motion.div
-                initial={{ opacity: 0, y: 12 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.4 }}
-                className="inline-flex items-center gap-2 rounded-full bg-[#375a8a]/10 border border-[#375a8a]/30 px-3.5 py-1 text-xs font-semibold text-[#375a8a] mb-4 shadow-2xs"
-              >
-                <Sparkles className="size-3.5" />
-                <span>Engineering Principles & Integrity</span>
-              </motion.div>
-
-              <motion.h1
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.1 }}
-                className="text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-tight"
-              >
-                Ethical Architecture & Engineering Integrity
-              </motion.h1>
-
-              <motion.p
-                initial={{ opacity: 0, y: 15 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.45, delay: 0.2 }}
-                className="mt-5 text-base sm:text-lg theme-muted leading-relaxed font-normal"
-              >
-                Software decisions are business decisions. We reject artificial vendor lock-in, inflated cloud bills,
-                and unverified AI hype. Our architectural commitments prioritize your company's long-term independence.
-              </motion.p>
-            </div>
-
-            <div className="flex justify-center">
-              <CreativeRobot
-                variant="floating"
-                size="md"
-                badgeText="Zero Technical Debt Guardian"
-                showOrbits={true}
-              />
-            </div>
-          </div>
-        </div>
-      </section>
+    <div className="space-y-20 sm:space-y-28 pb-24">
+      {/* Full-Width Sky Hero Header */}
+      <SkyPageHero
+        eyebrow="Engineering Principles & Integrity"
+        title="Ethical Architecture & Engineering Integrity"
+        subtitle="Software decisions are business decisions. We reject artificial vendor lock-in, inflated cloud bills, and unverified AI hype. Our architectural commitments prioritize your company's long-term independence."
+      />
 
       {/* Core Tenets Grid */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
@@ -114,24 +71,24 @@ export default function EthicalArchitecture() {
                 whileInView={{ opacity: 1, y: 0 }}
                 viewport={{ once: true }}
                 transition={{ duration: 0.35, delay: (idx % 3) * 0.1 }}
-                className="theme-card flex flex-col justify-between rounded-3xl p-6 sm:p-8 shadow-xl transition-all duration-300"
+                className="bg-[#f4f5f7] dark:bg-[#0e1629] flex flex-col justify-between rounded-[24px] p-6 sm:p-8 transition-transform duration-200 hover:-translate-y-1"
               >
                 <div>
                   <div className="flex items-center justify-between mb-4">
-                    <div className="grid size-12 place-items-center rounded-2xl bg-[#375a8a]/10 text-[#375a8a] border border-[#375a8a]/20">
+                    <div className="grid size-12 place-items-center rounded-2xl bg-[#0a74cc] text-white">
                       <Icon className="size-6" />
                     </div>
-                    <span className="rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-mono font-bold text-emerald-500 border border-emerald-500/30">
+                    <span className="rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]">
                       {item.highlight}
                     </span>
                   </div>
 
-                  <h2 className="text-xl font-bold text-slate-900 dark:text-white">{item.title}</h2>
+                  <h2 className="text-xl font-medium tracking-tight text-slate-900 dark:text-white">{item.title}</h2>
                   <p className="mt-3 text-xs sm:text-sm theme-muted leading-relaxed font-normal">{item.desc}</p>
                 </div>
 
-                <div className="mt-6 pt-4 border-t border-slate-200 dark:border-white/10 flex items-center gap-2 text-xs font-mono font-semibold theme-muted">
-                  <CheckCircle2 className="size-4 text-emerald-500 shrink-0" />
+                <div className="mt-6 pt-4 border-t border-black/5 dark:border-white/10 flex items-center gap-2 text-xs font-semibold theme-muted">
+                  <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0" />
                   <span>Verified Standard Operating Procedure</span>
                 </div>
               </motion.div>
@@ -142,15 +99,15 @@ export default function EthicalArchitecture() {
 
       {/* The Anti-Agency Manifesto */}
       <section className="mx-auto max-w-7xl px-5 sm:px-8">
-        <div className="theme-card rounded-3xl p-8 sm:p-14 shadow-2xl relative overflow-hidden">
+        <div className="bg-[#111315] text-white rounded-[28px] p-8 sm:p-14 relative overflow-hidden">
           <div className="max-w-3xl space-y-4">
-            <span className="text-xs font-mono font-bold uppercase tracking-wider text-[#375a8a]">
+            <span className="inline-flex rounded-full bg-[#d2ff3a] px-3 py-1 text-[11px] font-bold uppercase tracking-wider text-[#0f172a]">
               Our Pledge to Founders
             </span>
-            <h2 className="text-2xl sm:text-4xl font-extrabold leading-tight text-slate-900 dark:text-white">
+            <h2 className="text-2xl sm:text-4xl font-medium tracking-[-0.02em] leading-tight text-white">
               What Aqivo Will Never Do
             </h2>
-            <p className="text-sm sm:text-base theme-muted leading-relaxed font-normal">
+            <p className="text-sm sm:text-base text-white/75 leading-relaxed font-normal">
               We hold ourselves to a strict standard of professional ethics. In every engagement, our priorities are your
               commercial success, data privacy, and engineering sovereignty.
             </p>
@@ -183,23 +140,23 @@ export default function EthicalArchitecture() {
                 desc: 'We remain by your side through launch, load testing, and stabilization, ensuring your internal team has complete operational confidence.',
               },
             ].map((p, i) => (
-              <div key={i} className="theme-card-subtle rounded-2xl p-5 transition">
-                <p className="text-sm font-bold text-inherit mb-1.5 flex items-center gap-2">
-                  <span className="text-rose-500 font-black">✕</span>
+              <div key={i} className="bg-white/5 border border-white/10 rounded-2xl p-5 transition">
+                <p className="text-sm font-bold text-white mb-1.5 flex items-center gap-2">
+                  <span className="text-[#d2ff3a] font-black">✕</span>
                   <span>{p.title}</span>
                 </p>
-                <p className="text-xs theme-muted leading-relaxed font-normal">{p.desc}</p>
+                <p className="text-xs text-white/75 leading-relaxed font-normal">{p.desc}</p>
               </div>
             ))}
           </div>
 
-          <div className="mt-10 pt-6 border-t border-slate-200 dark:border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <p className="text-xs theme-muted font-mono">
+          <div className="mt-10 pt-6 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+            <p className="text-xs text-white/70">
               Read more about our security protocols and confidentiality agreements.
             </p>
             <Link
               to="/confidentiality-security"
-              className="btn-brand inline-flex items-center gap-2 rounded-full px-6 py-3 text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition"
+              className="inline-flex items-center gap-2 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] text-[#0f172a] px-6 py-3 text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition"
             >
               <span>Review Confidentiality & Security Protocols</span>
               <ArrowRight className="size-3.5" />
