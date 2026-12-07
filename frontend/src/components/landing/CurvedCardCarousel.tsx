@@ -203,15 +203,15 @@ function computeCylindricalSlot(
   distance: number,
   bp: Breakpoint
 ): CylindricalSlot & { visible: boolean } {
-  const maxVisible = bp === 'mobile' ? 2 : bp === 'tablet' ? 3 : 5
+  const maxVisible = bp === 'mobile' ? 1 : bp === 'tablet' ? 3 : 5
   const absD = Math.abs(distance)
   if (absD > maxVisible) {
     return {
-      x: distance * 220,
+      x: distance * (bp === 'mobile' ? 160 : 220),
       y: 20,
       z: -420,
       rotateY: distance > 0 ? 78 : -78,
-      scale: 0.72,
+      scale: 0.68,
       opacity: 0,
       zIndex: 1,
       distance,
@@ -219,19 +219,32 @@ function computeCylindricalSlot(
     }
   }
 
-  const radius = bp === 'mobile' ? 360 : bp === 'tablet' ? 600 : 860
-  const angleStep = bp === 'mobile' ? 23 : bp === 'tablet' ? 17 : 14.2
+  const radius = bp === 'mobile' ? 245 : bp === 'tablet' ? 600 : 860
+  const angleStep = bp === 'mobile' ? 28 : bp === 'tablet' ? 17 : 14.2
   const thetaDeg = distance * angleStep
   const thetaRad = (thetaDeg * Math.PI) / 180
 
   // True 3D convex cylinder front arc:
-  // Center card (d=0) sits at z=+50 facing straight ahead (rotateY=0deg).
+  // Center card (d=0) sits forward facing straight ahead (rotateY=0deg).
   // Outer cards curve smoothly backward (-Z) and rotate progressively outward.
+  const zOffset = bp === 'mobile' ? 28 : 50
   const x = Math.sin(thetaRad) * radius
-  const z = (Math.cos(thetaRad) - 1) * radius + 50
-  const y = Math.pow(absD, 1.5) * (bp === 'mobile' ? 4 : 3) - 4
-  const scale = Math.max(0.78, 1.03 - absD * 0.048)
-  const opacity = absD === maxVisible && bp === 'desktop' ? 0.85 : 1 - absD * 0.04
+  const z = (Math.cos(thetaRad) - 1) * radius + zOffset
+  const y = Math.pow(absD, 1.5) * (bp === 'mobile' ? 6 : 3) - 4
+  const scale =
+    bp === 'mobile'
+      ? absD === 0
+        ? 0.92
+        : 0.76
+      : Math.max(0.78, 1.03 - absD * 0.048)
+  const opacity =
+    bp === 'mobile'
+      ? absD === 0
+        ? 1
+        : 0.92
+      : absD === maxVisible && bp === 'desktop'
+        ? 0.85
+        : 1 - absD * 0.04
   const zIndex = 50 - absD * 6
 
   return {
@@ -336,12 +349,12 @@ export function CurvedCardCarousel() {
     })
   }, [centerIndex, total, half, bp])
 
-  const perspective = bp === 'mobile' ? '760px' : bp === 'tablet' ? '960px' : '1150px'
+  const perspective = bp === 'mobile' ? '680px' : bp === 'tablet' ? '960px' : '1150px'
 
   return (
     <div
       ref={ambientScopeRef}
-      className="relative mx-auto w-full max-w-[1440px] h-[225px] sm:h-[240px] flex items-center justify-center overflow-hidden"
+      className="relative mx-auto w-full max-w-[1440px] h-[205px] sm:h-[240px] flex items-center justify-center overflow-hidden"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => {
         setPaused(false)
