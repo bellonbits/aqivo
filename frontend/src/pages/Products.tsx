@@ -435,6 +435,18 @@ export default function Products() {
               </p>
               <div className="flex flex-wrap lg:justify-end gap-3">
                 <Link
+                  to="/products/aqivo-analytics"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Product Specs
+                </Link>
+                <Link
+                  to="/tools"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Free ROI &amp; CSV Tools
+                </Link>
+                <Link
                   to="/analytics-suite"
                   className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
                 >

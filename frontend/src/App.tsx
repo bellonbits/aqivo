@@ -9,11 +9,14 @@ import { ForgotPage, LoginPage, RegisterPage, ResetPage, VerifyEmailPage, Verify
 import { PageLoading } from '@/components/ui'
 import Landing from '@/pages/Landing'
 import { PublicLayout } from '@/layouts/PublicLayout'
+import { RouteSeoManager } from '@/components/common/RouteSeoManager'
 
 const Templates = lazy(() => import('@/pages/Templates'))
 const Solutions = lazy(() => import('@/pages/Solutions'))
 const ServicesPage = lazy(() => import('@/pages/Services'))
 const ProductsPage = lazy(() => import('@/pages/Products'))
+const ProductDetailPage = lazy(() => import('@/pages/ProductDetail'))
+const FreeToolsPage = lazy(() => import('@/pages/FreeTools'))
 const IndustriesPage = lazy(() => import('@/pages/Industries'))
 const InsightsPage = lazy(() => import('@/pages/Insights'))
 const AboutPage = lazy(() => import('@/pages/About'))
@@ -86,12 +89,15 @@ export default function App() {
             <AuthProvider>
               <BrowserRouter>
                 <ScrollToTop />
+                <RouteSeoManager />
                 <Suspense fallback={<PageLoading />}>
                   <Routes>
                 <Route path="/" element={<Landing />} />
                 <Route path="/solutions" element={<PublicLayout><Solutions /></PublicLayout>} />
                 <Route path="/services" element={<PublicLayout><ServicesPage /></PublicLayout>} />
                 <Route path="/products" element={<PublicLayout><ProductsPage /></PublicLayout>} />
+                <Route path="/products/:slug" element={<PublicLayout><ProductDetailPage /></PublicLayout>} />
+                <Route path="/tools" element={<PublicLayout><FreeToolsPage /></PublicLayout>} />
                 <Route path="/industries" element={<PublicLayout><IndustriesPage /></PublicLayout>} />
                 <Route path="/insights" element={<PublicLayout><InsightsPage /></PublicLayout>} />
                 <Route path="/about" element={<PublicLayout><AboutPage /></PublicLayout>} />
