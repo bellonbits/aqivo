@@ -4,3 +4,8 @@ from app.models.crm import *  # noqa: F401,F403
 from app.models.identity import *  # noqa: F401,F403
 from app.models.platform import *  # noqa: F401,F403
 from app.models.commerce import *  # noqa: F401,F403
+from app.models.org_intel import *  # noqa: F401,F403
+from app.models.ingestion import *  # noqa: F401,F403
+from app.models.finance_intel import *  # noqa: F401,F403
+from app.models.reporting_intel import *  # noqa: F401,F403
+from app.models.enterprise_intel import *  # noqa: F401,F403

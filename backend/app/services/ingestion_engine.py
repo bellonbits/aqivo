@@ -1,0 +1,394 @@
+"""Extensible ETL & Data Ingestion Engine for Aqivo Analytics."""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import re
+import uuid
+import xml.etree.ElementTree as ET
+import zipfile
+from abc import ABC, abstractmethod
+from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+import httpx
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import DataSource, ImportJob, IngestedRecord
+from app.services.audit import audit
+
+VALID_RECORD_TYPES = {"REVENUE", "EXPENSE", "TRANSACTION", "INVOICE", "CUSTOMER"}
+
+
+class ConnectorError(Exception):
+    """Raised when a data connector fails validation or extraction."""
+
+
+class BaseConnector(ABC):
+    connector_type: str
+    display_name: str
+    config_fields: list[dict[str, Any]]
+
+    @abstractmethod
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        """Extract raw row dictionaries from the source."""
+
+
+class CsvConnector(BaseConnector):
+    connector_type = "CSV"
+    display_name = "CSV File Import"
+    config_fields = [
+        {"name": "delimiter", "label": "Delimiter", "type": "text", "default": ","},
+    ]
+
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        if not payload:
+            raise ConnectorError("CSV payload is empty")
+        delimiter = str(config.get("delimiter") or ",")[:1]
+        text = payload.decode("utf-8-sig", errors="replace")
+        reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
+        if not reader.fieldnames:
+            raise ConnectorError("CSV header row is missing")
+        return [dict(row) for row in reader if any((v or "").strip() for v in row.values())]
+
+
+class ExcelConnector(BaseConnector):
+    connector_type = "EXCEL"
+    display_name = "Excel (.xlsx) Import"
+    config_fields = [
+        {"name": "sheet_index", "label": "Sheet Index (0-based)", "type": "number", "default": 0},
+    ]
+
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        if not payload:
+            raise ConnectorError("Excel payload is empty")
+        sheet_idx = int(config.get("sheet_index") or 0)
+        try:
+            with zipfile.ZipFile(io.BytesIO(payload)) as zf:
+                shared_strings: list[str] = []
+                if "xl/sharedStrings.xml" in zf.namelist():
+                    root = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+                    for si in root:
+                        parts = [t.text or "" for t in si.iter() if t.tag.endswith("}t") or t.tag == "t"]
+                        shared_strings.append("".join(parts))
+
+                sheets = sorted(n for n in zf.namelist() if n.startswith("xl/worksheets/sheet") and n.endswith(".xml"))
+                if not sheets or sheet_idx >= len(sheets):
+                    raise ConnectorError("Worksheet not found in Excel archive")
+
+                sheet_root = ET.fromstring(zf.read(sheets[sheet_idx]))
+                rows_raw: list[list[str]] = []
+                for row_el in sheet_root.iter():
+                    if not (row_el.tag.endswith("}row") or row_el.tag == "row"):
+                        continue
+                    cells: list[str] = []
+                    for c in row_el:
+                        t_attr = c.attrib.get("t", "")
+                        val = ""
+                        for child in c:
+                            if child.tag.endswith("}v") or child.tag == "v":
+                                val = child.text or ""
+                                if t_attr == "s" and val.isdigit():
+                                    idx = int(val)
+                                    val = shared_strings[idx] if idx < len(shared_strings) else val
+                            elif child.tag.endswith("}is") or child.tag == "is":
+                                val = "".join(t.text or "" for t in child.iter() if t.tag.endswith("}t") or t.tag == "t")
+                        cells.append(val.strip())
+                    if any(cells):
+                        rows_raw.append(cells)
+
+                if len(rows_raw) < 2:
+                    raise ConnectorError("Excel sheet must include header and at least one data row")
+                headers = [h or f"col_{i}" for i, h in enumerate(rows_raw[0])]
+                return [
+                    {headers[i]: (row[i] if i < len(row) else "") for i in range(len(headers))}
+                    for row in rows_raw[1:]
+                ]
+        except zipfile.BadZipFile as exc:
+            raise ConnectorError("Invalid .xlsx file format") from exc
+
+
+class RestApiConnector(BaseConnector):
+    connector_type = "REST_API"
+    display_name = "REST API Integration"
+    config_fields = [
+        {"name": "url", "label": "Endpoint URL (https://...)", "type": "text", "required": True},
+        {"name": "data_key", "label": "JSON Array Key (optional)", "type": "text", "default": "items"},
+        {"name": "auth_header", "label": "Authorization Header (optional)", "type": "password"},
+    ]
+
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        url = str(config.get("url") or "").strip()
+        if not (url.startswith("https://") or url.startswith("http://")):
+            raise ConnectorError("REST API URL must start with https:// or http://")
+        headers = {"Accept": "application/json"}
+        if config.get("auth_header"):
+            headers["Authorization"] = str(config["auth_header"])
+        try:
+            with httpx.Client(timeout=15.0) as client:
+                resp = client.get(url, headers=headers)
+                resp.raise_for_status()
+                body = resp.json()
+        except Exception as exc:  # noqa: BLE001
+            raise ConnectorError(f"REST API fetch failed: {exc}") from exc
+
+        if isinstance(body, list):
+            return [r for r in body if isinstance(r, dict)]
+        data_key = str(config.get("data_key") or "items")
+        if isinstance(body, dict) and isinstance(body.get(data_key), list):
+            return [r for r in body[data_key] if isinstance(r, dict)]
+        raise ConnectorError("REST API response did not contain a list of records")
+
+
+class PostgresConnector(BaseConnector):
+    connector_type = "POSTGRESQL"
+    display_name = "PostgreSQL Connection"
+    config_fields = [
+        {"name": "dsn", "label": "Connection String (postgresql://...)", "type": "password", "required": True},
+        {"name": "query", "label": "Read-Only SELECT Query", "type": "text", "required": True},
+    ]
+
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        dsn = str(config.get("dsn") or "").strip()
+        query = str(config.get("query") or "").strip()
+        if not dsn.startswith(("postgresql://", "postgres://")):
+            raise ConnectorError("Invalid PostgreSQL DSN")
+        if not re.match(r"^\s*SELECT\b", query, re.IGNORECASE) or ";" in query.rstrip(";"):
+            raise ConnectorError("Only single read-only SELECT queries are permitted")
+        import psycopg
+
+        try:
+            with psycopg.connect(dsn, connect_timeout=8) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(query)
+                    cols = [d.name for d in cur.description or []]
+                    return [dict(zip(cols, row)) for row in cur.fetchmany(5000)]
+        except Exception as exc:  # noqa: BLE001
+            raise ConnectorError(f"PostgreSQL extraction failed: {exc}") from exc
+
+
+class MySqlConnector(BaseConnector):
+    connector_type = "MYSQL"
+    display_name = "MySQL Connection"
+    config_fields = [
+        {"name": "host", "label": "Host", "type": "text", "required": True},
+        {"name": "port", "label": "Port", "type": "number", "default": 3306},
+        {"name": "database", "label": "Database", "type": "text", "required": True},
+        {"name": "username", "label": "Username", "type": "text", "required": True},
+        {"name": "password", "label": "Password", "type": "password"},
+        {"name": "query", "label": "Read-Only SELECT Query", "type": "text", "required": True},
+    ]
+
+    def extract(self, config: dict[str, Any], payload: bytes | None = None) -> list[dict[str, Any]]:
+        query = str(config.get("query") or "").strip()
+        if not re.match(r"^\s*SELECT\b", query, re.IGNORECASE):
+            raise ConnectorError("Only read-only SELECT queries are permitted")
+        raise ConnectorError("MySQL driver (pymysql) is not installed in this runtime")
+
+
+class ConnectorRegistry:
+    """Extensible registry so new data connectors can be registered without modifying core pipelines."""
+
+    def __init__(self) -> None:
+        self._connectors: dict[str, BaseConnector] = {}
+
+    def register(self, connector: BaseConnector) -> None:
+        self._connectors[connector.connector_type.upper()] = connector
+
+    def get(self, connector_type: str) -> BaseConnector:
+        key = connector_type.upper()
+        if key not in self._connectors:
+            raise ConnectorError(f"Unsupported connector type: {connector_type}")
+        return self._connectors[key]
+
+    def list_connectors(self) -> list[dict[str, Any]]:
+        return [
+            {
+                "connector_type": c.connector_type,
+                "display_name": c.display_name,
+                "config_fields": c.config_fields,
+            }
+            for c in self._connectors.values()
+        ]
+
+
+registry = ConnectorRegistry()
+for _c in (CsvConnector(), ExcelConnector(), RestApiConnector(), PostgresConnector(), MySqlConnector()):
+    registry.register(_c)
+
+
+def _parse_decimal(raw: Any) -> Decimal:
+    if raw is None or str(raw).strip() == "":
+        raise ValueError("Missing amount")
+    cleaned = str(raw).replace(",", "").strip()
+    try:
+        return Decimal(cleaned).quantize(Decimal("0.0001"))
+    except InvalidOperation as exc:
+        raise ValueError(f"Invalid monetary amount: {raw!r}") from exc
+
+
+def _parse_datetime(raw: Any) -> datetime:
+    if isinstance(raw, datetime):
+        return raw if raw.tzinfo else raw.replace(tzinfo=timezone.utc)
+    s = str(raw or "").strip()
+    if not s:
+        return datetime.now(timezone.utc)
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+        except ValueError:
+            continue
+    try:
+        dt = datetime.fromisoformat(s.replace("Z", "+00:00"))
+        return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+    except ValueError as exc:
+        raise ValueError(f"Invalid date format: {raw!r}") from exc
+
+
+def _compute_fingerprint(
+    business_id: uuid.UUID,
+    record_type: str,
+    external_id: str | None,
+    occurred_at: datetime,
+    amount: Decimal,
+    currency: str,
+    description: str,
+) -> str:
+    if external_id:
+        base = f"{business_id}:{record_type}:{external_id.strip()}"
+    else:
+        base = f"{business_id}:{record_type}:{occurred_at.date().isoformat()}:{amount}:{currency}:{description.strip().lower()}"
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()
+
+
+def run_ingestion_pipeline(
+    db: Session,
+    *,
+    business_id: uuid.UUID,
+    user_id: uuid.UUID | None,
+    connector_type: str,
+    raw_rows: list[dict[str, Any]],
+    mapping: dict[str, str] | None = None,
+    default_currency: str = "KES",
+    default_record_type: str = "REVENUE",
+    data_source: DataSource | None = None,
+    filename: str | None = None,
+    branch_id: uuid.UUID | None = None,
+    department_id: uuid.UUID | None = None,
+) -> ImportJob:
+    """Validate, map, deduplicate, and persist ingested records with full ImportJob tracking."""
+    mapping = mapping or {}
+    job = ImportJob(
+        business_id=business_id,
+        data_source_id=data_source.id if data_source else None,
+        connector_type=connector_type.upper(),
+        filename=filename,
+        status="PROCESSING",
+        total_rows=len(raw_rows),
+        started_at=datetime.now(timezone.utc),
+        created_by_id=user_id,
+    )
+    db.add(job)
+    db.flush()
+
+    existing_fps = set(
+        db.scalars(select(IngestedRecord.fingerprint).where(IngestedRecord.business_id == business_id)).all()
+    )
+
+    valid_count = 0
+    dup_count = 0
+    err_count = 0
+    errors: list[dict[str, Any]] = []
+
+    def field(row: dict[str, Any], target: str, *fallbacks: str) -> Any:
+        mapped_col = mapping.get(target)
+        if mapped_col and mapped_col in row:
+            return row[mapped_col]
+        for key in (target, *fallbacks):
+            if key in row:
+                return row[key]
+            # case-insensitive lookup
+            for rk, rv in row.items():
+                if rk.lower() == key.lower():
+                    return rv
+        return None
+
+    for idx, row in enumerate(raw_rows, start=1):
+        try:
+            rec_type = str(field(row, "record_type", "type", "kind") or default_record_type).strip().upper()
+            if rec_type not in VALID_RECORD_TYPES:
+                raise ValueError(f"Unsupported record_type {rec_type!r}")
+            amount = _parse_decimal(field(row, "amount", "total", "value", "price"))
+            currency = str(field(row, "currency", "curr") or default_currency).strip().upper()[:8]
+            occurred_at = _parse_datetime(field(row, "occurred_at", "date", "timestamp", "created_at"))
+            ext_id_raw = field(row, "external_id", "id", "reference", "ref")
+            external_id = str(ext_id_raw).strip() if ext_id_raw is not None and str(ext_id_raw).strip() else None
+            category = str(field(row, "category", "account", "dept") or "General").strip()[:80]
+            description = str(field(row, "description", "memo", "note", "title") or "").strip()[:255]
+
+            fp = _compute_fingerprint(business_id, rec_type, external_id, occurred_at, amount, currency, description)
+            if fp in existing_fps:
+                dup_count += 1
+                continue
+
+            existing_fps.add(fp)
+            rec = IngestedRecord(
+                business_id=business_id,
+                import_job_id=job.id,
+                data_source_id=data_source.id if data_source else None,
+                branch_id=branch_id or (data_source.branch_id if data_source else None),
+                department_id=department_id,
+                record_type=rec_type,
+                external_id=external_id,
+                fingerprint=fp,
+                occurred_at=occurred_at,
+                amount=amount,
+                currency=currency,
+                category=category,
+                description=description,
+                raw_payload=json.loads(json.dumps(row, default=str)),
+                normalized_payload={
+                    "record_type": rec_type,
+                    "amount": str(amount),
+                    "currency": currency,
+                    "occurred_at": occurred_at.isoformat(),
+                    "category": category,
+                    "description": description,
+                },
+                validation_status="VALID",
+            )
+            db.add(rec)
+            valid_count += 1
+        except Exception as exc:  # noqa: BLE001
+            err_count += 1
+            if len(errors) < 50:
+                errors.append({"row": idx, "error": str(exc)})
+
+    job.valid_rows = valid_count
+    job.duplicate_rows = dup_count
+    job.error_rows = err_count
+    job.error_summary = errors
+    job.finished_at = datetime.now(timezone.utc)
+    job.status = "FAILED" if (valid_count == 0 and err_count > 0) else "COMPLETED"
+
+    if data_source:
+        data_source.last_synced_at = job.finished_at
+        data_source.status = "ERROR" if job.status == "FAILED" else "ACTIVE"
+        data_source.last_error = errors[0]["error"] if job.status == "FAILED" and errors else None
+
+    audit(
+        db,
+        "ingestion.job_complete",
+        user_id=user_id,
+        business_id=business_id,
+        resource_type="import_job",
+        resource_id=job.id,
+        meta={"connector": job.connector_type, "valid": valid_count, "duplicates": dup_count, "errors": err_count},
+    )
+    db.commit()
+    db.refresh(job)
+    return job

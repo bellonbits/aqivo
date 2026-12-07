@@ -411,6 +411,152 @@ export default function Products() {
         </section>
 
         {/* =========================================================================
+            PRODUCT 3 — AQIVO ANALYTICS (3-COLUMN ASYMMETRIC PEEKING CARD SHOWCASE)
+            ========================================================================= */}
+        <section>
+          <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] items-end mb-10">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#0a74cc] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white">
+                <span className="size-2 rounded-full bg-[#d2ff3a]" />
+                <span>Aqivo Product · Aqivo Analytics</span>
+                <span className="size-2 rounded-full bg-white/30" />
+              </div>
+              <h2 className="mt-4 text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.12] text-slate-900 dark:text-white">
+                Financial &amp; Commercial
+                <br />
+                Intelligence, Unified.
+              </h2>
+            </div>
+
+            <div className="lg:text-right space-y-4">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-md lg:ml-auto">
+                Consolidate multi-branch data, automate double-entry financial statements, detect anomalies, and forecast
+                cash flow with an AI Financial Analyst.
+              </p>
+              <div className="flex flex-wrap lg:justify-end gap-3">
+                <Link
+                  to="/analytics-suite"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
+                >
+                  <span>Explore Aqivo Analytics</span>
+                  <span className="grid size-7 place-items-center rounded-full bg-[#0f172a] text-white">
+                    <ArrowUpRightIcon className="size-3.5" />
+                  </span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          {/* 3-Column Asymmetric Cards */}
+          <div className="grid gap-5 lg:grid-cols-3">
+            {/* Left Card */}
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-2xl rounded-tr-xl rounded-br-xl rounded-bl-[44px] bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <ChartBarIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  Ingest &amp; Consolidate
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Import CSV/Excel or sync REST APIs, PostgreSQL, and MySQL with SHA-256 deduplication and FX normalization.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={ChartBarIcon}
+                badge="ETL Pipeline"
+                subBadge="Multi-Source Sync"
+                field1Label="Connectors"
+                field1Value="CSV · Excel · SQL · API"
+                field2Label="Deduplication"
+                field2Value="SHA-256 Verified"
+                field3Label="Multi-Branch"
+                field3Value="FX Consolidated"
+                tilt="left"
+              />
+            </motion.div>
+
+            {/* Center Card (Highlighted Dark Accent) */}
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.08 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-xl bg-[#042a27] dark:bg-[#0b1f3a] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px] text-white"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-white text-[#042a27]">
+                  <DocumentCheckIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-white">
+                  Double-Entry Financials
+                </h3>
+                <p className="mt-2 text-xs text-white/75 leading-relaxed">
+                  Generate validated P&amp;L, Balance Sheet, Cash Flow, AR/AP aging, budgets, and closed fiscal periods.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={DocumentCheckIcon}
+                badge="Financial Ledger"
+                subBadge="Double-Entry"
+                field1Label="Statements"
+                field1Value="P&L · Balance Sheet · CF"
+                field2Label="Bookkeeping"
+                field2Value="Debits == Credits"
+                field3Label="Governance"
+                field3Value="Period Locks & Audit"
+                tilt="none"
+              />
+            </motion.div>
+
+            {/* Right Card */}
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.16 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-xl rounded-tr-[44px] rounded-br-xl rounded-bl-2xl bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <SparklesIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  Forecast &amp; AI Analyst
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Detect expense anomalies, model cash-flow scenarios, export PDF/Excel/CSV reports, and query live financials.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={SparklesIcon}
+                badge="AI & Forecasting"
+                subBadge="Live Intelligence"
+                field1Label="Projections"
+                field1Value="Base · Optimistic · Risk"
+                field2Label="Exports"
+                field2Value="PDF · Excel · CSV"
+                field3Label="External BI"
+                field3Value="Scoped API Keys"
+                tilt="right"
+              />
+            </motion.div>
+          </div>
+        </section>
+
+        {/* =========================================================================
             FUTURE ECOSYSTEM ROADMAP
             ========================================================================= */}
         <section>
@@ -427,14 +573,8 @@ export default function Products() {
               </p>
             </div>
 
-            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {[
-                {
-                  name: 'Aqivo Analytics',
-                  icon: ChartBarIcon,
-                  status: 'In R&D',
-                  desc: 'Consolidated commercial intelligence and automated financial reporting for high-velocity teams.',
-                },
                 {
                   name: 'Aqivo AI',
                   icon: CpuChipIcon,

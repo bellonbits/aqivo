@@ -22,6 +22,7 @@ const EthicalArchitecture = lazy(() => import('@/pages/EthicalArchitecture'))
 const ConfidentialitySecurity = lazy(() => import('@/pages/ConfidentialitySecurity'))
 const Onboarding = lazy(() => import('@/features/onboarding/Onboarding'))
 const DashboardLayout = lazy(() => import('@/layouts/DashboardLayout'))
+const AnalyticsLayout = lazy(() => import('@/layouts/AnalyticsLayout'))
 const AdminLayout = lazy(() => import('@/layouts/AdminLayout'))
 const page = (loader: () => Promise<{ default: React.ComponentType }>) => lazy(loader)
 const Home = page(() => import('@/pages/dashboard/Home'))
@@ -43,6 +44,13 @@ const Marketing = page(() => import('@/pages/dashboard/Marketing'))
 const Analytics = page(() => import('@/pages/dashboard/Analytics'))
 const AI = page(() => import('@/pages/dashboard/AI'))
 const Settings = page(() => import('@/pages/dashboard/Settings'))
+const AnalyticsOverview = page(() => import('@/pages/analytics-suite/AnalyticsOverview'))
+const OrganizationAccessPage = page(() => import('@/pages/analytics-suite/OrganizationAccessPage'))
+const DataIngestionPage = page(() => import('@/pages/analytics-suite/DataIngestionPage'))
+const FinancialIntelligencePage = page(() => import('@/pages/analytics-suite/FinancialIntelligencePage'))
+const CommercialIntelligencePage = page(() => import('@/pages/analytics-suite/CommercialIntelligencePage'))
+const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/ForecastReportsAiPage'))
+const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
 const adm = <K extends string>(k: K) => lazy(() => import('@/pages/admin/Admin').then((m) => ({ default: (m as unknown as Record<K, React.ComponentType>)[k] })))
 const AdminDashboard = adm('AdminDashboard'), AdminBusinesses = adm('AdminBusinesses'), AdminNewBusiness = adm('AdminNewBusiness'), AdminBusinessDetail = adm('AdminBusinessDetail'),
   AdminSales = adm('AdminSales'), AdminSupport = adm('AdminSupport'), AdminPlans = adm('AdminPlans'), AdminAudit = adm('AdminAudit'),
@@ -118,6 +126,15 @@ export default function App() {
                   <Route path="analytics" element={<Analytics />} />
                   <Route path="ai" element={<AI />} />
                   <Route path="settings" element={<Settings />} />
+                </Route>
+                <Route path="/analytics-suite" element={<AnalyticsLayout />}>
+                  <Route index element={<AnalyticsOverview />} />
+                  <Route path="financials" element={<FinancialIntelligencePage />} />
+                  <Route path="commercial" element={<CommercialIntelligencePage />} />
+                  <Route path="forecast-ai" element={<ForecastReportsAiPage />} />
+                  <Route path="enterprise" element={<EnterpriseGovernancePage />} />
+                  <Route path="organization" element={<OrganizationAccessPage />} />
+                  <Route path="ingestion" element={<DataIngestionPage />} />
                 </Route>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminDashboard />} />

@@ -102,6 +102,6 @@ export const api = {
   put: <T>(p: string, body?: unknown) => request<T>(p, { method: 'PUT', body }),
   patch: <T>(p: string, body?: unknown) => request<T>(p, { method: 'PATCH', body }),
   del: <T = void>(p: string) => request<T>(p, { method: 'DELETE' }),
-  upload: <T>(p: string, file: File) => { const f = new FormData(); f.append('file', file); return request<T>(p, { method: 'POST', form: f }) },
+  upload: <T>(p: string, file: File | FormData) => { const f = file instanceof FormData ? file : (() => { const fd = new FormData(); fd.append('file', file); return fd })(); return request<T>(p, { method: 'POST', form: f }) },
   blob: async (p: string) => { const r = await request<Response>(p, { raw: true }); return r.blob() },
 }

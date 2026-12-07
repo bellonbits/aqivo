@@ -1,0 +1,317 @@
+"""Phase 3: Centralized Data Ingestion, Connectors, ETL Pipelines, and Import History API."""
+import json
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select
+from sqlalchemy.orm import Session
+
+from app.api.deps import TenantContext, require
+from app.core.db import get_db
+from app.models import DataSource, ImportJob, IngestedRecord
+from app.services.audit import audit
+from app.services.ingestion_engine import ConnectorError, registry, run_ingestion_pipeline
+from app.services.vault import seal, unseal
+
+router = APIRouter(prefix="/ingestion", tags=["data-ingestion"])
+
+
+class DataSourceIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    connector_type: str = Field(min_length=2, max_length=32)
+    branch_id: uuid.UUID | None = None
+    config: dict[str, Any] = Field(default_factory=dict)
+    mapping_schema: dict[str, str] = Field(default_factory=dict)
+    schedule_cron: str | None = Field(default=None, max_length=64)
+
+
+class DataSourcePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    mapping_schema: dict[str, str] | None = None
+    schedule_cron: str | None = Field(default=None, max_length=64)
+    status: str | None = Field(default=None, pattern="^(ACTIVE|PAUSED)$")
+
+
+def _serialize_source(s: DataSource) -> dict:
+    return {
+        "id": str(s.id),
+        "name": s.name,
+        "connector_type": s.connector_type,
+        "branch_id": str(s.branch_id) if s.branch_id else None,
+        "mapping_schema": s.mapping_schema or {},
+        "schedule_cron": s.schedule_cron,
+        "status": s.status,
+        "last_synced_at": s.last_synced_at.isoformat() if s.last_synced_at else None,
+        "last_error": s.last_error,
+        "created_at": s.created_at.isoformat() if s.created_at else None,
+    }
+
+
+def _serialize_job(j: ImportJob) -> dict:
+    return {
+        "id": str(j.id),
+        "data_source_id": str(j.data_source_id) if j.data_source_id else None,
+        "connector_type": j.connector_type,
+        "filename": j.filename,
+        "status": j.status,
+        "total_rows": j.total_rows,
+        "valid_rows": j.valid_rows,
+        "duplicate_rows": j.duplicate_rows,
+        "error_rows": j.error_rows,
+        "error_summary": j.error_summary or [],
+        "started_at": j.started_at.isoformat() if j.started_at else None,
+        "finished_at": j.finished_at.isoformat() if j.finished_at else None,
+    }
+
+
+@router.get("/connectors")
+def list_connectors(_ctx: TenantContext = Depends(require("ingestion:read"))):
+    return {"items": registry.list_connectors()}
+
+
+@router.get("/sources")
+def list_sources(
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(DataSource)
+        .where(DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None))
+        .order_by(desc(DataSource.created_at))
+    ).all()
+    return {"items": [_serialize_source(s) for s in rows]}
+
+
+@router.post("/sources", status_code=status.HTTP_201_CREATED)
+def create_source(
+    body: DataSourceIn,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    try:
+        connector = registry.get(body.connector_type)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    sealed = seal(body.config) if body.config else ""
+    src = DataSource(
+        business_id=ctx.business_id,
+        name=body.name.strip(),
+        connector_type=connector.connector_type,
+        branch_id=body.branch_id,
+        config_encrypted=sealed,
+        mapping_schema=body.mapping_schema,
+        schedule_cron=body.schedule_cron,
+        status="ACTIVE",
+    )
+    db.add(src)
+    db.flush()
+    audit(db, "data_source.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="data_source", resource_id=src.id, meta={"type": src.connector_type})
+    db.commit()
+    db.refresh(src)
+    return _serialize_source(src)
+
+
+@router.patch("/sources/{source_id}")
+def update_source(
+    source_id: uuid.UUID,
+    body: DataSourcePatch,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(DataSource).where(
+            DataSource.id == source_id, DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None)
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Data source not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(src, k, v)
+    audit(db, "data_source.update", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="data_source", resource_id=src.id)
+    db.commit()
+    db.refresh(src)
+    return _serialize_source(src)
+
+
+@router.delete("/sources/{source_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_source(
+    source_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(DataSource).where(
+            DataSource.id == source_id, DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None)
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Data source not found")
+    src.deleted_at = datetime.now(timezone.utc)
+    src.status = "PAUSED"
+    audit(db, "data_source.delete", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="data_source", resource_id=src.id)
+    db.commit()
+
+
+@router.post("/sources/{source_id}/sync")
+def sync_source(
+    source_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(DataSource).where(
+            DataSource.id == source_id, DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None)
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Data source not found")
+    if src.connector_type in {"CSV", "EXCEL"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "File-based connectors require uploading a file via /ingestion/upload")
+
+    config = unseal(src.config_encrypted) if src.config_encrypted else {}
+    try:
+        connector = registry.get(src.connector_type)
+        raw_rows = connector.extract(config)
+    except ConnectorError as exc:
+        job = ImportJob(
+            business_id=ctx.business_id,
+            data_source_id=src.id,
+            connector_type=src.connector_type,
+            status="FAILED",
+            error_rows=1,
+            error_summary=[{"row": 0, "error": str(exc)}],
+            started_at=datetime.now(timezone.utc),
+            finished_at=datetime.now(timezone.utc),
+            created_by_id=ctx.user.id,
+        )
+        src.status = "ERROR"
+        src.last_error = str(exc)
+        db.add(job)
+        db.commit()
+        db.refresh(job)
+        return _serialize_job(job)
+
+    job = run_ingestion_pipeline(
+        db,
+        business_id=ctx.business_id,
+        user_id=ctx.user.id,
+        connector_type=src.connector_type,
+        raw_rows=raw_rows,
+        mapping=src.mapping_schema or {},
+        default_currency=ctx.business.currency,
+        data_source=src,
+    )
+    return _serialize_job(job)
+
+
+@router.post("/upload", status_code=status.HTTP_201_CREATED)
+async def upload_file_import(
+    file: UploadFile = File(...),
+    default_record_type: str = Form(default="REVENUE"),
+    mapping_json: str = Form(default="{}"),
+    branch_id: str | None = Form(default=None),
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    filename = (file.filename or "import.csv").strip()
+    ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in {"csv", "xlsx"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only .csv and .xlsx files are supported")
+
+    payload = await file.read()
+    if len(payload) > 10 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File size exceeds 10 MB limit")
+
+    try:
+        mapping = json.loads(mapping_json) if mapping_json.strip() else {}
+        if not isinstance(mapping, dict):
+            mapping = {}
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json") from exc
+
+    parsed_branch: uuid.UUID | None = None
+    if branch_id:
+        try:
+            parsed_branch = uuid.UUID(branch_id)
+        except ValueError as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid branch_id") from exc
+
+    connector_type = "EXCEL" if ext == "xlsx" else "CSV"
+    try:
+        raw_rows = registry.get(connector_type).extract({}, payload)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    job = run_ingestion_pipeline(
+        db,
+        business_id=ctx.business_id,
+        user_id=ctx.user.id,
+        connector_type=connector_type,
+        raw_rows=raw_rows,
+        mapping=mapping,
+        default_currency=ctx.business.currency,
+        default_record_type=default_record_type.upper(),
+        filename=filename,
+        branch_id=parsed_branch,
+    )
+    return _serialize_job(job)
+
+
+@router.get("/jobs")
+def list_import_jobs(
+    status_filter: str | None = Query(default=None, alias="status"),
+    limit: int = Query(default=30, ge=1, le=100),
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(ImportJob).where(ImportJob.business_id == ctx.business_id)
+    if status_filter:
+        stmt = stmt.where(ImportJob.status == status_filter.upper())
+    rows = db.scalars(stmt.order_by(desc(ImportJob.created_at)).limit(limit)).all()
+    return {"items": [_serialize_job(j) for j in rows]}
+
+
+@router.get("/jobs/{job_id}")
+def get_import_job(
+    job_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    job = db.scalar(select(ImportJob).where(ImportJob.id == job_id, ImportJob.business_id == ctx.business_id))
+    if not job:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Import job not found")
+    return _serialize_job(job)
+
+
+@router.get("/records")
+def list_ingested_records(
+    record_type: str | None = Query(default=None),
+    limit: int = Query(default=50, ge=1, le=200),
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
+    if record_type:
+        stmt = stmt.where(IngestedRecord.record_type == record_type.upper())
+    rows = db.scalars(stmt.order_by(desc(IngestedRecord.occurred_at)).limit(limit)).all()
+    return {
+        "items": [
+            {
+                "id": str(r.id),
+                "import_job_id": str(r.import_job_id),
+                "record_type": r.record_type,
+                "external_id": r.external_id,
+                "occurred_at": r.occurred_at.isoformat(),
+                "amount": str(r.amount),
+                "currency": r.currency,
+                "category": r.category,
+                "description": r.description,
+                "validation_status": r.validation_status,
+            }
+            for r in rows
+        ]
+    }

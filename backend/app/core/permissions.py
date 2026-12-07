@@ -12,9 +12,10 @@ _MANAGER = {
     "analytics:read", "staff:read", "staff:write", "website:read", "website:write", "payments:read", "invoices:read",
     "invoices:write", "marketing:read", "marketing:write", "ai:use",
     "products:read", "products:write", "orders:read", "orders:write", "discounts:read", "discounts:write", "inventory:write", "store:read", "store:write",
+    "org:read", "ingestion:read", "ingestion:write", "finance:read", "reports:read", "forecasting:read",
 }
 # Admin = manager plus the owner-level settings that don't touch billing or deleting the business.
-_ADMIN = _MANAGER | {"members:manage", "payments:write"}
+_ADMIN = _MANAGER | {"members:manage", "payments:write", "org:write", "branches:manage", "finance:write", "reports:export", "forecasting:write"}
 _SALES = {"business:read", "orders:read", "orders:write", "customers:read", "customers:write", "leads:read", "leads:write", "bookings:read", "bookings:write",
           "products:read", "services:read", "discounts:read", "reviews:read", "payments:read"}
 _EDITOR = {"business:read", "website:read", "website:write", "products:read", "products:write", "services:read", "services:write", "gallery:write", "reviews:read"}
