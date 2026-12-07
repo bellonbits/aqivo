@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { motion } from 'framer-motion'
 import {
   MapIcon as Compass,
   CodeBracketIcon as Code2,
@@ -178,9 +179,13 @@ export default function Services() {
           const Icon = pillar.icon
           const isDarkBento = idx % 3 === 1
           return (
-            <section
+            <motion.section
               key={pillar.id}
               id={pillar.id}
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-60px' }}
+              transition={{ duration: 0.45 }}
               className="scroll-mt-24 grid gap-5 lg:grid-cols-[1.15fr_1fr]"
             >
               {/* Left Summary Bento */}
@@ -261,13 +266,14 @@ export default function Services() {
                   </p>
                   <div className="grid gap-3 sm:grid-cols-2">
                     {pillar.services.map((srv) => (
-                      <div
+                      <motion.div
                         key={srv}
+                        whileHover={{ y: -2, scale: 1.01 }}
                         className="flex items-start gap-2.5 rounded-2xl bg-white dark:bg-[#080d1a] p-3.5 text-xs font-medium text-slate-800 dark:text-slate-200"
                       >
                         <CheckCircle2 className="size-4 text-[#0a74cc] dark:text-[#7fb7ff] shrink-0 mt-0.5" />
                         <span>{srv}</span>
-                      </div>
+                      </motion.div>
                     ))}
                   </div>
                 </div>
@@ -290,7 +296,7 @@ export default function Services() {
                   </Link>
                 </div>
               </div>
-            </section>
+            </motion.section>
           )
         })}
 

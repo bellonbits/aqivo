@@ -1,129 +1,105 @@
-import { useRef, useState } from 'react'
-import { useAnimationFrame } from 'framer-motion'
-import { PlusIcon } from '@heroicons/react/24/outline'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion, useMotionValue, useReducedMotion, useTransform } from 'framer-motion'
+import { createTimeline, stagger } from 'animejs'
+import {
+  PlusIcon,
+  SparklesIcon,
+  BuildingOffice2Icon,
+  ShoppingBagIcon,
+  CpuChipIcon,
+  StarIcon,
+} from '@heroicons/react/24/outline'
+import { StarIcon as StarSolidIcon } from '@heroicons/react/24/solid'
+import { FloatingCard, type CylindricalSlot } from './FloatingCard'
+import { AnalyticsCard } from './AnalyticsCard'
+import { ProfileCard } from './ProfileCard'
+import { StatsCard } from './StatsCard'
+import { FloatingIcon } from './FloatingIcon'
 
-interface CardDef {
+interface CarouselItem {
   id: string
+  widthClass?: string
   render: () => React.ReactNode
 }
 
-const CARDS: CardDef[] = [
+const CAROUSEL_ITEMS: CarouselItem[] = [
   {
-    id: 'growth-preview',
+    id: 'bar-analytics',
+    widthClass: 'w-[148px] sm:w-[158px]',
     render: () => (
-      <div className="relative size-full overflow-hidden rounded-2xl shadow-xl border border-white/60 bg-emerald-950">
-        <img
-          src="/img/retail-1.webp"
-          alt="Storefront analytics"
-          className="size-full object-cover"
-        />
-        <div className="absolute inset-0 bg-black/35" />
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 rounded-lg bg-white/95 px-2.5 py-1.5 text-[#0f172a]">
-          <p className="text-[9px] font-bold uppercase tracking-wider text-emerald-700">Live Store</p>
-          <p className="text-[11px] font-extrabold">+42% Orders</p>
-        </div>
-      </div>
+      <AnalyticsCard
+        variant="bar"
+        title="Intelligence in Every Decision"
+        subtitle="Weekly throughput"
+      />
     ),
   },
   {
-    id: 'bar-chart',
+    id: 'unitflow-product',
+    widthClass: 'w-[156px] sm:w-[166px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-white p-3.5 shadow-xl border border-white/60 flex flex-col justify-between text-[#0f172a]">
-        <p className="text-[10px] font-bold leading-tight text-slate-800">
-          Intelligence in Every Decision
-        </p>
-        <div className="flex items-end gap-1.5 h-20 pt-2">
-          {[35, 55, 45, 75, 60, 92].map((h, idx) => (
-            <div
-              key={idx}
-              className="flex-1 rounded-t-sm bg-[#2d96ec]"
-              style={{ height: `${h}%`, opacity: 0.45 + idx * 0.1 }}
-            />
-          ))}
-        </div>
-      </div>
+      <StatsCard
+        tone="light"
+        eyebrow="Aqivo Product"
+        title="Unitflow"
+        subtitle="Property Management"
+        icon={
+          <span className="grid size-7 place-items-center rounded-xl bg-[#0a74cc] text-white">
+            <BuildingOffice2Icon className="size-4" />
+          </span>
+        }
+        rows={[
+          { label: 'Occupancy', value: '96.4%', accent: 'text-emerald-600' },
+          { label: 'Portfolios', value: 'Active', accent: 'text-[#0a74cc]' },
+        ]}
+      />
     ),
   },
   {
-    id: 'balance',
+    id: 'financial-balance',
+    widthClass: 'w-[152px] sm:w-[164px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-white p-3.5 shadow-xl border border-white/60 flex flex-col justify-between text-[#0f172a]">
-        <div>
-          <span className="text-[9px] font-semibold uppercase tracking-wider text-slate-400">Balance</span>
-          <p className="text-lg font-extrabold text-slate-900 mt-0.5">$4,900</p>
-          <div className="mt-1.5 h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
-            <div className="h-full w-3/4 rounded-full bg-[#2d96ec]" />
-          </div>
-        </div>
-        <div className="space-y-1">
-          <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2 py-1 text-[10px]">
-            <span className="font-medium text-slate-500">Revenue</span>
-            <span className="font-bold text-emerald-600">+24%</span>
-          </div>
-          <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2 py-1 text-[10px]">
-            <span className="font-medium text-slate-500">Automation</span>
-            <span className="font-bold text-[#0a74cc]">98.4%</span>
-          </div>
-        </div>
-      </div>
+      <StatsCard
+        tone="light"
+        eyebrow="Revenue Growth"
+        metric="$4,900"
+        rows={[
+          { label: 'Margin', value: '+24%', accent: 'text-emerald-600' },
+          { label: 'Automation', value: '98.4%', accent: 'text-[#0a74cc]' },
+        ]}
+      />
     ),
   },
   {
-    id: 'portrait',
+    id: 'client-profile',
+    widthClass: 'w-[152px] sm:w-[164px]',
     render: () => (
-      <div className="relative size-full overflow-hidden rounded-2xl shadow-xl border border-white/60 bg-slate-900">
-        <img
-          src="/img/portrait-smile-sm.webp"
-          alt="Client partner"
-          className="size-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
-        <div className="absolute bottom-2.5 left-2.5 right-2.5 grid grid-cols-2 gap-1.5">
-          <div className="rounded-lg bg-white/95 px-2 py-1 text-center">
-            <span className="block text-[8px] text-slate-500">Income</span>
-            <span className="text-[10px] font-extrabold text-slate-900">$2,670</span>
-          </div>
-          <div className="rounded-lg bg-white/95 px-2 py-1 text-center">
-            <span className="block text-[8px] text-slate-500">Saved</span>
-            <span className="text-[10px] font-extrabold text-slate-900">$1,200</span>
-          </div>
-        </div>
-      </div>
+      <ProfileCard
+        imageSrc="/img/portrait-smile-sm.webp"
+        alt="Aqivo client leader"
+        leftLabel="Revenue"
+        leftValue="$2,670"
+        rightLabel="Saved"
+        rightValue="$1,200"
+      />
     ),
   },
   {
-    id: 'area-chart',
+    id: 'area-analytics',
+    widthClass: 'w-[164px] sm:w-[176px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-white p-4 shadow-xl border border-white/60 flex flex-col justify-between text-[#0f172a]">
-        <p className="text-[11px] font-bold leading-snug text-slate-900">
-          Intelligence in Every Decision
-        </p>
-        <svg viewBox="0 0 140 52" className="w-full h-14 overflow-visible">
-          <defs>
-            <linearGradient id="skyAreaGrad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#1e88e5" stopOpacity="0.35" />
-              <stop offset="100%" stopColor="#1e88e5" stopOpacity="0.0" />
-            </linearGradient>
-          </defs>
-          <path
-            d="M0 44 C22 42, 34 26, 55 30 C76 34, 92 14, 114 16 C126 17, 134 8, 140 4 L140 52 L0 52 Z"
-            fill="url(#skyAreaGrad)"
-          />
-          <path
-            d="M0 44 C22 42, 34 26, 55 30 C76 34, 92 14, 114 16 C126 17, 134 8, 140 4"
-            fill="none"
-            stroke="#0a74cc"
-            strokeWidth="2.5"
-            strokeLinecap="round"
-          />
-        </svg>
-      </div>
+      <AnalyticsCard
+        variant="area"
+        title="Intelligence in Every Decision"
+        subtitle="Real-time forecasting"
+      />
     ),
   },
   {
-    id: 'expertise',
+    id: 'expertise-center',
+    widthClass: 'w-[170px] sm:w-[184px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-[#090d12] p-4 shadow-xl border border-white/15 flex flex-col justify-between text-white">
+      <div className="size-full rounded-2xl bg-[#090d12]/95 backdrop-blur-md p-4 shadow-[0_18px_40px_rgba(0,0,0,0.28)] border border-white/15 flex flex-col justify-between text-white">
         <p className="text-[12px] font-medium leading-snug text-white/95">
           Expertise{' '}
           <span className="inline-flex size-3.5 items-center justify-center rounded-full bg-[#d2ff3a] text-[#090d12] align-middle mx-0.5">
@@ -131,153 +107,290 @@ const CARDS: CardDef[] = [
           </span>{' '}
           that Combines Strategy, Data, and Artificial Intelligence
         </p>
-        <div className="flex items-center justify-between text-[10px] text-white/50 font-mono">
+        <div className="flex items-center justify-between text-[10px] text-white/55 font-mono">
           <span>AQIVO CORE</span>
-          <span>v2.4</span>
+          <span className="text-[#d2ff3a]">ACTIVE</span>
         </div>
       </div>
     ),
   },
   {
     id: 'data-training',
+    widthClass: 'w-[156px] sm:w-[166px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-[#1a8ae8]/90 backdrop-blur-md p-4 shadow-xl border border-white/35 flex flex-col items-center justify-center text-center text-white">
-        <div className="grid size-8 place-items-center rounded-full bg-white text-[#0a74cc] shadow-sm mb-3">
+      <div className="size-full rounded-2xl bg-[#1a8ae8]/90 backdrop-blur-md p-4 shadow-[0_14px_34px_rgba(10,116,204,0.28)] border border-white/35 flex flex-col items-center justify-center text-center text-white">
+        <div className="grid size-9 place-items-center rounded-full bg-white text-[#0a74cc] shadow-sm mb-3">
           <PlusIcon className="size-4 stroke-[2.5]" />
         </div>
         <p className="text-xs font-bold">Data training</p>
-        <p className="text-[10px] text-white/80 mt-0.5">Upload your content</p>
+        <p className="text-[10px] text-white/85 mt-0.5">Upload your content</p>
       </div>
     ),
   },
   {
-    id: 'signals',
+    id: 'signals-520k',
+    widthClass: 'w-[152px] sm:w-[164px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-white p-4 shadow-xl border border-white/60 flex flex-col justify-between text-[#0f172a]">
-        <div className="flex flex-wrap gap-1">
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[8px] font-semibold text-slate-600">Strategy</span>
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[8px] font-semibold text-slate-600">AI</span>
-          <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[8px] font-semibold text-slate-600">Cloud</span>
+      <StatsCard
+        tone="light"
+        eyebrow="Data Points"
+        metric="520k+"
+        tags={['Strategy', 'AI', 'Cloud']}
+        subtitle="Signals processed"
+      />
+    ),
+  },
+  {
+    id: 'rating-card',
+    widthClass: 'w-[152px] sm:w-[162px]',
+    render: () => (
+      <div className="size-full rounded-2xl bg-white/95 backdrop-blur-md p-3.5 shadow-[0_14px_34px_rgba(15,23,42,0.14)] border border-white/80 flex flex-col justify-between text-[#0f172a]">
+        <div className="flex items-center gap-0.5 text-[#facc15]">
+          {Array.from({ length: 5 }).map((_, idx) => (
+            <StarSolidIcon key={idx} className="size-3.5" />
+          ))}
         </div>
         <div>
-          <span className="text-[9px] text-slate-400">Data Points</span>
-          <p className="text-2xl font-extrabold tracking-tight text-slate-900">520k+</p>
+          <p className="text-2xl font-extrabold tracking-tight text-slate-900">4.9/5</p>
+          <p className="text-[10px] text-slate-500 mt-0.5">4,900+ client reviews</p>
         </div>
       </div>
     ),
   },
   {
-    id: 'roi',
+    id: 'aqivo-store',
+    widthClass: 'w-[150px] sm:w-[160px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-[#0b1016] p-4 shadow-xl border border-white/15 flex flex-col justify-between text-white">
-        <div className="flex items-center justify-between">
-          <span className="size-2 rounded-full bg-[#d2ff3a]" />
-          <span className="text-[9px] font-mono text-white/50">ROI</span>
-        </div>
-        <div>
-          <p className="text-2xl font-extrabold text-white">49%</p>
-          <p className="text-[10px] text-white/65 mt-0.5">Faster delivery</p>
-        </div>
-      </div>
+      <StatsCard
+        tone="lime"
+        eyebrow="Commerce"
+        title="Aqivo Store"
+        subtitle="Online Storefronts"
+        icon={
+          <span className="grid size-7 place-items-center rounded-xl bg-[#0f172a] text-white">
+            <ShoppingBagIcon className="size-4" />
+          </span>
+        }
+        rows={[{ label: 'Checkout', value: 'M-Pesa STK', accent: 'text-[#0f172a]' }]}
+      />
     ),
   },
   {
-    id: 'scale',
+    id: 'roi-dark',
+    widthClass: 'w-[146px] sm:w-[156px]',
     render: () => (
-      <div className="size-full rounded-2xl bg-white p-4 shadow-xl border border-white/60 flex flex-col justify-between text-[#0f172a]">
-        <span className="inline-flex w-fit rounded-full bg-[#d2ff3a] px-2 py-0.5 text-[9px] font-bold text-[#0f172a]">
-          GLOBAL
-        </span>
-        <div>
-          <p className="text-2xl font-extrabold text-slate-900">20+</p>
-          <p className="text-[10px] text-slate-500 mt-0.5">Continents & Markets</p>
-        </div>
-      </div>
+      <StatsCard
+        tone="dark"
+        eyebrow="Efficiency"
+        metric="49%"
+        subtitle="Faster delivery"
+        footer="ROI"
+        icon={<span className="size-2.5 rounded-full bg-[#d2ff3a] inline-block" />}
+      />
     ),
   },
 ]
 
+type Breakpoint = 'mobile' | 'tablet' | 'desktop'
+
+function getBreakpoint(width: number): Breakpoint {
+  if (width < 640) return 'mobile'
+  if (width < 1024) return 'tablet'
+  return 'desktop'
+}
+
+function computeCylindricalSlot(
+  distance: number,
+  bp: Breakpoint
+): CylindricalSlot & { visible: boolean } {
+  const maxVisible = bp === 'mobile' ? 2 : bp === 'tablet' ? 3 : 5
+  const absD = Math.abs(distance)
+  if (absD > maxVisible) {
+    return {
+      x: distance * 220,
+      y: 20,
+      z: -420,
+      rotateY: distance > 0 ? 78 : -78,
+      scale: 0.72,
+      opacity: 0,
+      zIndex: 1,
+      distance,
+      visible: false,
+    }
+  }
+
+  const radius = bp === 'mobile' ? 360 : bp === 'tablet' ? 600 : 860
+  const angleStep = bp === 'mobile' ? 23 : bp === 'tablet' ? 17 : 14.2
+  const thetaDeg = distance * angleStep
+  const thetaRad = (thetaDeg * Math.PI) / 180
+
+  // True 3D convex cylinder front arc:
+  // Center card (d=0) sits at z=+50 facing straight ahead (rotateY=0deg).
+  // Outer cards curve smoothly backward (-Z) and rotate progressively outward.
+  const x = Math.sin(thetaRad) * radius
+  const z = (Math.cos(thetaRad) - 1) * radius + 50
+  const y = Math.pow(absD, 1.5) * (bp === 'mobile' ? 4 : 3) - 4
+  const scale = Math.max(0.78, 1.03 - absD * 0.048)
+  const opacity = absD === maxVisible && bp === 'desktop' ? 0.85 : 1 - absD * 0.04
+  const zIndex = 50 - absD * 6
+
+  return {
+    x,
+    y,
+    z,
+    rotateY: thetaDeg,
+    scale,
+    opacity,
+    zIndex,
+    distance,
+    visible: true,
+  }
+}
+
 export function CurvedCardCarousel() {
-  const cardRefs = useRef<(HTMLDivElement | null)[]>([])
-  const phaseRef = useRef(0)
+  const [centerIndex, setCenterIndex] = useState(5)
   const [paused, setPaused] = useState(false)
+  const [bp, setBp] = useState<Breakpoint>(() =>
+    typeof window !== 'undefined' ? getBreakpoint(window.innerWidth) : 'desktop'
+  )
+  const ambientScopeRef = useRef<HTMLDivElement>(null)
+  const prefersReduced = useReducedMotion()
 
-  // Continuous smooth 3D concave arc rotation matching the cylindrical perspective curve
-  useAnimationFrame((_, delta) => {
-    if (!paused) {
-      phaseRef.current = (phaseRef.current + delta * 0.00028) % CARDS.length
+  // Subtle Framer Motion stage parallax with useMotionValue + useTransform
+  const pointerX = useMotionValue(0)
+  const stageRotateY = useTransform(pointerX, [-1, 1], [-2.5, 2.5])
+
+  useEffect(() => {
+    const onResize = () => setBp(getBreakpoint(window.innerWidth))
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
+
+  // Smooth carousel rotation (3.4s interval, 950ms spring transition)
+  useEffect(() => {
+    if (paused || prefersReduced) return
+    const timer = window.setInterval(() => {
+      setCenterIndex((prev) => (prev + 1) % CAROUSEL_ITEMS.length)
+    }, 3400)
+    return () => window.clearInterval(timer)
+  }, [paused, prefersReduced])
+
+  // Anime.js ambient decorative timeline (strictly separate from Framer Motion card nodes)
+  useEffect(() => {
+    if (prefersReduced || !ambientScopeRef.current) return
+
+    const icons = ambientScopeRef.current.querySelectorAll('.anime-ambient-icon')
+    const particles = ambientScopeRef.current.querySelectorAll('.anime-particle')
+
+    const tl = createTimeline({
+      loop: true,
+      alternate: true,
+      defaults: { ease: 'inOutSine' },
+    })
+
+    if (icons.length) {
+      tl.add(
+        icons,
+        {
+          translateY: [-8, 8],
+          rotate: [-4, 4],
+          opacity: [0.65, 1],
+          duration: 3800,
+          delay: stagger(280),
+        },
+        0
+      )
     }
 
-    const total = CARDS.length
-    const half = total / 2
-
-    for (let i = 0; i < total; i++) {
-      const el = cardRefs.current[i]
-      if (!el) continue
-
-      // Normalized position along the arc in [-half, +half]
-      let rel = (i - phaseRef.current) % total
-      if (rel < -half) rel += total
-      if (rel > half) rel -= total
-
-      // Map rel in [-5, +5] to angle in [-72deg, +72deg]
-      const t = rel / half // -1 .. +1
-      const angleDeg = -t * 72
-      const angleRad = (t * 72 * Math.PI) / 180
-
-      // Concave cylindrical arc: edges come forward & curve upward (smile curve)
-      const x = Math.sin(angleRad) * 610
-      const z = (1 - Math.cos(angleRad)) * 220
-      const y = -Math.pow(t, 2) * 34 + 6
-      const scale = 0.88 + (1 - Math.abs(t)) * 0.12
-      const zIndex = Math.round((1 - Math.abs(t)) * 40) + 10
-
-      // Fade smoothly only as a card wraps around the very outer edge
-      const absT = Math.abs(t)
-      const opacity = absT > 0.88 ? Math.max(0, (1 - absT) / 0.12) : 1
-
-      el.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, ${z.toFixed(1)}px) rotateY(${angleDeg.toFixed(2)}deg) scale(${scale.toFixed(3)})`
-      el.style.opacity = opacity.toFixed(3)
-      el.style.zIndex = String(zIndex)
+    if (particles.length) {
+      tl.add(
+        particles,
+        {
+          translateY: [-10, 10],
+          scale: [0.85, 1.25],
+          opacity: [0.3, 0.85],
+          duration: 3200,
+          delay: stagger(180),
+        },
+        0
+      )
     }
-  })
+
+    return () => {
+      tl.revert()
+    }
+  }, [prefersReduced])
+
+  const total = CAROUSEL_ITEMS.length
+  const half = Math.floor(total / 2)
+
+  const slots = useMemo(() => {
+    return CAROUSEL_ITEMS.map((item, idx) => {
+      let d = (idx - centerIndex + total + half) % total
+      d = d - half
+      return {
+        item,
+        idx,
+        slot: computeCylindricalSlot(d, bp),
+      }
+    })
+  }, [centerIndex, total, half, bp])
+
+  const perspective = bp === 'mobile' ? '760px' : bp === 'tablet' ? '960px' : '1150px'
 
   return (
-    <>
-      {/* Desktop 3D Concave Rotating Ribbon */}
-      <div
-        className="hidden md:flex relative mx-auto h-[220px] w-full max-w-[1440px] items-center justify-center overflow-visible select-none"
-        style={{ perspective: '1050px', perspectiveOrigin: '50% 25%' }}
-        onMouseEnter={() => setPaused(true)}
-        onMouseLeave={() => setPaused(false)}
-      >
-        <div
-          className="relative flex items-center justify-center w-full h-full"
-          style={{ transformStyle: 'preserve-3d' }}
-        >
-          {CARDS.map((card, i) => (
-            <div
-              key={card.id}
-              ref={(el) => {
-                cardRefs.current[i] = el
-              }}
-              className="absolute w-[154px] h-[168px] will-change-transform cursor-pointer transition-[filter] duration-200 hover:brightness-105"
-              style={{ transformStyle: 'preserve-3d' }}
-            >
-              {card.render()}
-            </div>
-          ))}
-        </div>
-      </div>
+    <div
+      ref={ambientScopeRef}
+      className="relative mx-auto w-full max-w-[1440px] h-[225px] sm:h-[240px] flex items-center justify-center overflow-hidden"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => {
+        setPaused(false)
+        pointerX.set(0)
+      }}
+      onMouseMove={(e) => {
+        if (prefersReduced) return
+        const rect = e.currentTarget.getBoundingClientRect()
+        const norm = ((e.clientX - rect.left) / rect.width) * 2 - 1
+        pointerX.set(norm)
+      }}
+    >
+      {/* Anime.js Decorative Ambient Icons & Glowing Particles */}
+      <FloatingIcon className="hidden lg:grid absolute left-10 top-5 size-9 place-items-center rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-white">
+        <SparklesIcon className="size-4" />
+      </FloatingIcon>
+      <FloatingIcon className="hidden lg:grid absolute right-10 top-5 size-9 place-items-center rounded-full bg-white/15 backdrop-blur-md border border-white/25 text-[#d2ff3a]">
+        <CpuChipIcon className="size-4" />
+      </FloatingIcon>
+      <FloatingIcon className="hidden md:grid absolute left-[18%] bottom-4 size-7 place-items-center rounded-full bg-white/15 backdrop-blur-md border border-white/20 text-[#d2ff3a]">
+        <StarIcon className="size-3.5" />
+      </FloatingIcon>
 
-      {/* Mobile Horizontal Scroll Strip */}
-      <div className="flex md:hidden gap-3 overflow-x-auto px-4 pb-2 snap-x snap-mandatory scrollbar-none">
-        {CARDS.slice(1, 9).map((card) => (
-          <div key={card.id} className="w-[158px] h-[168px] shrink-0 snap-center">
-            {card.render()}
-          </div>
+      <span className="anime-particle absolute left-[12%] top-12 size-1.5 rounded-full bg-white/70 pointer-events-none" />
+      <span className="anime-particle absolute right-[15%] top-10 size-2 rounded-full bg-[#d2ff3a]/80 pointer-events-none" />
+      <span className="anime-particle absolute right-[22%] bottom-6 size-1.5 rounded-full bg-white/60 pointer-events-none" />
+
+      {/* 3D Cylindrical Carousel Stage */}
+      <motion.div
+        style={{
+          perspective,
+          perspectiveOrigin: '50% 42%',
+          rotateY: prefersReduced ? 0 : stageRotateY,
+          transformStyle: 'preserve-3d',
+        }}
+        className="relative flex size-full items-center justify-center"
+      >
+        {slots.map(({ item, idx, slot }) => (
+          <FloatingCard
+            key={item.id}
+            index={idx}
+            slot={slot}
+            widthClass={item.widthClass}
+            onSelect={() => setCenterIndex(idx)}
+          >
+            {item.render()}
+          </FloatingCard>
         ))}
-      </div>
-    </>
+      </motion.div>
+    </div>
   )
 }

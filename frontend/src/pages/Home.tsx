@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import {
@@ -160,6 +161,8 @@ function StarRow() {
 export default function Home() {
   const { theme } = useTheme()
   const isDark = theme === 'dark'
+  const [activePhase, setActivePhase] = useState(2)
+  const [activeUnitStep, setActiveUnitStep] = useState(0)
 
   return (
     <div className="w-full overflow-x-clip bg-white dark:bg-[#080d1a] transition-colors duration-200">
@@ -305,7 +308,14 @@ export default function Home() {
         {/* 3-Column Bento Grid */}
         <div className="mt-12 sm:mt-16 grid gap-5 lg:grid-cols-3">
           {/* Column 1: Sky Portrait Card */}
-          <div className="relative overflow-hidden rounded-[24px] min-h-[340px] sm:min-h-[370px] p-4 flex flex-col justify-between shadow-lg bg-[#2990e6]">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-60px' }}
+            transition={{ duration: 0.45 }}
+            whileHover={{ y: -6 }}
+            className="relative overflow-hidden rounded-[24px] min-h-[340px] sm:min-h-[370px] p-4 flex flex-col justify-between shadow-lg bg-[#2990e6]"
+          >
             <img
               src="/img/theme/founder-sky.jpg"
               alt="Aqivo technology partner"
@@ -330,10 +340,17 @@ export default function Home() {
                 Software, data intelligence, AI automation, cloud infrastructure, and consulting.
               </p>
             </div>
-          </div>
+          </motion.div>
 
           {/* Column 2: Measurable Business Value */}
-          <div className="rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 flex flex-col justify-between min-h-[340px] sm:min-h-[370px]">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-60px' }}
+            transition={{ duration: 0.45, delay: 0.08 }}
+            whileHover={{ y: -6 }}
+            className="rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 flex flex-col justify-between min-h-[340px] sm:min-h-[370px]"
+          >
             <div>
               <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
                 Commitment to measurable value
@@ -364,11 +381,20 @@ export default function Home() {
                 “Aqivo turns complex operational bottlenecks into clean, scalable systems that deliver real growth.”
               </p>
             </div>
-          </div>
+          </motion.div>
 
           {/* Column 3: Stacked Lime + Matte Black Cards */}
-          <div className="flex flex-col gap-5 min-h-[340px] sm:min-h-[370px]">
-            <div className="flex-1 rounded-[24px] bg-[#d2ff3a] p-7 text-[#0f172a] flex flex-col justify-between shadow-sm">
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            whileInView={{ opacity: 1, y: 0 }}
+            viewport={{ once: true, margin: '-60px' }}
+            transition={{ duration: 0.45, delay: 0.16 }}
+            className="flex flex-col gap-5 min-h-[340px] sm:min-h-[370px]"
+          >
+            <motion.div
+              whileHover={{ y: -4, scale: 1.01 }}
+              className="flex-1 rounded-[24px] bg-[#d2ff3a] p-7 text-[#0f172a] flex flex-col justify-between shadow-sm"
+            >
               <div>
                 <p className="text-xs font-semibold text-[#0f172a]/80">Data & AI Intelligence</p>
                 <p className="mt-3 text-4xl sm:text-5xl font-medium tracking-tight text-[#0f172a]">
@@ -378,15 +404,18 @@ export default function Home() {
               <p className="mt-6 text-xs text-[#0f172a]/80 leading-relaxed max-w-[230px]">
                 Signals processed to automate workflows and sharpen business decisions.
               </p>
-            </div>
+            </motion.div>
 
-            <div className="rounded-[24px] bg-[#111315] px-7 py-6 text-white flex items-center justify-between shadow-md">
+            <motion.div
+              whileHover={{ y: -4, scale: 1.01 }}
+              className="rounded-[24px] bg-[#111315] px-7 py-6 text-white flex items-center justify-between shadow-md"
+            >
               <span className="text-xs font-medium text-white/85">End-to-End Delivery</span>
               <span className="text-3xl sm:text-4xl font-medium tracking-tight text-white">
                 4 Phases
               </span>
-            </div>
-          </div>
+            </motion.div>
+          </motion.div>
         </div>
       </section>
 
@@ -423,25 +452,35 @@ export default function Home() {
         </div>
 
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-3">
-          {SERVICES.map((srv) => {
+          {SERVICES.map((srv, idx) => {
             const Icon = srv.icon
             return (
-              <Link
+              <motion.div
                 key={srv.title}
-                to={srv.link}
-                className={`group rounded-[24px] p-7 flex flex-col justify-between min-h-[230px] transition-transform duration-200 hover:-translate-y-1 ${srv.tone}`}
+                initial={{ opacity: 0, y: 22 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-50px' }}
+                transition={{ duration: 0.4, delay: idx * 0.06 }}
+                whileHover={{ y: -6, scale: 1.01 }}
+                whileTap={{ scale: 0.99 }}
+                className={idx === 4 ? 'lg:col-span-2' : undefined}
               >
-                <div className="flex items-center justify-between">
-                  <span className={`grid size-11 place-items-center rounded-2xl ${srv.iconTone}`}>
-                    <Icon className="size-5" />
-                  </span>
-                  <ArrowUpRight className="size-5 opacity-50 group-hover:opacity-100 transition-opacity" />
-                </div>
-                <div className="mt-8">
-                  <h3 className="text-xl font-medium tracking-tight">{srv.title}</h3>
-                  <p className="mt-2 text-xs sm:text-sm opacity-80 leading-relaxed font-normal">{srv.desc}</p>
-                </div>
-              </Link>
+                <Link
+                  to={srv.link}
+                  className={`group rounded-[24px] p-7 flex flex-col justify-between min-h-[230px] h-full ${srv.tone.replace('lg:col-span-2', '')}`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className={`grid size-11 place-items-center rounded-2xl ${srv.iconTone}`}>
+                      <Icon className="size-5" />
+                    </span>
+                    <ArrowUpRight className="size-5 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 transition-all" />
+                  </div>
+                  <div className="mt-8">
+                    <h3 className="text-xl font-medium tracking-tight">{srv.title}</h3>
+                    <p className="mt-2 text-xs sm:text-sm opacity-80 leading-relaxed font-normal">{srv.desc}</p>
+                  </div>
+                </Link>
+              </motion.div>
             )
           })}
         </div>
@@ -494,32 +533,49 @@ export default function Home() {
         </div>
 
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-          {PROCESS_STEPS.map((step, i) => (
-            <div
-              key={step.num}
-              className={
-                i === 2
-                  ? 'rounded-[24px] bg-[#111315] text-white p-7 flex flex-col justify-between min-h-[200px]'
-                  : 'rounded-[24px] bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white p-7 flex flex-col justify-between min-h-[200px]'
-              }
-            >
-              <span
-                className={
-                  i === 2
-                    ? 'inline-flex w-fit rounded-full bg-[#d2ff3a] px-3 py-1 text-[11px] font-bold text-[#0f172a]'
-                    : 'inline-flex w-fit rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]'
-                }
+          {PROCESS_STEPS.map((step, i) => {
+            const isActive = activePhase === i
+            return (
+              <motion.button
+                type="button"
+                key={step.num}
+                onClick={() => setActivePhase(i)}
+                onMouseEnter={() => setActivePhase(i)}
+                initial={{ opacity: 0, y: 20 }}
+                whileInView={{ opacity: 1, y: 0 }}
+                viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 0.35, delay: i * 0.07 }}
+                whileHover={{ y: -6 }}
+                whileTap={{ scale: 0.98 }}
+                className="relative text-left rounded-[24px] p-7 flex flex-col justify-between min-h-[200px] cursor-pointer overflow-hidden bg-[#f4f5f7] dark:bg-[#0e1629] text-slate-900 dark:text-white"
               >
-                {step.num}
-              </span>
-              <div className="mt-8">
-                <h3 className="text-xl font-medium tracking-tight">{step.title}</h3>
-                <p className={i === 2 ? 'mt-2 text-xs text-white/75 leading-relaxed' : 'mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed'}>
-                  {step.desc}
-                </p>
-              </div>
-            </div>
-          ))}
+                {isActive && (
+                  <motion.div
+                    layoutId="phase-active-bg"
+                    transition={{ type: 'spring', stiffness: 260, damping: 26 }}
+                    className="absolute inset-0 bg-[#111315] rounded-[24px]"
+                  />
+                )}
+                <span
+                  className={
+                    isActive
+                      ? 'relative z-10 inline-flex w-fit rounded-full bg-[#d2ff3a] px-3 py-1 text-[11px] font-bold text-[#0f172a]'
+                      : 'relative z-10 inline-flex w-fit rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]'
+                  }
+                >
+                  {step.num}
+                </span>
+                <div className="relative z-10 mt-8">
+                  <h3 className={isActive ? 'text-xl font-medium tracking-tight text-white' : 'text-xl font-medium tracking-tight'}>
+                    {step.title}
+                  </h3>
+                  <p className={isActive ? 'mt-2 text-xs text-white/80 leading-relaxed' : 'mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed'}>
+                    {step.desc}
+                  </p>
+                </div>
+              </motion.button>
+            )
+          })}
         </div>
       </section>
 
@@ -667,18 +723,33 @@ export default function Home() {
                   title: 'Understand Your Performance',
                   desc: 'Use reports, analytics and AI-assisted insights to make informed decisions.',
                 },
-              ].map((step) => (
-                <div
-                  key={step.num}
-                  className="rounded-2xl bg-white dark:bg-[#080d1a] p-4 flex flex-col justify-between"
-                >
-                  <span className="text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]">{step.num}</span>
-                  <div className="mt-3">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">{step.title}</h4>
-                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{step.desc}</p>
-                  </div>
-                </div>
-              ))}
+              ].map((step, idx) => {
+                const isSelected = activeUnitStep === idx
+                return (
+                  <motion.button
+                    type="button"
+                    key={step.num}
+                    onClick={() => setActiveUnitStep(idx)}
+                    onMouseEnter={() => setActiveUnitStep(idx)}
+                    whileHover={{ y: -3 }}
+                    whileTap={{ scale: 0.98 }}
+                    className="relative text-left rounded-2xl bg-white dark:bg-[#080d1a] p-4 flex flex-col justify-between cursor-pointer overflow-hidden"
+                  >
+                    {isSelected && (
+                      <motion.span
+                        layoutId="unitflow-step-ring"
+                        transition={{ type: 'spring', stiffness: 300, damping: 28 }}
+                        className="absolute inset-0 rounded-2xl ring-2 ring-[#0a74cc] dark:ring-[#d2ff3a] pointer-events-none"
+                      />
+                    )}
+                    <span className="text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]">{step.num}</span>
+                    <div className="mt-3">
+                      <h4 className="text-sm font-bold text-slate-900 dark:text-white">{step.title}</h4>
+                      <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{step.desc}</p>
+                    </div>
+                  </motion.button>
+                )
+              })}
             </div>
           </div>
         </div>
