@@ -556,6 +556,135 @@ export default function Home() {
       </section>
 
       {/* =========================================================================
+          SECTION 7B — AQIVO PRODUCTS: UNITFLOW
+          ========================================================================= */}
+      <section className="mx-auto max-w-6xl px-4 sm:px-6 py-10 sm:py-16">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
+          <div className="max-w-2xl">
+            <div className="inline-flex items-center gap-2 text-[10px] sm:text-[11px] font-bold uppercase tracking-[0.18em] text-slate-600 dark:text-slate-400">
+              <span className="size-1.5 rounded-full bg-[#0a74cc]" />
+              <span>Aqivo Products</span>
+            </div>
+            <h2 className="mt-3 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-slate-900 dark:text-white">
+              Software Products Built by Aqivo
+            </h2>
+            <p className="mt-3 text-sm sm:text-base text-slate-600 dark:text-slate-400 leading-relaxed">
+              Aqivo builds practical software products that help businesses operate smarter, manage complexity and grow
+              through technology.
+            </p>
+          </div>
+          <Link
+            to="/products"
+            className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff] hover:underline shrink-0"
+          >
+            <span>All Aqivo Products</span>
+            <ArrowUpRight className="size-4" />
+          </Link>
+        </div>
+
+        <div className="grid gap-5 lg:grid-cols-[1.05fr_1fr]">
+          {/* Unitflow Product Card */}
+          <div className="rounded-[28px] bg-[#111315] text-white p-7 sm:p-10 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#d2ff3a]">
+                  <span className="size-1.5 rounded-full bg-[#d2ff3a]" />
+                  <span>Aqivo Product</span>
+                </span>
+                <span className="grid size-10 place-items-center rounded-2xl bg-[#0a74cc] text-white">
+                  <Building2 className="size-5" />
+                </span>
+              </div>
+
+              <h3 className="mt-7 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-white">
+                Unitflow
+              </h3>
+              <p className="mt-1.5 text-sm sm:text-base font-medium text-[#7fb7ff]">
+                Property Management, Simplified.
+              </p>
+
+              <p className="mt-5 text-xs sm:text-sm text-white/80 leading-relaxed">
+                Unitflow is a property management solution designed to help property owners and managers organize rental
+                portfolios, manage tenants, streamline daily operations and understand business performance from one
+                centralized workspace.
+              </p>
+            </div>
+
+            <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center gap-3">
+              <a
+                href="http://143.198.30.249:8088/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-3 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-6 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
+              >
+                <span>Explore Unitflow</span>
+                <span className="grid size-8 place-items-center rounded-full bg-[#0f172a] text-white">
+                  <ArrowUpRight className="size-4" />
+                </span>
+              </a>
+              <Link
+                to="/products"
+                className="inline-flex items-center justify-center rounded-full bg-white/10 hover:bg-white/15 px-5 py-3 text-[11px] font-bold uppercase tracking-[0.12em] text-white transition"
+              >
+                Product Portfolio
+              </Link>
+            </div>
+          </div>
+
+          {/* Unitflow How It Works 4-Step Pathway */}
+          <div className="rounded-[28px] bg-[#f4f5f7] dark:bg-[#0e1629] p-7 sm:p-9 flex flex-col justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74cc] dark:text-[#7fb7ff]">
+                How It Works
+              </p>
+              <h3 className="mt-2 text-2xl font-medium tracking-[-0.02em] text-slate-900 dark:text-white">
+                Get Your Property Business Organized.
+              </h3>
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                A clean, sequential pathway to take complete control of your rental portfolio.
+              </p>
+            </div>
+
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              {[
+                {
+                  num: '01',
+                  title: 'Set Up Your Properties',
+                  desc: 'Add your buildings, properties and rental units.',
+                },
+                {
+                  num: '02',
+                  title: 'Organize Your Tenants',
+                  desc: 'Register tenants, assign units and maintain their tenancy records.',
+                },
+                {
+                  num: '03',
+                  title: 'Manage Your Operations',
+                  desc: 'Handle leases, rent collection, maintenance and documents from one workspace.',
+                },
+                {
+                  num: '04',
+                  title: 'Understand Your Performance',
+                  desc: 'Use reports, analytics and AI-assisted insights to make informed decisions.',
+                },
+              ].map((step) => (
+                <div
+                  key={step.num}
+                  className="rounded-2xl bg-white dark:bg-[#080d1a] p-4 flex flex-col justify-between"
+                >
+                  <span className="text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]">{step.num}</span>
+                  <div className="mt-3">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">{step.title}</h4>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{step.desc}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* =========================================================================
           SECTION 8 — FINAL SKY CTA
           ========================================================================= */}
       <section className="mx-auto max-w-6xl px-4 sm:px-6 pt-8 pb-8">

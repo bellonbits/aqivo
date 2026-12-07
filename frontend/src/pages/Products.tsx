@@ -9,6 +9,8 @@ import {
   CpuChipIcon as Bot,
   CloudIcon as Cloud,
   UsersIcon as Users,
+  BuildingOffice2Icon as Building2,
+  ArrowUpRightIcon as ArrowUpRight,
 } from '@heroicons/react/24/outline'
 import { SkyPageHero } from '@/components/layout/SkyHeader'
 
@@ -197,6 +199,102 @@ export default function Products() {
                   </Link>
                 </div>
               </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Owned Product: Unitflow */}
+      <section className="mx-auto max-w-7xl px-5 sm:px-8">
+        <div className="grid gap-5 lg:grid-cols-[1.05fr_1fr]">
+          <div className="rounded-3xl bg-[#111315] text-white p-8 sm:p-12 flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="inline-flex items-center gap-2 rounded-full bg-white/10 px-3.5 py-1 text-[11px] font-bold uppercase tracking-[0.14em] text-[#d2ff3a]">
+                  <span className="size-1.5 rounded-full bg-[#d2ff3a]" />
+                  <span>Aqivo Product</span>
+                </span>
+                <span className="grid size-11 place-items-center rounded-2xl bg-[#0a74cc] text-white">
+                  <Building2 className="size-5" />
+                </span>
+              </div>
+
+              <h2 className="mt-7 text-3xl sm:text-4xl font-medium tracking-[-0.03em] text-white">
+                Unitflow
+              </h2>
+              <p className="mt-1.5 text-sm sm:text-base font-medium text-[#7fb7ff]">
+                Property Management, Simplified.
+              </p>
+
+              <p className="mt-5 text-xs sm:text-sm text-white/80 leading-relaxed">
+                Unitflow is a property management solution designed to help property owners and managers organize rental
+                portfolios, manage tenants, streamline daily operations and understand business performance from one
+                centralized workspace.
+              </p>
+            </div>
+
+            <div className="mt-8 pt-6 border-t border-white/10 flex flex-wrap items-center gap-3">
+              <a
+                href="http://143.198.30.249:8088/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-3 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-6 pr-1.5 py-1.5 text-xs font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-lg transition active:scale-95"
+              >
+                <span>Explore Unitflow</span>
+                <span className="grid size-8 place-items-center rounded-full bg-[#0f172a] text-white">
+                  <ArrowUpRight className="size-4" />
+                </span>
+              </a>
+            </div>
+          </div>
+
+          <div className="rounded-3xl bg-[#f4f5f7] dark:bg-[#0e1629] p-8 sm:p-10 flex flex-col justify-between">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-[#0a74cc] dark:text-[#7fb7ff]">
+                How It Works
+              </p>
+              <h3 className="mt-2 text-2xl font-medium tracking-[-0.02em] text-slate-900 dark:text-white">
+                Get Your Property Business Organized.
+              </h3>
+              <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-400">
+                A clean, sequential pathway to take complete control of your rental portfolio.
+              </p>
+            </div>
+
+            <div className="mt-6 grid gap-3 sm:grid-cols-2">
+              {[
+                {
+                  num: '01',
+                  title: 'Set Up Your Properties',
+                  desc: 'Add your buildings, properties and rental units.',
+                },
+                {
+                  num: '02',
+                  title: 'Organize Your Tenants',
+                  desc: 'Register tenants, assign units and maintain their tenancy records.',
+                },
+                {
+                  num: '03',
+                  title: 'Manage Your Operations',
+                  desc: 'Handle leases, rent collection, maintenance and documents from one workspace.',
+                },
+                {
+                  num: '04',
+                  title: 'Understand Your Performance',
+                  desc: 'Use reports, analytics and AI-assisted insights to make informed decisions.',
+                },
+              ].map((step) => (
+                <div
+                  key={step.num}
+                  className="rounded-2xl bg-white dark:bg-[#080d1a] p-4 flex flex-col justify-between"
+                >
+                  <span className="text-[11px] font-bold text-[#0a74cc] dark:text-[#7fb7ff]">{step.num}</span>
+                  <div className="mt-3">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white">{step.title}</h4>
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">{step.desc}</p>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>
