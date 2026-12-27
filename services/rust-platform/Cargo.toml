@@ -1,0 +1,28 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/aqivo-core",
+  "crates/store-api",
+  "crates/flowpilot-api",
+  "crates/analytics-api",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+axum = "0.7"
+tokio = { version = "1", features = ["full"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v4", "serde"] }
+chrono = { version = "0.4", features = ["serde"] }
+jsonwebtoken = "9"
+argon2 = "0.5"
+thiserror = "2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
+tower-http = { version = "0.6", features = ["trace", "cors"] }
+rust_decimal = { version = "1", features = ["serde"] }
+async-trait = "0.1"

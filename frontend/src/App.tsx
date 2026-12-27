@@ -54,6 +54,14 @@ const FinancialIntelligencePage = page(() => import('@/pages/analytics-suite/Fin
 const CommercialIntelligencePage = page(() => import('@/pages/analytics-suite/CommercialIntelligencePage'))
 const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/ForecastReportsAiPage'))
 const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
+const FlowPilotLayout = lazy(() => import('@/layouts/FlowPilotLayout'))
+const FlowPilotOverview = page(() => import('@/pages/flowpilot/FlowPilotOverview'))
+const CustomerOpsPage = page(() => import('@/pages/flowpilot/CustomerOpsPage'))
+const InvoiceOpsPage = page(() => import('@/pages/flowpilot/InvoiceOpsPage'))
+const ApprovalsPage = page(() => import('@/pages/flowpilot/ApprovalsPage'))
+const AutomationsIntegrationsPage = page(() => import('@/pages/flowpilot/AutomationsIntegrationsPage'))
+const FlowPilotSettingsPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotSettingsPage })))
+const FlowPilotAuditPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotAuditPage })))
 const adm = <K extends string>(k: K) => lazy(() => import('@/pages/admin/Admin').then((m) => ({ default: (m as unknown as Record<K, React.ComponentType>)[k] })))
 const AdminDashboard = adm('AdminDashboard'), AdminBusinesses = adm('AdminBusinesses'), AdminNewBusiness = adm('AdminNewBusiness'), AdminBusinessDetail = adm('AdminBusinessDetail'),
   AdminSales = adm('AdminSales'), AdminSupport = adm('AdminSupport'), AdminPlans = adm('AdminPlans'), AdminAudit = adm('AdminAudit'),
@@ -141,6 +149,15 @@ export default function App() {
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />
                   <Route path="ingestion" element={<DataIngestionPage />} />
+                </Route>
+                <Route path="/flowpilot" element={<FlowPilotLayout />}>
+                  <Route index element={<FlowPilotOverview />} />
+                  <Route path="customer-ops" element={<CustomerOpsPage />} />
+                  <Route path="invoice-ops" element={<InvoiceOpsPage />} />
+                  <Route path="approvals" element={<ApprovalsPage />} />
+                  <Route path="automations" element={<AutomationsIntegrationsPage />} />
+                  <Route path="settings" element={<FlowPilotSettingsPage />} />
+                  <Route path="audit" element={<FlowPilotAuditPage />} />
                 </Route>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminDashboard />} />

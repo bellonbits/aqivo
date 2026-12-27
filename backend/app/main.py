@@ -420,6 +420,16 @@ def readiness():
         return JSONResponse({"status": "unavailable", "database": "down"}, status_code=503)
 
 
+@app.get("/metrics", include_in_schema=False)
+def prometheus_metrics():
+    from app.core.metrics import metrics_registry
+
+    return Response(
+        content=metrics_registry.render(),
+        media_type="text/plain; version=0.0.4; charset=utf-8",
+    )
+
+
 @app.exception_handler(Exception)
 async def unhandled(request: Request, exc: Exception):
     log.exception("unhandled error", extra={"path": request.url.path})

@@ -1,0 +1,41 @@
+{
+  "title": "Aqivo Platform — Observability & Resilience Overview",
+  "uid": "aqivo-platform-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Process Uptime (s)",
+      "targets": [{ "expr": "aqivo_uptime_seconds" }]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Checkout Saga Success vs Compensations",
+      "targets": [
+        { "expr": "rate(aqivo_saga_success_total[5m])", "legendFormat": "Success" },
+        { "expr": "rate(aqivo_saga_compensated_total[5m])", "legendFormat": "Compensated" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Outbox Dispatched & DLQ Messages",
+      "targets": [
+        { "expr": "rate(aqivo_outbox_dispatched_total[5m])", "legendFormat": "Outbox Dispatched" },
+        { "expr": "rate(aqivo_dlq_messages_total[5m])", "legendFormat": "DLQ" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Cache Hits vs Misses",
+      "targets": [
+        { "expr": "rate(aqivo_cache_hits_total[5m])", "legendFormat": "Hits" },
+        { "expr": "rate(aqivo_cache_misses_total[5m])", "legendFormat": "Misses" }
+      ]
+    }
+  ]
+}
