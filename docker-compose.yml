@@ -31,6 +31,7 @@ services:
       - "8000:8000"
     dns:
       - 1.1.1.1
+      - 8.8.8.8
     dns_opt:
       - use-vc
     healthcheck:
@@ -49,6 +50,7 @@ services:
       - "${HTTPS_PORT:-8443}:443/udp"
     dns:
       - 1.1.1.1
+      - 8.8.8.8
     dns_opt:
       - use-vc
     environment:
