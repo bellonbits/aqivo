@@ -33,6 +33,12 @@ services:
       - 1.1.1.1
     dns_opt:
       - use-vc
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      start_period: 30s
+      retries: 6
 
   caddy:
     image: caddy:2-alpine
@@ -53,7 +59,14 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+      store-api:
+        condition: service_healthy
+      analytics-api:
+        condition: service_healthy
+      flowpilot-api:
+        condition: service_healthy
 
   # Optional build container to compile frontend assets on host without needing local node/npm:
   # Run: docker compose --profile build-frontend run --rm frontend-build
@@ -111,8 +124,8 @@ services:
     environment:
       - BIND_ADDR=0.0.0.0:8001
       - STORE_JWT_SECRET=${STORE_JWT_SECRET:-store-dev-secret-change-in-prod}
-    ports:
-      - "8001:8001"
+    expose:
+      - "8001"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
       interval: 15s
@@ -129,8 +142,8 @@ services:
     environment:
       - BIND_ADDR=0.0.0.0:8002
       - ANALYTICS_JWT_SECRET=${ANALYTICS_JWT_SECRET:-analytics-dev-secret-change-in-prod}
-    ports:
-      - "8002:8002"
+    expose:
+      - "8002"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/health"]
       interval: 15s
@@ -147,8 +160,8 @@ services:
     environment:
       - BIND_ADDR=0.0.0.0:8003
       - FLOWPILOT_JWT_SECRET=${FLOWPILOT_JWT_SECRET:-flowpilot-dev-secret-change-in-prod}
-    ports:
-      - "8003:8003"
+    expose:
+      - "8003"
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8003/health"]
       interval: 15s
