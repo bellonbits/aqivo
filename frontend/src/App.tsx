@@ -62,6 +62,15 @@ const ApprovalsPage = page(() => import('@/pages/flowpilot/ApprovalsPage'))
 const AutomationsIntegrationsPage = page(() => import('@/pages/flowpilot/AutomationsIntegrationsPage'))
 const FlowPilotSettingsPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotSettingsPage })))
 const FlowPilotAuditPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotAuditPage })))
+const TemplatesPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.TemplatesPage })))
+const RunsLogsPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.RunsLogsPage })))
+const ExceptionsPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.ExceptionsPage })))
+const ConnectorsPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.ConnectorsPage })))
+const DataSourcesPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.DataSourcesPage })))
+const TeamPermissionsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.TeamPermissionsPage })))
+const NotificationsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.NotificationsPage })))
+const UsageBillingPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.UsageBillingPage })))
+const SystemSettingsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.SystemSettingsPage })))
 const adm = <K extends string>(k: K) => lazy(() => import('@/pages/admin/Admin').then((m) => ({ default: (m as unknown as Record<K, React.ComponentType>)[k] })))
 const AdminDashboard = adm('AdminDashboard'), AdminBusinesses = adm('AdminBusinesses'), AdminNewBusiness = adm('AdminNewBusiness'), AdminBusinessDetail = adm('AdminBusinessDetail'),
   AdminSales = adm('AdminSales'), AdminSupport = adm('AdminSupport'), AdminPlans = adm('AdminPlans'), AdminAudit = adm('AdminAudit'),
@@ -152,12 +161,22 @@ export default function App() {
                 </Route>
                 <Route path="/flowpilot" element={<FlowPilotLayout />}>
                   <Route index element={<FlowPilotOverview />} />
+                  <Route path="workflows" element={<AutomationsIntegrationsPage />} />
+                  <Route path="templates" element={<TemplatesPage />} />
                   <Route path="customer-ops" element={<CustomerOpsPage />} />
-                  <Route path="invoice-ops" element={<InvoiceOpsPage />} />
+                  <Route path="ai-config" element={<FlowPilotSettingsPage />} />
                   <Route path="approvals" element={<ApprovalsPage />} />
-                  <Route path="automations" element={<AutomationsIntegrationsPage />} />
-                  <Route path="settings" element={<FlowPilotSettingsPage />} />
+                  <Route path="invoice-ops" element={<InvoiceOpsPage />} />
+                  <Route path="runs" element={<RunsLogsPage />} />
+                  <Route path="exceptions" element={<ExceptionsPage />} />
+                  <Route path="connectors" element={<ConnectorsPage />} />
+                  <Route path="data-sources" element={<DataSourcesPage />} />
+                  <Route path="team" element={<TeamPermissionsPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="billing" element={<UsageBillingPage />} />
                   <Route path="audit" element={<FlowPilotAuditPage />} />
+                  <Route path="settings" element={<SystemSettingsPage />} />
+                  <Route path="automations" element={<AutomationsIntegrationsPage />} />
                 </Route>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminDashboard />} />

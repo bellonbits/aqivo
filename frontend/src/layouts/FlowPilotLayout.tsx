@@ -45,10 +45,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Workspace',
     items: [
       { to: '/flowpilot', label: 'Overview', Icon: Squares2X2Icon, end: true },
-      { to: '/flowpilot/automations', label: 'Workflows', Icon: BoltIcon },
-      { to: '/flowpilot/automations?tab=templates', label: 'Templates', Icon: RectangleStackIcon, badge: 180 },
+      { to: '/flowpilot/workflows', label: 'Workflows', Icon: BoltIcon },
+      { to: '/flowpilot/templates', label: 'Templates', Icon: RectangleStackIcon, badge: 6 },
       { to: '/flowpilot/customer-ops', label: 'Customer Ops', Icon: PlayCircleIcon },
-      { to: '/flowpilot/settings', label: 'AI Configuration', Icon: CpuChipIcon },
+      { to: '/flowpilot/ai-config', label: 'AI Configuration', Icon: CpuChipIcon },
       { to: '/flowpilot/approvals', label: 'Review Queue', Icon: ClipboardDocumentCheckIcon },
       { to: '/flowpilot/invoice-ops', label: 'Invoice Ops', Icon: ChartBarIcon },
     ],
@@ -56,18 +56,18 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Operations',
     items: [
-      { to: '/flowpilot/customer-ops', label: 'Runs & Logs', Icon: ClockIcon },
-      { to: '/flowpilot/invoice-ops', label: 'Exceptions', Icon: ExclamationTriangleIcon },
-      { to: '/flowpilot/automations', label: 'Connectors', Icon: LinkIcon },
-      { to: '/flowpilot/settings', label: 'Data Sources', Icon: CircleStackIcon },
+      { to: '/flowpilot/runs', label: 'Runs & Logs', Icon: ClockIcon },
+      { to: '/flowpilot/exceptions', label: 'Exceptions', Icon: ExclamationTriangleIcon },
+      { to: '/flowpilot/connectors', label: 'Connectors', Icon: LinkIcon },
+      { to: '/flowpilot/data-sources', label: 'Data Sources', Icon: CircleStackIcon },
     ],
   },
   {
     title: 'Administration',
     items: [
-      { to: '/flowpilot/settings', label: 'Team & Permissions', Icon: UsersIcon },
-      { to: '/flowpilot/approvals', label: 'Notifications', Icon: BellIcon, badge: 4 },
-      { to: '/flowpilot/settings', label: 'Usage & Billing', Icon: CreditCardIcon },
+      { to: '/flowpilot/team', label: 'Team & Permissions', Icon: UsersIcon },
+      { to: '/flowpilot/notifications', label: 'Notifications', Icon: BellIcon },
+      { to: '/flowpilot/billing', label: 'Usage & Billing', Icon: CreditCardIcon },
       { to: '/flowpilot/audit', label: 'Audit Log', Icon: DocumentTextIcon },
       { to: '/flowpilot/settings', label: 'System Settings', Icon: Cog6ToothIcon },
     ],
@@ -131,12 +131,21 @@ const INITIAL_NOTIFICATIONS: NotificationItem[] = [
 
 function getBreadcrumb(pathname: string): string {
   if (pathname === '/flowpilot') return 'Overview'
+  if (pathname.includes('workflows') || pathname.includes('automations')) return 'Workflows'
+  if (pathname.includes('templates')) return 'Templates'
   if (pathname.includes('customer-ops')) return 'Customer Ops'
-  if (pathname.includes('invoice-ops')) return 'Invoice Ops'
+  if (pathname.includes('ai-config')) return 'AI Configuration'
   if (pathname.includes('approvals')) return 'Review Queue'
-  if (pathname.includes('automations')) return 'Workflows & Connectors'
-  if (pathname.includes('settings')) return 'AI Configuration'
+  if (pathname.includes('invoice-ops')) return 'Invoice Ops'
+  if (pathname.includes('runs')) return 'Runs & Logs'
+  if (pathname.includes('exceptions')) return 'Exceptions'
+  if (pathname.includes('connectors')) return 'Connectors'
+  if (pathname.includes('data-sources')) return 'Data Sources'
+  if (pathname.includes('team')) return 'Team & Permissions'
+  if (pathname.includes('notifications')) return 'Notifications'
+  if (pathname.includes('billing')) return 'Usage & Billing'
   if (pathname.includes('audit')) return 'Audit Log'
+  if (pathname.includes('settings')) return 'System Settings'
   return 'Overview'
 }
 
@@ -420,7 +429,7 @@ export default function FlowPilotLayout() {
               {group.items.map((item) => {
                 const isActive = item.end
                   ? loc.pathname === item.to
-                  : loc.pathname === item.to.split('?')[0] && item.label !== 'Templates' && item.label !== 'Runs & Logs' && item.label !== 'Exceptions' && item.label !== 'Connectors' && item.label !== 'Data Sources' && item.label !== 'Team & Permissions' && item.label !== 'Notifications' && item.label !== 'Usage & Billing' && item.label !== 'System Settings'
+                  : loc.pathname === item.to
                 const badgeVal = item.label === 'Notifications' ? (unreadCount > 0 ? unreadCount : undefined) : item.badge
 
                 return (

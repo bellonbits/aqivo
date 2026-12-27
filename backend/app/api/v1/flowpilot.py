@@ -29,7 +29,8 @@ from app.models.flowpilot import (
     FpWorkflowDefinition,
     FpWorkflowExecution,
 )
-from app.models.platform import AuditLog
+from app.models.platform import AuditLog, Plan, Subscription
+from app.models.identity import BusinessMember, User
 from app.services.audit import audit
 from app.services.flowpilot_ai import get_or_create_ai_config
 from app.services.flowpilot_customer import (
@@ -1045,5 +1046,274 @@ def list_flowpilot_audit_logs(
                 "created_at": a.created_at.isoformat() if a.created_at else None,
             }
             for a in rows
+        ]
+    }
+
+
+@router.get("/exceptions")
+def list_flowpilot_exceptions(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    flagged_cases = list(
+        db.scalars(
+            select(FpCustomerCase)
+            .where(
+                FpCustomerCase.business_id == ctx.business_id,
+                FpCustomerCase.status.in_(["NEEDS_REVIEW", "ESCALATED"]),
+            )
+            .order_by(desc(FpCustomerCase.created_at))
+            .limit(30)
+        ).all()
+    )
+    flagged_invoices = list(
+        db.scalars(
+            select(FpSupplierInvoice)
+            .where(
+                FpSupplierInvoice.business_id == ctx.business_id,
+                (FpSupplierInvoice.has_discrepancy.is_(True)) | (FpSupplierInvoice.is_duplicate.is_(True)),
+            )
+            .order_by(desc(FpSupplierInvoice.created_at))
+            .limit(30)
+        ).all()
+    )
+    failed_execs = list(
+        db.scalars(
+            select(FpWorkflowExecution)
+            .where(
+                FpWorkflowExecution.business_id == ctx.business_id,
+                FpWorkflowExecution.status == "FAILED",
+            )
+            .order_by(desc(FpWorkflowExecution.created_at))
+            .limit(20)
+        ).all()
+    )
+    items: list[dict[str, Any]] = []
+    for c in flagged_cases:
+        items.append(
+            {
+                "id": f"case-{c.id}",
+                "source": "CUSTOMER_CASE",
+                "title": f"{c.case_number}: {c.subject}",
+                "detail": f"Category {c.category} · Confidence {round(float(c.confidence_score) * 100)}%",
+                "severity": "HIGH" if c.priority == "HIGH" else "MEDIUM",
+                "status": c.status,
+                "created_at": c.created_at.isoformat() if c.created_at else None,
+            }
+        )
+    for inv in flagged_invoices:
+        reason = "Duplicate invoice detected" if inv.is_duplicate else (inv.validation_warnings[0] if inv.validation_warnings else "PO / arithmetic discrepancy")
+        items.append(
+            {
+                "id": f"inv-{inv.id}",
+                "source": "SUPPLIER_INVOICE",
+                "title": f"Invoice {inv.invoice_number or 'Unknown'} · {inv.supplier_name or 'Supplier'}",
+                "detail": reason,
+                "severity": "HIGH" if inv.is_duplicate else "MEDIUM",
+                "status": inv.status,
+                "created_at": inv.created_at.isoformat() if inv.created_at else None,
+            }
+        )
+    for ex in failed_execs:
+        items.append(
+            {
+                "id": f"exec-{ex.id}",
+                "source": "WORKFLOW_EXECUTION",
+                "title": f"{ex.trigger_type} -> {ex.entity_type}",
+                "detail": ex.error_message or "Workflow execution failed",
+                "severity": "HIGH",
+                "status": ex.status,
+                "created_at": ex.created_at.isoformat() if ex.created_at else None,
+            }
+        )
+    return {"items": items}
+
+
+@router.get("/notifications")
+def list_flowpilot_notifications(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    pending_approvals = list(
+        db.scalars(
+            select(FpApproval)
+            .where(FpApproval.business_id == ctx.business_id, FpApproval.status == "PENDING")
+            .order_by(desc(FpApproval.created_at))
+            .limit(15)
+        ).all()
+    )
+    integrations = list(
+        db.scalars(
+            select(FpIntegrationConnection)
+            .where(FpIntegrationConnection.business_id == ctx.business_id)
+            .order_by(desc(FpIntegrationConnection.created_at))
+            .limit(10)
+        ).all()
+    )
+    items: list[dict[str, Any]] = []
+    for a in pending_approvals:
+        items.append(
+            {
+                "id": str(a.id),
+                "title": f"{a.entity_type.replace('_', ' ')} needs review",
+                "subtitle": a.reason or "Human approval required",
+                "severity": a.priority,
+                "unread": True,
+                "route": "/flowpilot/approvals",
+                "created_at": a.created_at.isoformat() if a.created_at else None,
+            }
+        )
+    for conn in integrations:
+        if conn.status != "CONNECTED":
+            items.append(
+                {
+                    "id": f"conn-{conn.id}",
+                    "title": f"{conn.name} ({conn.provider}) awaiting connection",
+                    "subtitle": "Add credentials in Connectors to activate sync",
+                    "severity": "MEDIUM",
+                    "unread": True,
+                    "route": "/flowpilot/connectors",
+                    "created_at": conn.created_at.isoformat() if conn.created_at else None,
+                }
+            )
+    return {"items": items, "unread_count": len(items)}
+
+
+@router.get("/team")
+def list_flowpilot_team(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(BusinessMember, User)
+        .join(User, User.id == BusinessMember.user_id)
+        .where(BusinessMember.business_id == ctx.business_id)
+        .order_by(BusinessMember.created_at)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(m.id),
+                "user_id": str(u.id),
+                "full_name": u.full_name or u.email,
+                "email": u.email,
+                "role": m.role,
+                "is_active": m.is_active,
+                "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None,
+            }
+            for m, u in rows
+        ]
+    }
+
+
+@router.get("/billing")
+def get_flowpilot_billing(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
+    ai_logs = list(
+        db.scalars(
+            select(FpAiExecutionLog).where(
+                FpAiExecutionLog.business_id == ctx.business_id,
+                FpAiExecutionLog.created_at >= cutoff,
+            )
+        ).all()
+    )
+    cases_count = db.scalar(
+        select(func.count()).select_from(FpCustomerCase).where(
+            FpCustomerCase.business_id == ctx.business_id,
+            FpCustomerCase.created_at >= cutoff,
+        )
+    ) or 0
+    invoices_count = db.scalar(
+        select(func.count()).select_from(FpSupplierInvoice).where(
+            FpSupplierInvoice.business_id == ctx.business_id,
+            FpSupplierInvoice.created_at >= cutoff,
+        )
+    ) or 0
+    workflows_count = db.scalar(
+        select(func.count()).select_from(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.business_id == ctx.business_id,
+        )
+    ) or 0
+    integrations_count = db.scalar(
+        select(func.count()).select_from(FpIntegrationConnection).where(
+            FpIntegrationConnection.business_id == ctx.business_id,
+        )
+    ) or 0
+
+    sub = db.scalar(select(Subscription).where(Subscription.business_id == ctx.business_id))
+    plan = db.get(Plan, sub.plan_id) if sub and sub.plan_id else None
+
+    return {
+        "plan_name": plan.name if plan else "Growth",
+        "subscription_status": sub.status if sub else "ACTIVE",
+        "usage": {
+            "ai_actions_30d": len(ai_logs),
+            "ai_actions_limit": 500,
+            "ai_cost_usd_30d": round(sum(float(l.cost_usd) for l in ai_logs), 4),
+            "cases_30d": int(cases_count),
+            "invoices_30d": int(invoices_count),
+            "workflows_count": int(workflows_count),
+            "integrations_count": int(integrations_count),
+        },
+    }
+
+
+@router.get("/templates")
+def list_flowpilot_templates(
+    ctx: TenantContext = Depends(require("finance:read")),
+):
+    return {
+        "items": [
+            {
+                "key": "invoice-triage-po",
+                "name": "Invoice Triage & PO Match",
+                "category": "Finance",
+                "trigger_type": "INVOICE_UPLOADED",
+                "requires_approval": True,
+                "description": "Extract supplier fields, detect duplicates, validate VAT arithmetic, and match against open Purchase Orders.",
+            },
+            {
+                "key": "customer-refund-gate",
+                "name": "Customer Refund Policy Gate",
+                "category": "Customer Ops",
+                "trigger_type": "EMAIL_RECEIVED",
+                "requires_approval": True,
+                "description": "Classify inbound support emails, match customer orders, evaluate refund window rules, and draft a cited reply.",
+            },
+            {
+                "key": "prompt-injection-guard",
+                "name": "Prompt-Injection Quarantine",
+                "category": "Security",
+                "trigger_type": "EMAIL_RECEIVED",
+                "requires_approval": True,
+                "description": "Treat all inbound email bodies as untrusted data, block hidden AI instructions, and route suspicious messages to audit.",
+            },
+            {
+                "key": "overdue-invoice-reminder",
+                "name": "Overdue Invoice Reminder",
+                "category": "Finance",
+                "trigger_type": "INVOICE_UPLOADED",
+                "requires_approval": True,
+                "description": "Track aging payables across 1-30, 31-60, 61-90, and 90+ day buckets and queue human-approved reminders.",
+            },
+            {
+                "key": "missing-item-escalation",
+                "name": "Missing Item Escalation",
+                "category": "Customer Ops",
+                "trigger_type": "EMAIL_RECEIVED",
+                "requires_approval": True,
+                "description": "Flag damaged or missing-item claims above auto-refund thresholds for priority human approval.",
+            },
+            {
+                "key": "supplier-duplicate-check",
+                "name": "Supplier Duplicate & Tax Check",
+                "category": "Finance",
+                "trigger_type": "INVOICE_UPLOADED",
+                "requires_approval": True,
+                "description": "Prevent double-paying supplier invoices by cross-checking invoice number, supplier tax ID, and total amount.",
+            },
         ]
     }
