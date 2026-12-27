@@ -279,7 +279,7 @@ export default function FlowPilotLayout() {
           required: ['customer_email', 'subject', 'body'],
         },
         execute: async (args) =>
-          api.post('/flowpilot/cases', {
+          api.post('/flowpilot/customer-ops/cases', {
             customer_name: args.customer_name || '',
             customer_email: args.customer_email,
             subject: args.subject,

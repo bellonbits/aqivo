@@ -70,12 +70,12 @@ export default function FlowPilotOverview() {
 
   const casesQ = useQuery({
     queryKey: ['fp-cases-recent'],
-    queryFn: () => api.get<any>('/flowpilot/cases'),
+    queryFn: () => api.get<any>('/flowpilot/customer-ops/cases'),
   })
 
   const invoicesQ = useQuery({
     queryKey: ['fp-invoices-recent'],
-    queryFn: () => api.get<any>('/flowpilot/invoices'),
+    queryFn: () => api.get<any>('/flowpilot/invoice-ops/invoices'),
   })
 
   const d = overviewQ.data
