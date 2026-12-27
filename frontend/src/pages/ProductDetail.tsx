@@ -106,6 +106,34 @@ const PRODUCT_SPECS: Record<string, ProductSpec> = {
       { q: 'Can I use my own domain name?', a: 'Yes. Custom domain binding and automatic SEO metadata are built into the dashboard.' },
     ],
   },
+  'flowpilot-ai': {
+    slug: 'flowpilot-ai',
+    name: 'FlowPilot AI',
+    eyebrow: 'Aqivo Product · Operations Automation',
+    headline: 'Automate Business Operations. Keep Humans in Control.',
+    subtitle:
+      'Automate customer complaint handling and supplier invoice reconciliation with deterministic business policies, PO matching, and human approval workflows.',
+    ctaLabel: 'Open FlowPilot AI',
+    ctaTo: '/flowpilot',
+    features: [
+      { title: 'Customer Complaint Automation', desc: 'Deduplicate inbound emails, classify across 9 complaint categories, match orders, and draft policy-compliant replies.' },
+      { title: 'Supplier Invoice & PO Matching', desc: 'Extract invoice fields from PDF/text documents, detect duplicates, validate VAT arithmetic, and reconcile Purchase Orders.' },
+      { title: 'Centralized Human Approvals', desc: 'Explicit state-machine approval queue preventing unauthorized financial actions or duplicate decisions.' },
+      { title: 'Provider-Independent AI Engine', desc: 'Switch between OpenAI, Anthropic, and Groq adapters with schema validation, prompt-injection defense, and cost logging.' },
+      { title: 'Encrypted Integrations & Outbox', desc: 'Connect Gmail, Outlook, IMAP, Shopify, WooCommerce, accounting systems, and S3 with vault-encrypted credentials.' },
+      { title: 'Resilience & Auditability', desc: 'Circuit breakers, rate limiting, idempotency keys, transactional outbox, and append-only audit logs.' },
+    ],
+    useCases: [
+      'Operations & support teams automating high-volume refund, damaged-item, and delivery enquiries.',
+      'Accounts payable teams eliminating manual invoice data entry and catching PO discrepancies early.',
+      'Enterprises requiring strict human-in-the-loop approval limits and full AI execution audit trails.',
+    ],
+    integrations: ['Gmail API', 'Microsoft Graph', 'IMAP', 'Shopify & WooCommerce', 'OpenAI / Anthropic / Groq', 'S3 & Accounting Systems'],
+    faqs: [
+      { q: 'Can AI issue refunds or approve invoices on its own?', a: 'No financial action is executed without deterministic policy checks and configured human approval limits.' },
+      { q: 'Are OAuth tokens and LLM API keys ever exposed to the frontend?', a: 'Never. All credentials are encrypted at rest in the backend vault and masked in API responses.' },
+    ],
+  },
 }
 
 export default function ProductDetail() {

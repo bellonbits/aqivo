@@ -35,6 +35,11 @@ const ROUTE_SEO: Record<string, SeoMeta> = {
     description:
       'Launch mobile-first storefronts with inventory tracking, bookings, CRM, custom domains, and automated WhatsApp checkout.',
   },
+  '/products/flowpilot-ai': {
+    title: 'FlowPilot AI — Customer Support & Invoice Automation | Aqivo',
+    description:
+      'Automate customer complaint handling and supplier invoice reconciliation with deterministic policies, PO matching, and human approvals.',
+  },
   '/tools': {
     title: 'Free Business Tools — ROI Calculator, CSV Quality Checker & Financial Ratios | Aqivo',
     description:

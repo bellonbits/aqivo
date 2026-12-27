@@ -569,6 +569,154 @@ export default function Products() {
         </section>
 
         {/* =========================================================================
+            PRODUCT 4 — FLOWPILOT AI (3-COLUMN ASYMMETRIC PEEKING CARD SHOWCASE)
+            ========================================================================= */}
+        <section>
+          <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] items-end mb-10">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#0f172a] dark:bg-[#0a74cc] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white">
+                <span className="size-2 rounded-full bg-[#d2ff3a]" />
+                <span>Aqivo Product · FlowPilot AI</span>
+                <span className="size-2 rounded-full bg-white/30" />
+              </div>
+              <h2 className="mt-4 text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.12] text-slate-900 dark:text-white">
+                Automate Business Operations.
+                <br />
+                Keep Humans in Control.
+              </h2>
+            </div>
+
+            <div className="lg:text-right space-y-4">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-md lg:ml-auto">
+                Automate customer complaint handling and supplier invoice reconciliation with deterministic policies,
+                purchase order matching, and human-in-the-loop approvals.
+              </p>
+              <div className="flex flex-wrap lg:justify-end gap-3">
+                <Link
+                  to="/products/flowpilot-ai"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Product Specs
+                </Link>
+                <Link
+                  to="/flowpilot"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
+                >
+                  <span>Launch FlowPilot AI</span>
+                  <span className="grid size-7 place-items-center rounded-full bg-[#0f172a] text-white">
+                    <ArrowUpRightIcon className="size-3.5" />
+                  </span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-3">
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-2xl rounded-tr-xl rounded-br-xl rounded-bl-[44px] bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <CpuChipIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  Customer Operations
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Classify complaints, match orders, evaluate refund policies, and draft replies with deduplicated inbox sync.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={CpuChipIcon}
+                badge="Support Automation"
+                subBadge="Policy-Gated"
+                field1Label="Categories"
+                field1Value="Refund · Damaged · Late"
+                field2Label="Order Match"
+                field2Value="Auto-Verified"
+                field3Label="Reply Draft"
+                field3Value="Human Approved"
+                tilt="left"
+              />
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.08 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-xl bg-[#042a27] dark:bg-[#0b1f3a] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px] text-white"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-white text-[#042a27]">
+                  <DocumentCheckIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-white">
+                  Invoice &amp; PO Reconciliation
+                </h3>
+                <p className="mt-2 text-xs text-white/75 leading-relaxed">
+                  Extract supplier fields, detect duplicates, validate VAT arithmetic, and reconcile against Purchase Orders.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={DocumentCheckIcon}
+                badge="AP Automation"
+                subBadge="PO Matching"
+                field1Label="Validation"
+                field1Value="VAT · Arithmetic · Dup"
+                field2Label="Reconciliation"
+                field2Value="PO Tolerance Check"
+                field3Label="Sync"
+                field3Value="Transactional Outbox"
+                tilt="none"
+              />
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.16 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-xl rounded-tr-[44px] rounded-br-xl rounded-bl-2xl bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <SparklesIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  Human Approvals &amp; AI
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Provider-independent OpenAI, Anthropic &amp; Groq adapters with circuit breakers, RBAC, and full audit trails.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={SparklesIcon}
+                badge="Governance"
+                subBadge="Human-in-the-Loop"
+                field1Label="Providers"
+                field1Value="OpenAI · Claude · Groq"
+                field2Label="Approval Queue"
+                field2Value="Role-Scoped Decisions"
+                field3Label="Auditability"
+                field3Value="Append-Only Logs"
+                tilt="right"
+              />
+            </motion.div>
+          </div>
+        </section>
+
+        {/* =========================================================================
             FUTURE ECOSYSTEM ROADMAP
             ========================================================================= */}
         <section>

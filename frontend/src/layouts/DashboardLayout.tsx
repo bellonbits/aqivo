@@ -108,6 +108,7 @@ export default function DashboardLayout() {
           <div className="mt-2 flex flex-wrap items-center gap-3">
             <a href={summary.urls.profile} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs font-semibold text-brand hover:underline">View your page <ExternalLink className="size-3" /></a>
             <Link to="/analytics-suite" className="inline-flex items-center gap-1 text-xs font-semibold text-ink hover:text-brand hover:underline">Aqivo Analytics <BarChart3 className="size-3" /></Link>
+            <Link to="/flowpilot" className="inline-flex items-center gap-1 text-xs font-semibold text-ink hover:text-brand hover:underline">FlowPilot AI <Sparkles className="size-3" /></Link>
           </div>
         </div>
         <button onClick={() => void logout().then(() => nav('/login'))} className="mt-2 flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-muted hover:bg-white/60 hover:text-ink"><LogOut className="size-4" /> Sign out</button>
