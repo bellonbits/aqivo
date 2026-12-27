@@ -7,6 +7,18 @@
         X-Content-Type-Options "nosniff"
     }
 
+    handle_path /rust/store/* {
+        reverse_proxy store-api:8001
+    }
+
+    handle_path /rust/analytics/* {
+        reverse_proxy analytics-api:8002
+    }
+
+    handle_path /rust/flowpilot/* {
+        reverse_proxy flowpilot-api:8003
+    }
+
     reverse_proxy backend:8000 {
         header_up Host {host}
         header_up X-Real-IP {remote_host}

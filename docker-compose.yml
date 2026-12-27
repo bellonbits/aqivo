@@ -100,6 +100,81 @@ services:
       timeout: 5s
       retries: 3
 
+  # Independent Rust Product Services (isolated sessions, RBAC & circuit breakers)
+  store-api:
+    build:
+      context: ./services/rust-platform
+      dockerfile: Dockerfile
+      args:
+        SERVICE: store-api
+    restart: unless-stopped
+    environment:
+      - BIND_ADDR=0.0.0.0:8001
+      - STORE_JWT_SECRET=${STORE_JWT_SECRET:-store-dev-secret-change-in-prod}
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8001/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  analytics-api:
+    build:
+      context: ./services/rust-platform
+      dockerfile: Dockerfile
+      args:
+        SERVICE: analytics-api
+    restart: unless-stopped
+    environment:
+      - BIND_ADDR=0.0.0.0:8002
+      - ANALYTICS_JWT_SECRET=${ANALYTICS_JWT_SECRET:-analytics-dev-secret-change-in-prod}
+    ports:
+      - "8002:8002"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8002/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  flowpilot-api:
+    build:
+      context: ./services/rust-platform
+      dockerfile: Dockerfile
+      args:
+        SERVICE: flowpilot-api
+    restart: unless-stopped
+    environment:
+      - BIND_ADDR=0.0.0.0:8003
+      - FLOWPILOT_JWT_SECRET=${FLOWPILOT_JWT_SECRET:-flowpilot-dev-secret-change-in-prod}
+    ports:
+      - "8003:8003"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8003/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+
+  prometheus:
+    image: prom/prometheus:latest
+    restart: unless-stopped
+    profiles:
+      - observability
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+
+  grafana:
+    image: grafana/grafana:latest
+    restart: unless-stopped
+    profiles:
+      - observability
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+
 volumes:
   media_storage:
   postgres_data:
