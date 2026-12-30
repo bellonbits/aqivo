@@ -11,7 +11,7 @@ export default function StoreAuthPage() {
       orgPlaceholder="e.g. Kibo Essentials"
       bgGradient="linear-gradient(135deg, #6e5a49 0%, #4b3d32 50%, #2d241d 100%)"
       bgImageUrl="https://images.unsplash.com/photo-1556742049-0cfed4f6a45d?auto=format&fit=crop&w=1800&q=85"
-      backPath="/products/aqivo-store"
+      backPath="/aqivo-store"
       appPath="/dashboard"
     />
   )

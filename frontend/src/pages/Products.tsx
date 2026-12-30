@@ -136,15 +136,15 @@ export default function Products() {
                 Aqivo Store helps retailers, clinics, and service brands move from manual WhatsApp selling to a
                 streamlined, automated online storefront.
               </p>
-              <div className="flex flex-wrap lg:justify-end gap-3">
+              <div className="flex flex-wrap items-center lg:justify-end gap-2.5">
                 <Link
                   to="/store/auth"
-                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-2 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
                 >
                   Login / Register
                 </Link>
                 <Link
-                  to="/register"
+                  to="/aqivo-store"
                   className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
                 >
                   <span>Launch Aqivo Store</span>
