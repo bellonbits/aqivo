@@ -60,10 +60,37 @@ def get_auth(request: Request, authorization: str | None = Header(default=None),
     except (jwt.PyJWTError, ValueError, KeyError):
         raise _unauthorized("Invalid or expired token")
     user = db.get(User, user_id)
-    if not user or user.deleted_at or not user.is_active:
-        raise _unauthorized("Account disabled")
-    if claims.get("tv") is None or claims.get("tv") != user.token_version:
-        raise _unauthorized("Token has been revoked or session expired")
+    if not user and claims.get("aud"):
+        from app.models.portfolio import ProductIdentityAccount
+        from app.services.business import create_business
+
+        acct = db.get(ProductIdentityAccount, user_id)
+        if not acct or not acct.is_active:
+            raise _unauthorized("Account disabled")
+        if claims.get("tv") is None or claims.get("tv") != acct.token_version:
+            raise _unauthorized("Token has been revoked or session expired")
+        user = db.scalar(select(User).where(User.email == acct.email, User.deleted_at.is_(None)))
+        if not user:
+            user = User(
+                id=acct.id,
+                email=acct.email,
+                password_hash=acct.password_hash,
+                full_name=acct.full_name,
+                is_active=True,
+                email_verified=acct.email_verified,
+                token_version=acct.token_version,
+            )
+            db.add(user)
+            db.flush()
+        has_biz = db.scalar(select(BusinessMember).where(BusinessMember.user_id == user.id, BusinessMember.is_active.is_(True)))
+        if not has_biz:
+            create_business(db, owner=user, name=acct.organization_name or f"{acct.full_name} Workspace")
+        db.commit()
+    else:
+        if not user or user.deleted_at or not user.is_active:
+            raise _unauthorized("Account disabled")
+        if claims.get("tv") is None or claims.get("tv") != user.token_version:
+            raise _unauthorized("Token has been revoked or session expired")
     request.state.user_id = str(user.id)
     return AuthState(user=user, claims=claims)
 
