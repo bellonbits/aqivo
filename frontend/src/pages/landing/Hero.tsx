@@ -39,7 +39,7 @@ export function SiteNav(_props: { dark?: boolean }) {
                 {l}
               </Link>
             ) : (
-              <a key={l} href={`/${h}`} className="text-muted hover:text-ink transition-colors">
+              <a key={l} href={h} className="text-muted hover:text-ink transition-colors">
                 {l}
               </a>
             )
