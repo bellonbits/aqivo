@@ -10,7 +10,7 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
+from app.core.config import get_settings
 from app.models.voice import (
     VoiceAgent,
     VoiceAgentTool,
@@ -50,7 +50,7 @@ class VoiceOrchestrationEngine:
         self.stt = stt or WhisperSTTAdapter()
         self.tts = tts or ElevenLabsTTSAdapter()
         self.vad = vad or EnergySileroVADAdapter()
-        self.groq = GroqLLMAdapter(api_key=settings.groq_api_key)
+        self.groq = GroqLLMAdapter(api_key=get_settings().groq_api_key)
         self.hf = HuggingFaceLLMAdapter()
         self._active_tasks: dict[str, asyncio.Task[Any]] = {}
 
