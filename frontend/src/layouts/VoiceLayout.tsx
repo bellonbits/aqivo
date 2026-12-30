@@ -75,6 +75,14 @@ export default function VoiceLayout() {
   const isDark = theme === 'dark'
   const hasProductToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_aqivo-voice'))
 
+  if (loading && !hasProductToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F9FC] dark:bg-[#0B1220] text-xs text-[#718096]">
+        Verifying session...
+      </div>
+    )
+  }
+
   if (!loading && !me && !hasProductToken) {
     return <Navigate to="/voice/auth" replace />
   }

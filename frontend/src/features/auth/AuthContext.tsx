@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { api, setAccessToken, setBusinessOverride, tryRefresh } from '@/lib/api'
+import { api, clearActiveProductToken, resolveActiveToken, setAccessToken, setBusinessOverride, tryRefresh } from '@/lib/api'
 import { setLocale } from '@/lib/i18n'
 import type { Me, User } from '@/types'
 
@@ -43,11 +43,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     void (async () => {
-      const t = await tryRefresh()
-      if (t) await reload()
+      if (resolveActiveToken()) {
+        await reload()
+      } else {
+        const t = await tryRefresh()
+        if (t) await reload()
+      }
       setLoading(false)
     })()
-    const out = () => { setAccessToken(null); setMe(null); qc.clear() }
+    const out = () => {
+      clearActiveProductToken()
+      setAccessToken(null)
+      setMe(null)
+      qc.clear()
+    }
     window.addEventListener('aqivo:signed-out', out)
     window.addEventListener('bizora:signed-out', out)
     return () => {

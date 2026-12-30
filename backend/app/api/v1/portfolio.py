@@ -7,7 +7,7 @@ from typing import Any
 
 import httpx
 import jwt
-from fastapi import APIRouter, Depends, Header, HTTPException, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -166,8 +166,33 @@ def get_portfolio_registry():
     }
 
 
+def _ensure_linked_user_and_set_refresh(db: Session, response: Response, acct: ProductIdentityAccount) -> None:
+    from app.api.v1.auth import _set_refresh
+    from app.models.identity import BusinessMember, User
+    from app.services.business import create_business
+
+    user = db.scalar(select(User).where(User.email == acct.email, User.deleted_at.is_(None)))
+    if not user:
+        user = User(
+            id=acct.id,
+            email=acct.email,
+            password_hash=acct.password_hash,
+            full_name=acct.full_name,
+            is_active=True,
+            email_verified=acct.email_verified,
+            token_version=acct.token_version,
+        )
+        db.add(user)
+        db.flush()
+    has_biz = db.scalar(select(BusinessMember).where(BusinessMember.user_id == user.id, BusinessMember.is_active.is_(True)))
+    if not has_biz:
+        create_business(db, owner=user, name=acct.organization_name or f"{acct.full_name} Workspace")
+    db.commit()
+    _set_refresh(response, user)
+
+
 @router.post("/auth/{product_code}/register", status_code=status.HTTP_201_CREATED)
-def register_product_user(product_code: str, body: ProductRegisterIn, db: Session = Depends(get_db)):
+def register_product_user(product_code: str, body: ProductRegisterIn, response: Response, db: Session = Depends(get_db)):
     _validate_product(product_code)
     email = body.email.strip().lower()
     existing = db.scalar(
@@ -198,6 +223,7 @@ def register_product_user(product_code: str, body: ProductRegisterIn, db: Sessio
     )
     db.add(sess)
     db.commit()
+    _ensure_linked_user_and_set_refresh(db, response, acct)
 
     token = create_access_token(
         str(acct.id),
@@ -220,7 +246,7 @@ def register_product_user(product_code: str, body: ProductRegisterIn, db: Sessio
 
 
 @router.post("/auth/{product_code}/guest")
-def guest_product_login(product_code: str, db: Session = Depends(get_db)):
+def guest_product_login(product_code: str, response: Response, db: Session = Depends(get_db)):
     _validate_product(product_code)
     guest_slug = secrets.token_hex(6)
     email = f"guest-{guest_slug}@{product_code}.aqivo.guest"
@@ -242,6 +268,7 @@ def guest_product_login(product_code: str, db: Session = Depends(get_db)):
     )
     db.add(sess)
     db.commit()
+    _ensure_linked_user_and_set_refresh(db, response, acct)
 
     token = create_access_token(
         str(acct.id),
@@ -263,7 +290,7 @@ def guest_product_login(product_code: str, db: Session = Depends(get_db)):
 
 
 @router.post("/auth/{product_code}/login")
-def login_product_user(product_code: str, body: ProductLoginIn, db: Session = Depends(get_db)):
+def login_product_user(product_code: str, body: ProductLoginIn, response: Response, db: Session = Depends(get_db)):
     _validate_product(product_code)
     email = body.email.strip().lower()
     acct = db.scalar(
@@ -283,6 +310,7 @@ def login_product_user(product_code: str, body: ProductLoginIn, db: Session = De
     )
     db.add(sess)
     db.commit()
+    _ensure_linked_user_and_set_refresh(db, response, acct)
 
     token = create_access_token(
         str(acct.id),

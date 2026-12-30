@@ -21,7 +21,7 @@ export const setAccessToken = (t: string | null) => { accessToken = t }
 export const getAccessToken = () => accessToken
 export const setBusinessOverride = (id: string | null) => { businessOverride = id }
 
-function resolveActiveToken(): string | null {
+export function resolveActiveToken(): string | null {
   if (accessToken) return accessToken
   if (typeof window === 'undefined') return null
   const p = window.location.pathname
@@ -31,6 +31,16 @@ function resolveActiveToken(): string | null {
   if (p.startsWith('/unitflow')) return localStorage.getItem('aqivo_prod_token_unitflow')
   if (p.startsWith('/store')) return localStorage.getItem('aqivo_prod_token_aqivo-store')
   return null
+}
+
+export function clearActiveProductToken(): void {
+  if (typeof window === 'undefined') return
+  const p = window.location.pathname
+  if (p.startsWith('/flowpilot')) localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
+  else if (p.startsWith('/analytics-suite')) localStorage.removeItem('aqivo_prod_token_aqivo-analytics')
+  else if (p.startsWith('/voice')) localStorage.removeItem('aqivo_prod_token_aqivo-voice')
+  else if (p.startsWith('/unitflow')) localStorage.removeItem('aqivo_prod_token_unitflow')
+  else if (p.startsWith('/store')) localStorage.removeItem('aqivo_prod_token_aqivo-store')
 }
 
 export class ApiError extends Error {
@@ -95,6 +105,7 @@ export async function request<T>(path: string, opts: { method?: string; body?: u
   if (res.status === 401 && !retried && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const t = await refresh()
     if (t) return request<T>(path, opts, true)
+    clearActiveProductToken()
     window.dispatchEvent(new Event('aqivo:signed-out'))
     window.dispatchEvent(new Event('bizora:signed-out'))
   }

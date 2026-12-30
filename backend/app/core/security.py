@@ -41,7 +41,7 @@ def create_verification_token(user_id: str, email: str) -> str:
 
 
 def decode_token(token: str, expected_type: str) -> dict[str, Any]:
-    payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"])
+    payload = jwt.decode(token, get_settings().secret_key, algorithms=["HS256"], options={"verify_aud": False})
     if payload.get("typ") != expected_type:
         raise jwt.InvalidTokenError("wrong token type")
     return payload

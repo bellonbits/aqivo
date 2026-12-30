@@ -496,6 +496,14 @@ export default function FlowPilotLayout() {
     </div>
   )
 
+  if (loading && !hasProductToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F9FC] dark:bg-[#0B1220] text-xs text-[#718096]">
+        Verifying session...
+      </div>
+    )
+  }
+
   if (!loading && !me && !hasProductToken) {
     return <Navigate to="/flowpilot/auth" replace />
   }

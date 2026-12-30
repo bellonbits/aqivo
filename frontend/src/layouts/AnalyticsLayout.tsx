@@ -122,6 +122,14 @@ export default function AnalyticsLayout() {
     return COMMAND_ITEMS.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q))
   }, [cmdQuery])
 
+  if (loading && !hasProductToken) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#F7F9FC] dark:bg-[#0B1220] text-xs text-[#718096]">
+        Verifying session...
+      </div>
+    )
+  }
+
   if (!loading && !me && !hasProductToken) {
     return <Navigate to="/analytics-suite/auth" replace />
   }

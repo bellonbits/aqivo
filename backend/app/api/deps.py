@@ -61,7 +61,8 @@ def get_auth(request: Request, authorization: str | None = Header(default=None),
         raise _unauthorized("Invalid or expired token")
     user = db.get(User, user_id)
     if not user and claims.get("aud"):
-        from app.models.portfolio import ProductIdentityAccount
+        from datetime import datetime, timezone
+        from app.models.portfolio import ProductIdentityAccount, ProductSession
         from app.services.business import create_business
 
         acct = db.get(ProductIdentityAccount, user_id)
@@ -69,6 +70,17 @@ def get_auth(request: Request, authorization: str | None = Header(default=None),
             raise _unauthorized("Account disabled")
         if claims.get("tv") is None or claims.get("tv") != acct.token_version:
             raise _unauthorized("Token has been revoked or session expired")
+        if claims.get("sid"):
+            try:
+                ps = db.get(ProductSession, uuid.UUID(claims["sid"]))
+            except ValueError:
+                ps = None
+            now = datetime.now(timezone.utc)
+            if not ps or ps.revoked_at is not None:
+                raise _unauthorized("Product session has been revoked")
+            exp = ps.expires_at.replace(tzinfo=timezone.utc) if ps.expires_at.tzinfo is None else ps.expires_at
+            if exp < now:
+                raise _unauthorized("Product session expired")
         user = db.scalar(select(User).where(User.email == acct.email, User.deleted_at.is_(None)))
         if not user:
             user = User(
