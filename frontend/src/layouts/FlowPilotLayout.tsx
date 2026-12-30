@@ -174,13 +174,14 @@ export default function FlowPilotLayout() {
   const headerRef = useRef<HTMLDivElement>(null)
 
   const workspaces = useMemo(() => {
-    const bizName = me?.memberships?.[0]?.business_name
-    const list = [
-      { name: 'Aqivo Automate', badge: null as number | null },
-      { name: bizName && bizName !== 'Aqivo Automate' ? bizName : 'Northwind Ops', badge: 12 },
-      { name: 'Acme Sandbox', badge: null as number | null },
-    ]
-    return list
+    const memberships = me?.memberships ?? []
+    if (!memberships.length) {
+      return [{ name: 'Aqivo Automate', badge: null as number | null }]
+    }
+    return memberships.map((m) => ({
+      name: m.business_name,
+      badge: null as number | null,
+    }))
   }, [me?.memberships])
 
   const unreadCount = notifications.filter((n) => n.unread).length

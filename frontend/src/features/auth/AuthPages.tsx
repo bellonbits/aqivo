@@ -46,7 +46,7 @@ function useSubmit(fn: () => Promise<void>) {
 }
 
 export function LoginPage() {
-  const { login, guest } = useAuth()
+  const { login } = useAuth()
   const nav = useNavigate()
   const loc = useLocation()
   const [params] = useSearchParams()
@@ -58,7 +58,6 @@ export function LoginPage() {
     await login(identifier.trim(), password)
     nav((loc.state as { from?: string } | null)?.from ?? '/dashboard', { replace: true })
   })
-  const tryGuest = useSubmit(async () => { await guest(); nav('/dashboard', { replace: true }) })
   return (
     <AuthShell
       title="Welcome to Aqivo"
@@ -110,11 +109,6 @@ export function LoginPage() {
         <Button type="submit" size="lg" className="w-full bg-[#5B21F5] hover:bg-[#4a18d1] text-white" loading={busy}>Sign in</Button>
         <p className="text-center text-sm"><Link to="/forgot-password" className="font-semibold underline text-[#5B21F5]">Forgot password?</Link></p>
       </form>
-      <div className="mt-5 border-t border-line pt-5 text-center">
-        <Button variant="secondary" size="lg" className="w-full" loading={tryGuest.busy} onClick={(e) => void tryGuest.submit(e as unknown as FormEvent)}>Try demo store as guest</Button>
-        <p className="mt-2 text-xs text-muted">No sign-up. Click around a sample Aqivo store. Guest data is temporary and private to you.</p>
-        {tryGuest.error && <p className="mt-2 text-sm text-bad" role="alert">{tryGuest.error}</p>}
-      </div>
     </AuthShell>
   )
 }

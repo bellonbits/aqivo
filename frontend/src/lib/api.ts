@@ -21,6 +21,18 @@ export const setAccessToken = (t: string | null) => { accessToken = t }
 export const getAccessToken = () => accessToken
 export const setBusinessOverride = (id: string | null) => { businessOverride = id }
 
+function resolveActiveToken(): string | null {
+  if (accessToken) return accessToken
+  if (typeof window === 'undefined') return null
+  const p = window.location.pathname
+  if (p.startsWith('/flowpilot')) return localStorage.getItem('aqivo_prod_token_flowpilot-ai')
+  if (p.startsWith('/analytics-suite')) return localStorage.getItem('aqivo_prod_token_aqivo-analytics')
+  if (p.startsWith('/voice')) return localStorage.getItem('aqivo_prod_token_aqivo-voice')
+  if (p.startsWith('/unitflow')) return localStorage.getItem('aqivo_prod_token_unitflow')
+  if (p.startsWith('/store')) return localStorage.getItem('aqivo_prod_token_aqivo-store')
+  return null
+}
+
 export class ApiError extends Error {
   status: number
   code?: string
@@ -70,7 +82,8 @@ export async function request<T>(path: string, opts: { method?: string; body?: u
     else url.searchParams.set(k, String(v))
   }
   const headers: Record<string, string> = {}
-  if (accessToken) headers.Authorization = `Bearer ${accessToken}`
+  const activeToken = resolveActiveToken()
+  if (activeToken) headers.Authorization = `Bearer ${activeToken}`
   if (businessOverride) headers['X-Business-Id'] = businessOverride
   let body: BodyInit | undefined
   if (opts.form) body = opts.form

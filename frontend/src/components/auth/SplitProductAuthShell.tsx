@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
 import {
   EnvelopeIcon,
   LockClosedIcon,
@@ -8,7 +8,7 @@ import {
   EyeIcon,
   EyeSlashIcon,
 } from '@heroicons/react/24/outline'
-import { api } from '@/lib/api'
+import { api, setAccessToken } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 
 interface SplitProductAuthProps {
@@ -37,7 +37,6 @@ export default function SplitProductAuthShell({
   appPath,
 }: SplitProductAuthProps) {
   const toast = useToast()
-  const navigate = useNavigate()
   const [mode, setMode] = useState<'login' | 'register' | 'recover'>('login')
   const [showPw, setShowPw] = useState(false)
   const [showConfirmPw, setShowConfirmPw] = useState(false)
@@ -67,11 +66,13 @@ export default function SplitProductAuthShell({
           organization_name: orgName || `${fullName} Workspace`,
         })
         localStorage.setItem(`aqivo_prod_token_${productCode}`, res.access_token)
+        setAccessToken(res.access_token)
         setSession(res)
         toast.ok(`Welcome to ${productName}`)
       } else if (mode === 'login') {
         const res = await api.post<any>(`/portfolio/auth/${productCode}/login`, { email, password })
         localStorage.setItem(`aqivo_prod_token_${productCode}`, res.access_token)
+        setAccessToken(res.access_token)
         setSession(res)
         toast.ok(`Signed in to ${productName}`)
       } else {
@@ -81,42 +82,6 @@ export default function SplitProductAuthShell({
       }
     } catch (err: any) {
       toast.err(err.message || 'Authentication failed')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loginAsGuest = async () => {
-    setLoading(true)
-    try {
-      const res = await api.post<any>(`/portfolio/auth/${productCode}/guest`, {})
-      localStorage.setItem(`aqivo_prod_token_${productCode}`, res.access_token)
-      toast.ok(`Signed in to ${productName} as Guest`)
-      if (appPath.startsWith('http')) {
-        setSession(res)
-      } else {
-        navigate(appPath)
-      }
-    } catch {
-      // Allow immediate frontend guest access even when the backend is offline
-      const localToken = `guest-${productCode}-${Date.now()}`
-      localStorage.setItem(`aqivo_prod_token_${productCode}`, localToken)
-      const guestSession = {
-        access_token: localToken,
-        product_code: productCode,
-        account: {
-          email: `guest@${productCode}.aqivo.local`,
-          full_name: 'Guest Explorer',
-          organization_name: `${productName} Guest Workspace`,
-          role: 'GUEST',
-        },
-      }
-      toast.ok(`Entered ${productName} as Guest`)
-      if (appPath.startsWith('http')) {
-        setSession(guestSession)
-      } else {
-        navigate(appPath)
-      }
     } finally {
       setLoading(false)
     }
@@ -378,16 +343,6 @@ export default function SplitProductAuthShell({
                     />
                   </svg>
                   <span>Continue with Google</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={loginAsGuest}
-                  disabled={loading}
-                  className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl bg-white/80 border border-slate-200/80 py-2.5 text-sm font-medium text-slate-700 hover:bg-white transition disabled:opacity-60"
-                >
-                  <UserIcon className="size-4 text-slate-500" />
-                  <span>Login as Guest</span>
                 </button>
 
                 <p className="mt-6 text-center text-xs text-slate-600">
