@@ -370,9 +370,9 @@ export function SiteFooter() {
         <div className="flex flex-wrap gap-10 sm:gap-16 text-xs sm:text-sm">
           <div className="space-y-2">
             <p className="font-bold text-ink">Product</p>
-            <a href="/#how" className="block hover:text-ink transition-colors">How it works</a>
-            <a href="/#pricing" className="block hover:text-ink transition-colors">Pricing</a>
-            <a href="/#faq" className="block hover:text-ink transition-colors">FAQ</a>
+            <a href="#how" className="block hover:text-ink transition-colors">How it works</a>
+            <a href="#pricing" className="block hover:text-ink transition-colors">Pricing</a>
+            <a href="#faq" className="block hover:text-ink transition-colors">FAQ</a>
           </div>
           <div className="space-y-2">
             <p className="font-bold text-ink">Account</p>

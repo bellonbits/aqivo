@@ -12,6 +12,7 @@ import { PublicLayout } from '@/layouts/PublicLayout'
 import { RouteSeoManager } from '@/components/common/RouteSeoManager'
 
 const Templates = lazy(() => import('@/pages/Templates'))
+const StoreLanding = lazy(() => import('@/pages/StoreLanding'))
 const Solutions = lazy(() => import('@/pages/Solutions'))
 const ServicesPage = lazy(() => import('@/pages/Services'))
 const ProductsPage = lazy(() => import('@/pages/Products'))
@@ -141,6 +142,7 @@ export default function App() {
                 <Suspense fallback={<PageLoading />}>
                   <Routes>
                 <Route path="/" element={<Landing />} />
+                <Route path="/aqivo-store" element={<StoreLanding />} />
                 <Route path="/solutions" element={<PublicLayout><Solutions /></PublicLayout>} />
                 <Route path="/services" element={<PublicLayout><ServicesPage /></PublicLayout>} />
                 <Route path="/products" element={<PublicLayout><ProductsPage /></PublicLayout>} />

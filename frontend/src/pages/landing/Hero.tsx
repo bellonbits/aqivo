@@ -78,7 +78,7 @@ export function SiteNav(_props: { dark?: boolean }) {
           {LINKS.map(([l, h]) => (
             <a
               key={l}
-              href={h.startsWith('/') ? h : `/${h}`}
+              href={h}
               className="block rounded-2xl px-4 py-3 font-semibold text-ink/85 hover:bg-white/60 active:bg-white/80 transition"
               onClick={() => setOpen(false)}
             >
