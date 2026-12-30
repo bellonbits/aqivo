@@ -32,6 +32,7 @@ import { useTheme } from '@/context/ThemeContext'
 import { useAuth } from '@/features/auth/AuthContext'
 import { api } from '@/lib/api'
 import { isWebMCPAvailable, registerWebMCPTools, type WebMCPToolDefinition } from '@/lib/webmcp'
+import { ProfileSettingsModal } from '@/components/auth/ProfileSettingsModal'
 
 interface NavItem {
   to: string
@@ -171,6 +172,7 @@ export default function FlowPilotLayout() {
   const [notifOpen, setNotifOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS)
   const [webMcpReady] = useState(() => isWebMCPAvailable())
 
@@ -496,13 +498,14 @@ export default function FlowPilotLayout() {
         </Link>
         {isLoggedIn ? (
           <>
-            <Link
-              to="/aqivo-store/dashboard/settings"
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
             >
               <UserCircleIcon className="size-4 shrink-0 text-slate-400" />
               <span className="truncate">Profile Settings</span>
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() => void handleLogout()}
@@ -818,14 +821,17 @@ export default function FlowPilotLayout() {
                       {me?.user.email || 'Authenticated session'}
                     </p>
                   </div>
-                  <Link
-                    to="/aqivo-store/dashboard/settings"
-                    onClick={() => setProfileOpen(false)}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
+                      setProfileModalOpen(true)
+                    }}
                     className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition"
                   >
                     <UserCircleIcon className="size-4 text-slate-400" />
                     <span>Profile Settings</span>
-                  </Link>
+                  </button>
                   <Link
                     to="/flowpilot/settings"
                     onClick={() => setProfileOpen(false)}
@@ -868,6 +874,12 @@ export default function FlowPilotLayout() {
           <Outlet />
         </main>
       </div>
+      <ProfileSettingsModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        productLabel="Aqivo Automate"
+        onLogout={handleLogout}
+      />
     </div>
   )
 }

@@ -32,6 +32,7 @@ import {
 import { useAuth } from '@/features/auth/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
 import { NotificationCenter } from '@/components/analytics/AnalyticsUI'
+import { ProfileSettingsModal } from '@/components/auth/ProfileSettingsModal'
 
 interface NavItem {
   to: string
@@ -93,6 +94,7 @@ export default function AnalyticsLayout() {
 
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [rightPanelOpen, setRightPanelOpen] = useState(false)
   const [cmdOpen, setCmdOpen] = useState(false)
   const [cmdQuery, setCmdQuery] = useState('')
@@ -241,10 +243,11 @@ export default function AnalyticsLayout() {
       {/* Bottom Profile & Back */}
       <div className="border-t border-[#E7ECF2] dark:border-white/10 p-2.5 space-y-1">
         {!collapsed && (
-          <Link
-            to="/aqivo-store/dashboard/settings"
+          <button
+            type="button"
+            onClick={() => setProfileModalOpen(true)}
             title="Profile Settings"
-            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
+            className="flex w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
           >
             <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#0095D4] text-white text-[10px] font-bold">
               {initials}
@@ -253,16 +256,17 @@ export default function AnalyticsLayout() {
               <p className="truncate text-xs font-semibold text-[#172033] dark:text-white">{userName}</p>
               <p className="truncate text-[10px] text-[#718096]">{userEmail}</p>
             </div>
-          </Link>
+          </button>
         )}
-        <Link
-          to="/aqivo-store/dashboard/settings"
+        <button
+          type="button"
+          onClick={() => setProfileModalOpen(true)}
           title={collapsed ? 'Profile Settings' : undefined}
-          className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
+          className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
         >
           <UserCircleIcon className="size-4 shrink-0" />
           {!collapsed && <span>Profile Settings</span>}
-        </Link>
+        </button>
         <Link
           to="/"
           title={collapsed ? 'Back to Aqivo' : undefined}
@@ -441,6 +445,17 @@ export default function AnalyticsLayout() {
           )}
         </div>
       </div>
+      <ProfileSettingsModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        productLabel="Aqivo Analytics"
+        onLogout={async () => {
+          setProfileModalOpen(false)
+          await logout()
+          localStorage.removeItem('aqivo_prod_token_aqivo-analytics')
+          navigate('/analytics-suite/auth')
+        }}
+      />
     </div>
   )
 }

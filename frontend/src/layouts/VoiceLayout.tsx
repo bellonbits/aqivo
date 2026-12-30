@@ -30,6 +30,7 @@ import {
 } from 'lucide-react'
 import { useTheme } from '@/context/ThemeContext'
 import { useAuth } from '@/features/auth/AuthContext'
+import { ProfileSettingsModal } from '@/components/auth/ProfileSettingsModal'
 
 const NAV_GROUPS = [
   {
@@ -73,6 +74,7 @@ export default function VoiceLayout() {
   const loc = useLocation()
   const navigate = useNavigate()
   const [profileOpen, setProfileOpen] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const isDark = theme === 'dark'
@@ -183,13 +185,14 @@ export default function VoiceLayout() {
         </Link>
         {isLoggedIn ? (
           <>
-            <Link
-              to="/aqivo-store/dashboard/settings"
+            <button
+              type="button"
+              onClick={() => setProfileModalOpen(true)}
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition"
             >
               <UserCircle className="size-3.5 shrink-0" />
               {(!collapsed || isMobile) && <span className="truncate">Profile Settings</span>}
-            </Link>
+            </button>
             <button
               type="button"
               onClick={() => void handleLogout()}
@@ -272,14 +275,17 @@ export default function VoiceLayout() {
                     <p className="font-semibold text-[#172033] dark:text-white truncate">{me?.user.full_name || 'Operator'}</p>
                     <p className="text-[11px] text-[#718096] truncate">{me?.user.email || 'Signed in'}</p>
                   </div>
-                  <Link
-                    to="/aqivo-store/dashboard/settings"
-                    onClick={() => setProfileOpen(false)}
-                    className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
+                      setProfileModalOpen(true)
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
                   >
                     <UserCircle className="size-3.5 text-[#718096]" />
                     <span>Profile Settings</span>
-                  </Link>
+                  </button>
                   <Link
                     to="/voice/settings"
                     onClick={() => setProfileOpen(false)}
@@ -307,6 +313,12 @@ export default function VoiceLayout() {
           <Outlet />
         </main>
       </div>
+      <ProfileSettingsModal
+        open={profileModalOpen}
+        onClose={() => setProfileModalOpen(false)}
+        productLabel="Aqivo Voice"
+        onLogout={handleLogout}
+      />
     </div>
   )
 }
