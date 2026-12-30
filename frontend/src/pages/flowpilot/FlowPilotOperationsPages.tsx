@@ -12,12 +12,14 @@ import {
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
+import { ApprovalDrawer } from '@/components/automate/AutomateUI'
 
 export function TemplatesPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
   const [category, setCategory] = useState('All')
+  const [previewTpl, setPreviewTpl] = useState<any | null>(null)
 
   const tplQ = useQuery({
     queryKey: ['fp-templates'],
@@ -87,36 +89,96 @@ export function TemplatesPage() {
               <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{tpl.name}</h2>
               <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{tpl.description}</p>
             </div>
-            <button
-              type="button"
-              onClick={() => deployMut.mutate(tpl)}
-              disabled={deployMut.isPending}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-[#1d7afc] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
-            >
-              <BoltIcon className="size-3.5" />
-              Use template
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setPreviewTpl(tpl)}
+                className="rounded-xl border border-slate-200 dark:border-white/10 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+              >
+                Preview
+              </button>
+              <button
+                type="button"
+                onClick={() => deployMut.mutate(tpl)}
+                disabled={deployMut.isPending}
+                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-[#1d7afc] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
+              >
+                <BoltIcon className="size-3.5" />
+                Use template
+              </button>
+            </div>
           </div>
         ))}
       </div>
+
+      <ApprovalDrawer
+        open={Boolean(previewTpl)}
+        title={previewTpl ? previewTpl.name : 'Template Preview'}
+        subtitle={previewTpl ? `${previewTpl.category} · Trigger: ${previewTpl.trigger_type}` : undefined}
+        onClose={() => setPreviewTpl(null)}
+      >
+        {previewTpl && (
+          <div className="space-y-4 text-xs">
+            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{previewTpl.description}</p>
+            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3.5 space-y-1.5">
+              <p className="font-semibold text-slate-900 dark:text-white">Requirements &amp; Guardrails</p>
+              <p className="text-slate-500">1. Trigger event: <span className="font-mono">{previewTpl.trigger_type}</span></p>
+              <p className="text-slate-500">2. Human Approval Gate: {previewTpl.requires_approval ? 'Enabled (Mandatory)' : 'Optional'}</p>
+              <p className="text-slate-500">3. Audit Log &amp; Idempotency: Enforced automatically</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                deployMut.mutate(previewTpl)
+                setPreviewTpl(null)
+              }}
+              className="w-full rounded-xl bg-[#1d7afc] text-white py-2.5 font-semibold"
+            >
+              Deploy Blueprint to Workflows
+            </button>
+          </div>
+        )}
+      </ApprovalDrawer>
     </div>
   )
 }
 
 export function RunsLogsPage() {
+  const [statusFilter, setStatusFilter] = useState<'ALL' | 'COMPLETED' | 'AWAITING_APPROVAL' | 'FAILED'>('ALL')
+  const [selectedRun, setSelectedRun] = useState<any | null>(null)
   const wfQ = useQuery({ queryKey: ['fp-workflows'], queryFn: () => api.get<any>('/flowpilot/workflows') })
   const aiLogsQ = useQuery({ queryKey: ['fp-ai-logs'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/ai/logs') })
 
-  const executions: any[] = wfQ.data?.executions || []
+  const executions: any[] = (wfQ.data?.executions || []).filter((ex: any) =>
+    statusFilter === 'ALL' ? true : ex.status === statusFilter
+  )
   const aiLogs: any[] = aiLogsQ.data?.items || []
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Runs &amp; Logs</h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          Real-time workflow executions and AI model telemetry (latency, cost, confidence, and schema validation).
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Runs &amp; Logs</h1>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Real-time workflow executions and AI model telemetry (latency, cost, confidence, and schema validation).
+          </p>
+        </div>
+        <div className="flex flex-wrap gap-1.5 text-xs">
+          {(['ALL', 'COMPLETED', 'AWAITING_APPROVAL', 'FAILED'] as const).map((st) => (
+            <button
+              key={st}
+              type="button"
+              onClick={() => setStatusFilter(st)}
+              className={`rounded-xl px-3 py-1.5 font-medium ${
+                statusFilter === st
+                  ? 'bg-slate-900 dark:bg-[#1d7afc] text-white'
+                  : 'border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300'
+              }`}
+            >
+              {st.replace('_', ' ')}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
@@ -131,7 +193,8 @@ export function RunsLogsPage() {
             {executions.map((ex) => (
               <div
                 key={ex.id}
-                className="flex items-center justify-between rounded-xl border border-slate-100 dark:border-white/10 px-3.5 py-2.5"
+                onClick={() => setSelectedRun(ex)}
+                className="cursor-pointer flex items-center justify-between rounded-xl border border-slate-100 dark:border-white/10 px-3.5 py-2.5 hover:bg-slate-50 dark:hover:bg-white/5"
               >
                 <div>
                   <p className="font-semibold text-slate-800 dark:text-slate-100">
@@ -163,7 +226,7 @@ export function RunsLogsPage() {
                     {l.task_type} · {l.provider}/{l.model_name}
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    {l.latency_ms} ms · ${l.cost_usd} · {Math.round((l.confidence_score || 0) * 100)}% conf
+                    {l.latency_ms} ms · KSh {l.cost_usd} · {Math.round((l.confidence_score || 0) * 100)}% conf
                   </p>
                 </div>
                 <span
@@ -179,6 +242,32 @@ export function RunsLogsPage() {
           </div>
         </div>
       </div>
+
+      <ApprovalDrawer
+        open={Boolean(selectedRun)}
+        title={selectedRun ? `Execution Trace — ${selectedRun.trigger_type}` : 'Execution Trace'}
+        subtitle={selectedRun?.created_at}
+        onClose={() => setSelectedRun(null)}
+      >
+        {selectedRun && (
+          <div className="space-y-3 text-xs">
+            <div className="flex justify-between">
+              <span className="text-slate-400">Entity</span>
+              <span className="font-mono font-semibold">{selectedRun.entity_type}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">Status</span>
+              <span className="font-semibold text-[#1d7afc]">{selectedRun.status}</span>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-400 mb-1">Step-by-Step Execution Log</p>
+              <pre className="rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 p-3 font-mono text-[11px] overflow-x-auto">
+                {JSON.stringify(selectedRun.steps_log || [], null, 2)}
+              </pre>
+            </div>
+          </div>
+        )}
+      </ApprovalDrawer>
     </div>
   )
 }
@@ -249,24 +338,103 @@ export function ExceptionsPage() {
 export function ConnectorsPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [intForm, setIntForm] = useState({ name: '', provider: 'GMAIL', category: 'INBOX', token: '' })
+  const [intForm, setIntForm] = useState({ name: '', provider: 'GMAIL', category: 'INBOX', endpoint: '', token: '', webhook_secret: '' })
+  const [selectedIntId, setSelectedIntId] = useState<string | null>(null)
+  const [reconnToken, setReconnToken] = useState('')
   const intQ = useQuery({ queryKey: ['fp-integrations'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/integrations') })
+  const docsQ = useQuery({ queryKey: ['fp-storage-docs'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/storage/documents') })
+  const histQ = useQuery({
+    queryKey: ['fp-int-history', selectedIntId],
+    queryFn: () => api.get<any>(`/flowpilot/integrations/${selectedIntId}/history`),
+    enabled: Boolean(selectedIntId),
+  })
 
   const addInt = useMutation({
-    mutationFn: () =>
-      api.post('/flowpilot/integrations', {
+    mutationFn: () => {
+      const creds: Record<string, string> = {}
+      if (intForm.token) creds.token = intForm.token
+      if (intForm.webhook_secret) creds.webhook_secret = intForm.webhook_secret
+      return api.post<any>('/flowpilot/integrations', {
         name: intForm.name,
         provider: intForm.provider,
         category: intForm.category,
-        credentials: intForm.token ? { token: intForm.token } : {},
-      }),
-    onSuccess: () => {
-      toast.ok('Connector saved')
-      setIntForm({ name: '', provider: 'GMAIL', category: 'INBOX', token: '' })
+        config: intForm.endpoint ? { endpoint: intForm.endpoint, store_url: intForm.endpoint } : {},
+        credentials: creds,
+      })
+    },
+    onSuccess: (res) => {
+      toast.ok(`Connector saved (${res.status})`)
+      setIntForm({ name: '', provider: 'GMAIL', category: 'INBOX', endpoint: '', token: '', webhook_secret: '' })
       void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
+
+  const healthInt = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/health`, {}),
+    onSuccess: (res) => {
+      toast.ok(`${res.provider}: ${res.status}`)
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+      void qc.invalidateQueries({ queryKey: ['fp-int-history', selectedIntId] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const syncInt = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/sync`, {}),
+    onSuccess: (res) => {
+      toast.ok(res.message || `${res.provider}: ${res.status}`)
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+      void qc.invalidateQueries({ queryKey: ['fp-int-history', selectedIntId] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const reconnInt = useMutation({
+    mutationFn: (id: string) =>
+      api.post<any>(`/flowpilot/integrations/${id}/reconnect`, {
+        credentials: reconnToken ? { token: reconnToken } : {},
+      }),
+    onSuccess: (res) => {
+      toast.ok(`Reconnect: ${res.status}`)
+      setReconnToken('')
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+      void qc.invalidateQueries({ queryKey: ['fp-int-history', selectedIntId] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const delInt = useMutation({
+    mutationFn: (id: string) => api.del(`/flowpilot/integrations/${id}`),
+    onSuccess: () => {
+      toast.ok('Connector disconnected')
+      setSelectedIntId(null)
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const uploadDoc = useMutation({
+    mutationFn: async (file: File) => {
+      const fd = new FormData()
+      fd.append('file', file)
+      return api.upload('/flowpilot/storage/documents/upload', fd)
+    },
+    onSuccess: () => {
+      toast.ok('Document uploaded to S3 storage')
+      void qc.invalidateQueries({ queryKey: ['fp-storage-docs'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const openSignedUrl = async (docId: string) => {
+    try {
+      const res = await api.get<{ signed_url: string }>(`/flowpilot/storage/documents/${docId}/signed-url`)
+      window.open(res.signed_url, '_blank', 'noopener,noreferrer')
+    } catch (e: any) {
+      toast.err(e.message || 'Failed to generate signed URL')
+    }
+  }
 
   return (
     <div className="space-y-5">
@@ -307,7 +475,9 @@ export function ConnectorsPage() {
               <option value="IMAP">IMAP</option>
               <option value="SHOPIFY">Shopify</option>
               <option value="WOOCOMMERCE">WooCommerce</option>
+              <option value="REST_API">Custom REST API</option>
               <option value="ACCOUNTING">Accounting System</option>
+              <option value="CRM">CRM Platform</option>
               <option value="S3">S3 Object Storage</option>
             </select>
             <select
@@ -318,9 +488,16 @@ export function ConnectorsPage() {
               <option value="INBOX">Inbox</option>
               <option value="COMMERCE">Commerce</option>
               <option value="ACCOUNTING">Accounting</option>
+              <option value="CRM">CRM</option>
               <option value="STORAGE">Storage</option>
             </select>
           </div>
+          <input
+            placeholder="Endpoint / Store URL (optional)"
+            value={intForm.endpoint}
+            onChange={(e) => setIntForm({ ...intForm, endpoint: e.target.value })}
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2"
+          />
           <input
             type="password"
             placeholder="API Key / OAuth Token (encrypted at rest)"
@@ -328,11 +505,18 @@ export function ConnectorsPage() {
             onChange={(e) => setIntForm({ ...intForm, token: e.target.value })}
             className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2"
           />
+          <input
+            type="password"
+            placeholder="Webhook HMAC Secret (optional)"
+            value={intForm.webhook_secret}
+            onChange={(e) => setIntForm({ ...intForm, webhook_secret: e.target.value })}
+            className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2"
+          />
           <button
             type="submit"
             className="w-full rounded-xl bg-slate-900 dark:bg-[#1d7afc] text-white py-2 font-semibold"
           >
-            Save Connector
+            Save &amp; Verify Connector
           </button>
         </form>
 
@@ -351,15 +535,47 @@ export function ConnectorsPage() {
                   {i.provider} · {i.category}
                 </p>
               </div>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
-                  i.status === 'CONNECTED'
-                    ? 'bg-emerald-500/15 text-emerald-600'
-                    : 'bg-amber-500/15 text-amber-600'
-                }`}
-              >
-                {i.status}
-              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                    i.status === 'CONNECTED'
+                      ? 'bg-emerald-500/15 text-emerald-600'
+                      : i.status === 'ERROR'
+                      ? 'bg-rose-500/15 text-rose-600'
+                      : 'bg-amber-500/15 text-amber-600'
+                  }`}
+                >
+                  {i.status}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => healthInt.mutate(i.id)}
+                  className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] font-medium hover:bg-slate-50 dark:hover:bg-white/5"
+                >
+                  Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => syncInt.mutate(i.id)}
+                  className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] font-medium hover:bg-slate-50 dark:hover:bg-white/5"
+                >
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedIntId(i.id)}
+                  className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] font-medium hover:bg-slate-50 dark:hover:bg-white/5"
+                >
+                  Details
+                </button>
+                <button
+                  type="button"
+                  onClick={() => delInt.mutate(i.id)}
+                  className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-1 text-[10px] font-medium text-rose-500"
+                >
+                  Remove
+                </button>
+              </div>
             </div>
           ))}
           {!intQ.data?.items?.length && (
@@ -367,6 +583,105 @@ export function ConnectorsPage() {
           )}
         </div>
       </div>
+
+      {/* Document Storage (S3) */}
+      <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3 text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
+              Document Storage (S3-Compatible)
+            </h2>
+            <p className="text-[11px] text-slate-400">
+              Tenant-isolated document storage with SHA-256 checksums and signed download URLs.
+            </p>
+          </div>
+          <label className="cursor-pointer rounded-xl bg-[#1d7afc] text-white px-3.5 py-1.5 font-semibold hover:bg-[#1668db] transition">
+            Upload Document
+            <input
+              type="file"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                if (f) uploadDoc.mutate(f)
+                e.currentTarget.value = ''
+              }}
+            />
+          </label>
+        </div>
+        <div className="space-y-1.5">
+          {(docsQ.data?.items || []).map((d) => (
+            <div key={d.id} className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2">
+              <div>
+                <p className="font-semibold text-slate-900 dark:text-white">{d.filename}</p>
+                <p className="text-[10px] font-mono text-slate-400">
+                  {d.size_bytes} bytes · sha256:{String(d.checksum || '').slice(0, 12)}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => openSignedUrl(d.id)}
+                className="rounded-lg border border-slate-200 dark:border-white/10 px-2.5 py-1 text-[11px] font-medium hover:bg-white dark:hover:bg-white/10"
+              >
+                Signed Download
+              </button>
+            </div>
+          ))}
+          {!docsQ.data?.items?.length && <p className="py-4 text-center text-slate-400">No stored documents yet.</p>}
+        </div>
+      </div>
+
+      {/* Connector Details & Sync History Drawer */}
+      <ApprovalDrawer
+        open={Boolean(selectedIntId)}
+        title={histQ.data?.integration?.name || 'Connector Details'}
+        subtitle={histQ.data?.integration ? `${histQ.data.integration.provider} · ${histQ.data.integration.status}` : undefined}
+        onClose={() => setSelectedIntId(null)}
+      >
+        {histQ.data?.integration && (
+          <div className="space-y-4 text-xs">
+            {histQ.data.integration.last_error && (
+              <div className="rounded-xl bg-rose-500/10 border border-rose-200 dark:border-rose-500/30 p-3 text-rose-700 dark:text-rose-300">
+                {histQ.data.integration.last_error}
+              </div>
+            )}
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold text-slate-500">Reconnect / Rotate Credentials</p>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  placeholder="New API Key / Token"
+                  value={reconnToken}
+                  onChange={(e) => setReconnToken(e.target.value)}
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+                />
+                <button
+                  type="button"
+                  onClick={() => reconnInt.mutate(histQ.data.integration.id)}
+                  className="rounded-xl bg-[#1d7afc] text-white px-3 py-1.5 font-semibold"
+                >
+                  Reconnect
+                </button>
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] font-semibold text-slate-500 mb-1.5">
+                Synchronization &amp; Health History ({histQ.data.history?.length ?? 0})
+              </p>
+              <div className="space-y-1.5 max-h-64 overflow-y-auto">
+                {(histQ.data.history || []).map((h: any) => (
+                  <div key={h.id} className="rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2">
+                    <div className="flex justify-between font-semibold">
+                      <span>{h.action}</span>
+                      <span>{h.status}</span>
+                    </div>
+                    <p className="text-[11px] text-slate-400 mt-0.5">{h.message}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </ApprovalDrawer>
     </div>
   )
 }
@@ -374,37 +689,122 @@ export function ConnectorsPage() {
 export function DataSourcesPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [supForm, setSupForm] = useState({ name: '', tax_id: '', email: '' })
+  const [supForm, setSupForm] = useState({ name: '', tax_id: '', email: '', payment_terms_days: 30 })
+  const [poForm, setPoForm] = useState({ po_number: '', supplier_name: '', total_amount: '', tolerance_pct: '2.00' })
+  const [docForm, setDocForm] = useState({ title: '', doc_type: 'SOP', content_text: '', source_uri: '', is_verified: false })
+  const [inspectForm, setInspectForm] = useState({ operation_type: 'INVOICE_RECONCILIATION', query_text: '', supplier_name: '', po_number: '' })
+  const [selectedSupplierId, setSelectedSupplierId] = useState<string | null>(null)
 
   const supQ = useQuery({ queryKey: ['fp-suppliers'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/invoice-ops/suppliers') })
   const poQ = useQuery({ queryKey: ['fp-pos'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/invoice-ops/purchase-orders') })
   const polQ = useQuery({ queryKey: ['fp-policies'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/customer-ops/policies') })
+  const docsQ = useQuery({ queryKey: ['fp-kdocs'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/knowledge/documents') })
+  const supDetailQ = useQuery({
+    queryKey: ['fp-supplier-detail', selectedSupplierId],
+    queryFn: () => api.get<any>(`/flowpilot/invoice-ops/suppliers/${selectedSupplierId}`),
+    enabled: Boolean(selectedSupplierId),
+  })
 
   const addSup = useMutation({
-    mutationFn: () => api.post('/flowpilot/invoice-ops/suppliers', supForm),
+    mutationFn: () => api.post('/flowpilot/invoice-ops/suppliers', { ...supForm, currency: 'KES' }),
     onSuccess: () => {
-      toast.ok('Supplier added to Data Sources')
-      setSupForm({ name: '', tax_id: '', email: '' })
+      toast.ok('Supplier added to directory')
+      setSupForm({ name: '', tax_id: '', email: '', payment_terms_days: 30 })
       void qc.invalidateQueries({ queryKey: ['fp-suppliers'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
+
+  const verifySup = useMutation({
+    mutationFn: ({ id, verification_status }: { id: string; verification_status: string }) =>
+      api.post(`/flowpilot/invoice-ops/suppliers/${id}/verify`, { verification_status }),
+    onSuccess: () => {
+      toast.ok('Supplier verification updated')
+      void qc.invalidateQueries({ queryKey: ['fp-suppliers'] })
+      void qc.invalidateQueries({ queryKey: ['fp-supplier-detail', selectedSupplierId] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const addPo = useMutation({
+    mutationFn: () => api.post('/flowpilot/invoice-ops/purchase-orders', { ...poForm, currency: 'KES' }),
+    onSuccess: () => {
+      toast.ok('Purchase order created')
+      setPoForm({ po_number: '', supplier_name: '', total_amount: '', tolerance_pct: '2.00' })
+      void qc.invalidateQueries({ queryKey: ['fp-pos'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const addDoc = useMutation({
+    mutationFn: () => api.post('/flowpilot/knowledge/documents', docForm),
+    onSuccess: () => {
+      toast.ok('Knowledge document version published')
+      setDocForm({ title: '', doc_type: 'SOP', content_text: '', source_uri: '', is_verified: false })
+      void qc.invalidateQueries({ queryKey: ['fp-kdocs'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const verifyDoc = useMutation({
+    mutationFn: (id: string) => api.post(`/flowpilot/knowledge/documents/${id}/verify`, {}),
+    onSuccess: () => {
+      toast.ok('Knowledge document verified')
+      void qc.invalidateQueries({ queryKey: ['fp-kdocs'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const inspectMut = useMutation({
+    mutationFn: () => api.post<any>('/flowpilot/knowledge/grounding/inspect', inspectForm),
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const suppliers = supQ.data?.items || []
+  const verifiedSuppliersCount = suppliers.filter((s) => s.verification_status === 'VERIFIED').length
+  const docs = docsQ.data?.items || []
+  const verifiedDocsCount = docs.filter((d) => d.is_verified).length
 
   return (
     <div className="space-y-5">
       <div>
         <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Data Sources &amp; Knowledge</h1>
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          Verified suppliers, purchase orders, and refund policies used as grounding sources for AI drafts.
+          Verified suppliers, purchase orders, refund policies, and versioned knowledge documents for AI grounding.
         </p>
       </div>
 
+      {/* Knowledge Dashboard Summary */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-4">
+          <p className="text-[11px] text-slate-400">Verified Suppliers</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+            {verifiedSuppliersCount} <span className="text-xs font-normal text-slate-400">/ {suppliers.length}</span>
+          </p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-4">
+          <p className="text-[11px] text-slate-400">Purchase Orders</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{poQ.data?.items?.length ?? 0}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-4">
+          <p className="text-[11px] text-slate-400">Policy Versions</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{polQ.data?.items?.length ?? 0}</p>
+        </div>
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-4">
+          <p className="text-[11px] text-slate-400">Verified Knowledge Docs</p>
+          <p className="mt-1 text-xl font-bold text-slate-900 dark:text-white">
+            {verifiedDocsCount} <span className="text-xs font-normal text-slate-400">/ {docs.length}</span>
+          </p>
+        </div>
+      </div>
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 text-xs">
+        {/* Supplier Directory */}
         <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3">
           <div className="flex items-center gap-2">
             <CircleStackIcon className="size-4 text-[#1d7afc]" />
             <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-              Suppliers ({supQ.data?.items?.length ?? 0})
+              Supplier Directory ({suppliers.length})
             </h2>
           </div>
           <form
@@ -421,31 +821,92 @@ export function DataSourcesPage() {
               className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
               required
             />
-            <input
-              placeholder="Tax ID / VAT #"
-              value={supForm.tax_id}
-              onChange={(e) => setSupForm({ ...supForm, tax_id: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                placeholder="Tax ID / KRA PIN"
+                value={supForm.tax_id}
+                onChange={(e) => setSupForm({ ...supForm, tax_id: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              />
+              <input
+                placeholder="Billing email"
+                value={supForm.email}
+                onChange={(e) => setSupForm({ ...supForm, email: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              />
+            </div>
             <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-[#1d7afc] text-white py-1.5 font-semibold">
               Add Supplier
             </button>
           </form>
           <div className="space-y-1.5 max-h-56 overflow-y-auto pt-1">
-            {(supQ.data?.items || []).map((s) => (
-              <div key={s.id} className="rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2">
-                <p className="font-semibold text-slate-900 dark:text-white">{s.name}</p>
-                <p className="text-[11px] text-slate-400">{s.tax_id || 'No tax ID'}</p>
+            {suppliers.map((s) => (
+              <div
+                key={s.id}
+                onClick={() => setSelectedSupplierId(s.id)}
+                className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2 cursor-pointer hover:bg-slate-100 dark:hover:bg-white/10 transition"
+              >
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-white">{s.name}</p>
+                  <p className="text-[11px] text-slate-400">{s.tax_id || 'No tax ID'}</p>
+                </div>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                    s.verification_status === 'VERIFIED'
+                      ? 'bg-emerald-500/15 text-emerald-600'
+                      : s.verification_status === 'FLAGGED'
+                      ? 'bg-rose-500/15 text-rose-600'
+                      : 'bg-amber-500/15 text-amber-600'
+                  }`}
+                >
+                  {s.verification_status || 'UNVERIFIED'}
+                </span>
               </div>
             ))}
           </div>
         </div>
 
+        {/* Purchase Order Management */}
         <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
             Purchase Orders ({poQ.data?.items?.length ?? 0})
           </h2>
-          <div className="space-y-2 max-h-80 overflow-y-auto">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              addPo.mutate()
+            }}
+            className="space-y-2"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                placeholder="PO-2026-001"
+                value={poForm.po_number}
+                onChange={(e) => setPoForm({ ...poForm, po_number: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+                required
+              />
+              <input
+                type="number"
+                placeholder="Amount (KES)"
+                value={poForm.total_amount}
+                onChange={(e) => setPoForm({ ...poForm, total_amount: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+                required
+              />
+            </div>
+            <input
+              placeholder="Supplier name"
+              value={poForm.supplier_name}
+              onChange={(e) => setPoForm({ ...poForm, supplier_name: e.target.value })}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              required
+            />
+            <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-[#1d7afc] text-white py-1.5 font-semibold">
+              Create Purchase Order
+            </button>
+          </form>
+          <div className="space-y-2 max-h-56 overflow-y-auto">
             {(poQ.data?.items || []).map((po) => (
               <div key={po.id} className="flex justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2.5">
                 <div>
@@ -457,20 +918,23 @@ export function DataSourcesPage() {
                 </span>
               </div>
             ))}
-            {!poQ.data?.items?.length && <p className="py-8 text-center text-slate-400">No purchase orders yet.</p>}
+            {!poQ.data?.items?.length && <p className="py-6 text-center text-slate-400">No purchase orders yet.</p>}
           </div>
         </div>
 
+        {/* Policy Knowledge Base */}
         <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3">
           <h2 className="text-sm font-semibold text-slate-900 dark:text-white">
-            Policy Knowledge Base ({polQ.data?.items?.length ?? 0})
+            Policy Knowledge Library ({polQ.data?.items?.length ?? 0})
           </h2>
           <div className="space-y-2 max-h-80 overflow-y-auto">
             {(polQ.data?.items || []).map((p) => (
               <div key={p.id} className="rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2.5 space-y-1">
-                <p className="font-semibold text-slate-900 dark:text-white">{p.name}</p>
+                <p className="font-semibold text-slate-900 dark:text-white">
+                  v{p.version ?? 1} · {p.name}
+                </p>
                 <p className="text-[11px] text-slate-400">
-                  {p.return_window_days}d window · Max auto-refund ${p.max_auto_refund_amount}
+                  {p.return_window_days}d window · Max auto-refund KSh {Number(p.max_auto_refund_amount || 0).toLocaleString()}
                 </p>
               </div>
             ))}
@@ -478,6 +942,199 @@ export function DataSourcesPage() {
           </div>
         </div>
       </div>
+
+      {/* Document Management + Knowledge Source Inspection */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 text-xs">
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Document Management ({docs.length})</h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              addDoc.mutate()
+            }}
+            className="space-y-2"
+          >
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                placeholder="Document title"
+                value={docForm.title}
+                onChange={(e) => setDocForm({ ...docForm, title: e.target.value })}
+                className="col-span-2 rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+                required
+              />
+              <select
+                value={docForm.doc_type}
+                onChange={(e) => setDocForm({ ...docForm, doc_type: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-2.5 py-1.5"
+              >
+                <option value="SOP">SOP</option>
+                <option value="POLICY">POLICY</option>
+                <option value="CONTRACT">CONTRACT</option>
+                <option value="PRICE_LIST">PRICE_LIST</option>
+                <option value="FAQ">FAQ</option>
+              </select>
+            </div>
+            <textarea
+              rows={2}
+              placeholder="Verified business knowledge content..."
+              value={docForm.content_text}
+              onChange={(e) => setDocForm({ ...docForm, content_text: e.target.value })}
+              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              required
+            />
+            <button type="submit" className="w-full rounded-xl bg-[#1d7afc] text-white py-1.5 font-semibold">
+              Publish Knowledge Document
+            </button>
+          </form>
+          <div className="space-y-1.5 max-h-48 overflow-y-auto">
+            {docs.map((d) => (
+              <div key={d.id} className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2">
+                <div>
+                  <p className="font-semibold text-slate-900 dark:text-white">
+                    {d.title} <span className="font-mono text-[10px] text-slate-400">v{d.version}</span>
+                  </p>
+                  <p className="text-[10px] text-slate-400 font-mono">
+                    {d.doc_type} · sha256:{String(d.checksum || '').slice(0, 10)}
+                  </p>
+                </div>
+                {d.is_verified ? (
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
+                    VERIFIED
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => verifyDoc.mutate(d.id)}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium"
+                  >
+                    Verify
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Grounding Inspector */}
+        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-3">
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Knowledge Source Inspection</h2>
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              inspectMut.mutate()
+            }}
+            className="space-y-2"
+          >
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={inspectForm.operation_type}
+                onChange={(e) => setInspectForm({ ...inspectForm, operation_type: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-2.5 py-1.5"
+              >
+                <option value="INVOICE_RECONCILIATION">Invoice Reconciliation</option>
+                <option value="CUSTOMER_CASE">Customer Case</option>
+                <option value="GENERAL">General Knowledge</option>
+              </select>
+              <input
+                placeholder="Supplier name (optional)"
+                value={inspectForm.supplier_name}
+                onChange={(e) => setInspectForm({ ...inspectForm, supplier_name: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <input
+                placeholder="PO number (optional)"
+                value={inspectForm.po_number}
+                onChange={(e) => setInspectForm({ ...inspectForm, po_number: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              />
+              <input
+                placeholder="Query text"
+                value={inspectForm.query_text}
+                onChange={(e) => setInspectForm({ ...inspectForm, query_text: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5"
+              />
+            </div>
+            <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-1.5 font-semibold">
+              Inspect Grounding Sources
+            </button>
+          </form>
+
+          {inspectMut.data && (
+            <div className="space-y-2 pt-1">
+              <p className="text-[11px] font-semibold text-emerald-600">
+                Verified Sources ({inspectMut.data.verified_count})
+              </p>
+              <div className="space-y-1">
+                {(inspectMut.data.verified_sources || []).map((vs: any, idx: number) => (
+                  <div key={idx} className="rounded-lg bg-emerald-500/10 px-2.5 py-1.5 text-[11px]">
+                    [{vs.source_type}] {vs.label}
+                  </div>
+                ))}
+              </div>
+              {Boolean(inspectMut.data.missing_or_unverified?.length) && (
+                <div>
+                  <p className="text-[11px] font-semibold text-amber-600">Missing / Unverified Flags</p>
+                  {(inspectMut.data.missing_or_unverified || []).map((m: string, idx: number) => (
+                    <div key={idx} className="mt-1 rounded-lg bg-amber-500/10 px-2.5 py-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+                      {m}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Supplier Details & Verification Drawer */}
+      <ApprovalDrawer
+        open={Boolean(selectedSupplierId)}
+        title={supDetailQ.data?.supplier?.name || 'Supplier Details'}
+        subtitle={supDetailQ.data?.supplier ? `Status: ${supDetailQ.data.supplier.verification_status}` : undefined}
+        onClose={() => setSelectedSupplierId(null)}
+      >
+        {supDetailQ.data?.supplier && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <p className="text-[11px] text-slate-400">Tax ID</p>
+                <p className="font-mono font-semibold">{supDetailQ.data.supplier.tax_id || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">Payment Terms</p>
+                <p className="font-semibold">{supDetailQ.data.supplier.payment_terms_days} days</p>
+              </div>
+            </div>
+            <div>
+              <p className="text-[11px] text-slate-400 mb-1">Linked Purchase Orders ({supDetailQ.data.purchase_orders?.length ?? 0})</p>
+              {(supDetailQ.data.purchase_orders || []).map((po: any) => (
+                <div key={po.id} className="rounded-lg bg-slate-50 dark:bg-white/5 px-2.5 py-1.5 mb-1 flex justify-between">
+                  <span className="font-mono font-semibold">{po.po_number}</span>
+                  <span>{po.currency} {Number(po.total_amount || 0).toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+            <div className="flex gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
+              <button
+                type="button"
+                onClick={() => verifySup.mutate({ id: supDetailQ.data.supplier.id, verification_status: 'VERIFIED' })}
+                className="flex-1 rounded-xl bg-emerald-600 text-white py-2 text-xs font-semibold"
+              >
+                Verify Supplier
+              </button>
+              <button
+                type="button"
+                onClick={() => verifySup.mutate({ id: supDetailQ.data.supplier.id, verification_status: 'FLAGGED' })}
+                className="flex-1 rounded-xl bg-rose-600 text-white py-2 text-xs font-semibold"
+              >
+                Flag Supplier
+              </button>
+            </div>
+          </div>
+        )}
+      </ApprovalDrawer>
     </div>
   )
 }

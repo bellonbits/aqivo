@@ -156,6 +156,134 @@ def delete_source(
     db.commit()
 
 
+def _infer_type(val: Any) -> str:
+    if val is None or str(val).strip() == "":
+        return "null"
+    s = str(val).strip()
+    if s.lower() in {"true", "false"}:
+        return "boolean"
+    try:
+        float(s.replace(",", ""))
+        return "number"
+    except ValueError:
+        pass
+    if len(s) >= 8 and ("-" in s or "/" in s) and any(ch.isdigit() for ch in s):
+        return "date"
+    return "string"
+
+
+def _summarize_schema(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    if not rows:
+        return []
+    sample = rows[:50]
+    keys = list(dict.fromkeys(k for r in sample for k in r.keys()))
+    cols = []
+    for k in keys:
+        vals = [r.get(k) for r in sample if r.get(k) is not None and str(r.get(k)).strip() != ""]
+        inferred = _infer_type(vals[0]) if vals else "string"
+        cols.append({
+            "column": k,
+            "inferred_type": inferred,
+            "non_null_count": len(vals),
+            "sample": str(vals[0])[:80] if vals else "",
+        })
+    return cols
+
+
+@router.post("/sources/{source_id}/test")
+def test_source_connection(
+    source_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(DataSource).where(
+            DataSource.id == source_id, DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None)
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Data source not found")
+    if src.connector_type in {"CSV", "EXCEL"}:
+        return {"ok": True, "connector_type": src.connector_type, "message": "File-based connector ready for upload"}
+
+    config = unseal(src.config_encrypted) if src.config_encrypted else {}
+    try:
+        connector = registry.get(src.connector_type)
+        rows = connector.extract(config)
+        return {
+            "ok": True,
+            "connector_type": src.connector_type,
+            "sample_rows": len(rows),
+            "message": f"Connection verified ({len(rows)} rows reachable)",
+        }
+    except ConnectorError as exc:
+        return {"ok": False, "connector_type": src.connector_type, "message": str(exc)}
+
+
+@router.get("/sources/{source_id}/schema")
+def discover_source_schema(
+    source_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(DataSource).where(
+            DataSource.id == source_id, DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None)
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Data source not found")
+    if src.connector_type in {"CSV", "EXCEL"}:
+        return {
+            "source_id": str(src.id),
+            "connector_type": src.connector_type,
+            "columns": [
+                {"column": k, "inferred_type": "string", "non_null_count": 0, "sample": f"mapped -> {v}"}
+                for k, v in (src.mapping_schema or {}).items()
+            ],
+        }
+
+    config = unseal(src.config_encrypted) if src.config_encrypted else {}
+    try:
+        connector = registry.get(src.connector_type)
+        rows = connector.extract(config)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    return {
+        "source_id": str(src.id),
+        "connector_type": src.connector_type,
+        "row_count_sampled": min(len(rows), 50),
+        "columns": _summarize_schema(rows),
+    }
+
+
+@router.post("/discover-file-schema")
+async def discover_file_schema(
+    file: UploadFile = File(...),
+    _ctx: TenantContext = Depends(require("ingestion:read")),
+):
+    filename = (file.filename or "import.csv").strip()
+    ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in {"csv", "xlsx"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only .csv and .xlsx files are supported")
+    payload = await file.read()
+    if len(payload) > 10 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File size exceeds 10 MB limit")
+    connector_type = "EXCEL" if ext == "xlsx" else "CSV"
+    try:
+        rows = registry.get(connector_type).extract({}, payload)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return {
+        "filename": filename,
+        "connector_type": connector_type,
+        "total_rows": len(rows),
+        "columns": _summarize_schema(rows),
+        "preview_rows": rows[:5],
+    }
+
+
 @router.post("/sources/{source_id}/sync")
 def sync_source(
     source_id: uuid.UUID,

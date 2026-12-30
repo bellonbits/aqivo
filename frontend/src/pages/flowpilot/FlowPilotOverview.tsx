@@ -114,7 +114,7 @@ export default function FlowPilotOverview() {
       label: 'Active workflows',
       dotColor: '#ec4899',
       value: activeWorkflows.toLocaleString(),
-      delta: `$${kpis?.ai_cost_usd ?? 0}`,
+      delta: `KSh ${Number(kpis?.ai_cost_usd ?? 0).toLocaleString()}`,
       deltaColor: 'text-emerald-600 dark:text-emerald-400',
       sub: 'AI executions',
       ratio: activeWorkflows > 0 ? Math.min(0.9, 0.3 + activeWorkflows / 50) : 0.55,

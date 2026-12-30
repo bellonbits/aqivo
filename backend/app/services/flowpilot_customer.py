@@ -35,8 +35,12 @@ def ensure_default_refund_policy(db: Session, business_id: uuid.UUID) -> FpRefun
         policy = FpRefundPolicy(
             business_id=business_id,
             name="Standard Return & Refund Policy",
+            version=1,
             return_window_days=30,
-            max_auto_refund_amount=Decimal("100.00"),
+            max_auto_refund_amount=Decimal("10000.00"),
+            require_approval_above=Decimal("5000.00"),
+            escalate_above=Decimal("25000.00"),
+            escalation_role="FINANCE_ADMIN",
             min_ai_confidence=Decimal("0.8500"),
             auto_resolve_enabled=False,
         )
@@ -54,24 +58,47 @@ def evaluate_refund_policy(
     order: FpCustomerOrder | None,
 ) -> dict[str, Any]:
     reasons: list[str] = []
+    escalation_required = False
+    approval_required = not policy.auto_resolve_enabled
+
     if not policy.auto_resolve_enabled:
         reasons.append("Auto-resolution disabled by policy; human approval required.")
     if category not in (policy.allowed_categories or []):
         reasons.append(f"Category {category} requires human review.")
+        approval_required = True
     if confidence < policy.min_ai_confidence:
         reasons.append(f"AI confidence {float(confidence):.2f} below threshold {float(policy.min_ai_confidence):.2f}.")
+        approval_required = True
     if refund_amount > policy.max_auto_refund_amount:
         reasons.append(
-            f"Requested refund {float(refund_amount):.2f} exceeds auto-approval limit {float(policy.max_auto_refund_amount):.2f}."
+            f"Requested refund KSh {float(refund_amount):,.2f} exceeds auto-approval limit KSh {float(policy.max_auto_refund_amount):,.2f}."
         )
+        approval_required = True
+    if policy.require_approval_above is not None and refund_amount > policy.require_approval_above:
+        reasons.append(
+            f"Refund KSh {float(refund_amount):,.2f} exceeds approval threshold KSh {float(policy.require_approval_above):,.2f}."
+        )
+        approval_required = True
+    if policy.escalate_above is not None and refund_amount > policy.escalate_above:
+        reasons.append(
+            f"Refund KSh {float(refund_amount):,.2f} exceeds escalation threshold KSh {float(policy.escalate_above):,.2f} ({policy.escalation_role})."
+        )
+        approval_required = True
+        escalation_required = True
     if order is None:
         reasons.append("No matching customer order found.")
+        approval_required = True
     elif order.delivered_date and (date.today() - order.delivered_date).days > policy.return_window_days:
         reasons.append(f"Order delivered outside {policy.return_window_days}-day return window.")
+        approval_required = True
 
     return {
         "policy_name": policy.name,
-        "auto_resolve_permitted": len(reasons) == 0,
+        "policy_version": policy.version,
+        "auto_resolve_permitted": len(reasons) == 0 and not approval_required and not escalation_required,
+        "approval_required": approval_required or len(reasons) > 0,
+        "escalation_required": escalation_required,
+        "escalation_role": policy.escalation_role if escalation_required else None,
         "reasons": reasons,
     }
 
@@ -162,7 +189,7 @@ def process_customer_case(
             )
         )
     else:
-        case.status = "AWAITING_APPROVAL"
+        case.status = "ESCALATED" if policy_eval.get("escalation_required") else "AWAITING_APPROVAL"
         existing_app = db.scalar(
             select(FpApproval).where(
                 FpApproval.business_id == business_id,
@@ -177,7 +204,7 @@ def process_customer_case(
                     business_id=business_id,
                     entity_type="CUSTOMER_CASE",
                     entity_id=case.id,
-                    priority=case.priority,
+                    priority="URGENT" if policy_eval.get("escalation_required") else case.priority,
                     reason="; ".join(policy_eval["reasons"])[:255] or "Human review required",
                     ai_recommendation=f"{ai_out.suggested_resolution} (confidence {float(ai_out.confidence):.2f})",
                     status="PENDING",

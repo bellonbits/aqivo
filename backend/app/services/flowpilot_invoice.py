@@ -25,9 +25,31 @@ from app.services.flowpilot_ai import extract_invoice_fields
 
 
 def extract_text_from_upload(filename: str, payload: bytes) -> str:
-    """Extract readable text from plain-text, CSV, or PDF byte streams."""
+    """Extract readable text from plain-text, CSV, or PDF byte streams using pdfplumber/PyMuPDF when available."""
     if filename.lower().endswith(".pdf") or payload.startswith(b"%PDF"):
-        # Extract printable ASCII / Latin-1 text strings inside PDF content streams
+        import io
+
+        try:
+            import pdfplumber  # type: ignore[import-not-found]
+
+            with pdfplumber.open(io.BytesIO(payload)) as pdf:
+                pages = [p.extract_text() or "" for p in pdf.pages]
+                joined = "\n".join(t for t in pages if t.strip())
+                if joined.strip():
+                    return joined
+        except Exception:  # noqa: BLE001
+            pass
+
+        try:
+            import fitz  # type: ignore[import-not-found]
+
+            doc = fitz.open(stream=payload, filetype="pdf")
+            joined = "\n".join(page.get_text() for page in doc)
+            if joined.strip():
+                return joined
+        except Exception:  # noqa: BLE001
+            pass
+
         decoded = payload.decode("latin-1", errors="ignore")
         chunks = re.findall(r"\(([^()]{2,200})\)", decoded)
         if chunks:

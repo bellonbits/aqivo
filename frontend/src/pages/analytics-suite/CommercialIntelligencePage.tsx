@@ -1,120 +1,168 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
-import { ExclamationTriangleIcon, ShoppingBagIcon, ReceiptPercentIcon } from '@heroicons/react/24/outline'
+import { Sparkles } from 'lucide-react'
 import { api } from '@/lib/api'
+import {
+  PageHeader,
+  MetricCard,
+  ChartContainer,
+  DataTable,
+  StatusIndicator,
+} from '@/components/analytics/AnalyticsUI'
 
 export default function CommercialIntelligencePage() {
   const [days, setDays] = useState(90)
+  const [comparison, setComparison] = useState<'PREV_PERIOD' | 'PREV_YEAR'>('PREV_PERIOD')
+
   const salesQ = useQuery({ queryKey: ['comm-sales', days], queryFn: () => api.get<any>('/commercial/sales', { days }) })
   const expQ = useQuery({ queryKey: ['comm-exp', days], queryFn: () => api.get<any>('/commercial/expenses', { days }) })
+  const stmtsQ = useQuery({ queryKey: ['comm-fin-stmts'], queryFn: () => api.get<any>('/finance/statements') })
 
   const sales = salesQ.data
   const exp = expQ.data
+  const stmts = stmtsQ.data
+  const totalSales = Number(sales?.total_sales ?? 0)
+  const totalExpenses = Number(exp?.total_expenses ?? 0)
+  const grossProfit = totalSales - totalExpenses
+  const grossMarginPct = totalSales > 0 ? Math.round((grossProfit / totalSales) * 1000) / 10 : 0
+  const anomalies = exp?.anomalies || []
+  const topCategory = (sales?.by_category || [])[0]
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Sales &amp; Expense Intelligence</h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Revenue channels, product/category performance, departmental spend, recurring costs, and anomaly detection.
-          </p>
-        </div>
-        <select
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
-          className="rounded-full bg-white dark:bg-[#111a2e] border border-slate-200 dark:border-white/10 px-4 py-2 text-xs font-semibold"
-        >
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-          <option value={180}>Last 180 days</option>
-          <option value={365}>Last 365 days</option>
-        </select>
-      </div>
-
-      {/* KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="rounded-3xl bg-gradient-to-br from-[#ff6b35] to-[#e65100] text-white p-5 shadow-sm">
-          <p className="text-xs font-medium opacity-85">Total Sales ({days}d)</p>
-          <p className="mt-2 text-2xl font-bold">{(sales?.total_sales ?? 0).toLocaleString()}</p>
-          <p className="mt-1 text-[11px]">{(sales?.growth_pct ?? 0) >= 0 ? '+' : ''}{sales?.growth_pct ?? 0}% vs prior window</p>
-        </div>
-        <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Transactions &amp; Ticket</p>
-          <p className="mt-2 text-2xl font-bold">{sales?.transaction_count ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-400">Avg ticket {(sales?.average_ticket ?? 0).toLocaleString()}</p>
-        </div>
-        <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Total Expenses ({days}d)</p>
-          <p className="mt-2 text-2xl font-bold">{(exp?.total_expenses ?? 0).toLocaleString()}</p>
-          <p className="mt-1 text-[11px] text-slate-400">{exp?.expense_count ?? 0} expense records</p>
-        </div>
-        <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-          <p className="text-xs font-medium text-slate-500">Expense Anomalies</p>
-          <p className="mt-2 text-2xl font-bold text-rose-600">{exp?.anomalies?.length ?? 0}</p>
-          <p className="mt-1 text-[11px] text-slate-400">{exp?.recurring_expenses?.length ?? 0} recurring categories</p>
-        </div>
-      </div>
-
-      {/* Charts */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-          <div className="flex items-center gap-2 text-sm font-bold mb-4">
-            <ShoppingBagIcon className="h-5 w-5 text-[#e65100]" /> Revenue by Category
+    <div className="space-y-5">
+      <PageHeader
+        title="Commercial Analytics"
+        description="Revenue performance, sales volume, category contribution, gross margin, and observed commercial insights."
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={comparison}
+              onChange={(e) => setComparison(e.target.value as any)}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium outline-none"
+            >
+              <option value="PREV_PERIOD">vs Previous Period</option>
+              <option value="PREV_YEAR">vs Previous Year</option>
+            </select>
+            <select
+              value={days}
+              onChange={(e) => setDays(Number(e.target.value))}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-3 py-1.5 text-xs font-medium outline-none"
+            >
+              <option value={30}>Last 30 days</option>
+              <option value={90}>Last 90 days</option>
+              <option value={180}>Last 180 days</option>
+              <option value={365}>Last 365 days</option>
+            </select>
           </div>
+        }
+      />
+
+      {/* Commercial Overview KPIs */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          label={`Total Revenue (${days}d)`}
+          value={totalSales.toLocaleString()}
+          comparison={`${(sales?.growth_pct ?? 0) >= 0 ? '+' : ''}${sales?.growth_pct ?? 0}% ${comparison === 'PREV_YEAR' ? 'YoY' : 'vs prior'}`}
+          status={(sales?.growth_pct ?? 0) >= 0 ? 'positive' : 'negative'}
+        />
+        <MetricCard
+          label="Gross Profit & Margin"
+          value={grossProfit.toLocaleString()}
+          comparison={`${grossMarginPct}% gross margin`}
+          status={grossProfit >= 0 ? 'positive' : 'negative'}
+        />
+        <MetricCard
+          label="Sales Volume & Avg Ticket"
+          value={sales?.transaction_count ?? 0}
+          comparison={`Avg ticket ${(sales?.average_ticket ?? 0).toLocaleString()}`}
+        />
+        <MetricCard
+          label="Open Receivables & Anomalies"
+          value={Number(stmts?.ratios?.open_receivables ?? 0).toLocaleString()}
+          comparison={`${anomalies.length} expense anomalies`}
+          status={anomalies.length > 0 ? 'negative' : 'positive'}
+        />
+      </div>
+
+      {/* Revenue & Expense Performance */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <ChartContainer title="Revenue by Category & Product Line" subtitle={`Sales distribution over last ${days} days`}>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={sales?.by_category || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#718096' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#718096' }} />
                 <Tooltip />
-                <Bar dataKey="amount" fill="#ff6b35" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="amount" name="Revenue" fill="#00BFFF" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </div>
+        </ChartContainer>
 
-        <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-          <div className="flex items-center gap-2 text-sm font-bold mb-4">
-            <ReceiptPercentIcon className="h-5 w-5 text-[#0a74cc]" /> Expenses by Category
-          </div>
+        <ChartContainer title="Expenses by Category" subtitle={`Operational spend over last ${days} days`}>
           <div className="h-64">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={exp?.by_category || []}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" vertical={false} />
-                <XAxis dataKey="category" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
+                <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                <XAxis dataKey="category" tick={{ fontSize: 11, fill: '#718096' }} />
+                <YAxis tick={{ fontSize: 11, fill: '#718096' }} />
                 <Tooltip />
-                <Bar dataKey="amount" fill="#0f172a" radius={[8, 8, 0, 0]} />
+                <Bar dataKey="amount" name="Expense" fill="#172033" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
+          </div>
+        </ChartContainer>
+      </div>
+
+      {/* Commercial Intelligence Insight Panel */}
+      <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+        <div className="flex items-center justify-between">
+          <h2 className="text-sm font-semibold flex items-center gap-1.5">
+            <Sparkles className="size-4 text-[#0095D4]" /> Commercial Intelligence Insights
+          </h2>
+          <StatusIndicator status="neutral" label="Observed Facts vs Recommendations" />
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3 space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0095D4]">Observed Fact</span>
+            <p className="text-[#172033] dark:text-white font-medium">
+              {topCategory
+                ? `Top-performing revenue category is "${topCategory.category}" at ${Number(topCategory.amount).toLocaleString()}, with an overall gross margin of ${grossMarginPct}%.`
+                : `Tracked ${sales?.transaction_count ?? 0} revenue transactions and ${exp?.expense_count ?? 0} expense records over the last ${days} days.`}
+            </p>
+          </div>
+          <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3 space-y-1">
+            <span className="text-[10px] font-semibold uppercase tracking-wider text-amber-600">Actionable Recommendation</span>
+            <p className="text-[#172033] dark:text-white font-medium">
+              {anomalies.length > 0
+                ? `${anomalies.length} expense outlier(s) detected. Review flagged categories below to protect gross margin.`
+                : 'No unusual expense spikes detected. Consider expanding budget allocation to top-converting categories.'}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* Anomaly Alerts */}
-      <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-        <div className="flex items-center gap-2 text-sm font-bold mb-3">
-          <ExclamationTriangleIcon className="h-5 w-5 text-amber-500" /> Statistical Expense Anomaly Monitor
+      {anomalies.length > 0 && (
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Flagged Expense Anomalies</h2>
+          <DataTable
+            columns={[
+              { key: 'category', label: 'Category' },
+              { key: 'reason', label: 'Reason' },
+              { key: 'amount', label: 'Amount', align: 'right' },
+              { key: 'status', label: 'Severity', align: 'right' },
+            ]}
+            rows={anomalies.map((a: any) => ({
+              category: <span className="font-medium">{a.category || 'Expense'}</span>,
+              reason: <span className="text-[#718096]">{a.reason || 'Statistical outlier'}</span>,
+              amount: <span className="font-semibold tabular-nums">{Number(a.amount || 0).toLocaleString()}</span>,
+              status: <StatusIndicator status="warning" label="Review" />,
+            }))}
+          />
         </div>
-        <div className="space-y-2 text-xs">
-          {(exp?.anomalies || []).map((a: any) => (
-            <div key={a.record_id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-amber-500/10 px-4 py-3">
-              <div>
-                <p className="font-bold text-slate-900 dark:text-white">{a.category} — {a.description || 'Expense Spike'}</p>
-                <p className="text-slate-500">Baseline mean {a.baseline_mean.toLocaleString()} · z-score {a.z_score}</p>
-              </div>
-              <div className="text-right">
-                <p className="font-bold text-rose-600">{a.amount.toLocaleString()}</p>
-                <span className="rounded-full bg-rose-500/15 text-rose-600 px-2 py-0.5 text-[10px] font-bold">{a.severity}</span>
-              </div>
-            </div>
-          ))}
-          {!exp?.anomalies?.length && <p className="text-slate-400">No statistical expense anomalies detected in this window.</p>}
-        </div>
-      </div>
+      )}
     </div>
   )
 }

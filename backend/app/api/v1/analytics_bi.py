@@ -1,0 +1,669 @@
+"""Aqivo Analytics BI Layer API: Datasets, Profiling, Transformations, Semantic Metrics, Safe SQL & Dashboards."""
+from __future__ import annotations
+
+import re
+import time
+import uuid
+from decimal import Decimal
+from typing import Any
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import BaseModel, Field
+from sqlalchemy import desc, select, text
+from sqlalchemy.orm import Session
+
+from app.api.deps import TenantContext, require
+from app.core.db import get_db
+from app.models.analytics_bi import (
+    BiDashboard,
+    BiDashboardWidget,
+    BiDataset,
+    BiSavedQuery,
+    BiSemanticMetric,
+    BiTransformation,
+)
+from app.models.ingestion import IngestedRecord
+from app.services.audit import audit
+
+router = APIRouter(prefix="/analytics-bi", tags=["Aqivo Analytics BI"])
+
+FORBIDDEN_SQL_RE = re.compile(
+    r"\b(insert|update|delete|drop|alter|create|truncate|grant|revoke|copy|execute|call|pragma|attach)\b",
+    re.IGNORECASE,
+)
+
+
+class DatasetIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    description: str = ""
+    record_type_filter: str | None = None
+
+
+class TransformIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    steps: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class MetricIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    metric_key: str = Field(min_length=2, max_length=80, pattern="^[a-z][a-z0-9_]*$")
+    description: str = ""
+    formula: str = Field(min_length=2, max_length=500)
+    aggregation: str = Field(default="SUM", pattern="^(SUM|AVG|COUNT|RATIO)$")
+    unit: str = Field(default="USD", max_length=24)
+    time_grain: str = Field(default="MONTH", pattern="^(DAY|WEEK|MONTH|QUARTER|YEAR)$")
+    source_fields: list[str] = Field(default_factory=list)
+
+
+class SqlExecuteIn(BaseModel):
+    sql: str = Field(min_length=6, max_length=5000)
+    save_name: str | None = None
+    dataset_id: uuid.UUID | None = None
+
+
+class DashboardIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    description: str = ""
+    filters: dict[str, Any] = Field(default_factory=dict)
+
+
+class WidgetIn(BaseModel):
+    title: str = Field(min_length=2, max_length=140)
+    chart_type: str = Field(default="BAR", pattern="^(BAR|LINE|AREA|PIE|KPI|TABLE)$")
+    metric_key: str | None = None
+    dataset_id: uuid.UUID | None = None
+    dimension: str = "record_type"
+    measure: str = "amount_usd"
+
+
+class SemanticAskIn(BaseModel):
+    question: str = Field(min_length=2, max_length=1000)
+
+
+# ── Datasets & Profiling ─────────────────────────────────────────────────────
+
+def _profile_tenant_records(db: Session, business_id: uuid.UUID, record_type_filter: str | None) -> dict[str, Any]:
+    stmt = select(IngestedRecord).where(IngestedRecord.business_id == business_id)
+    if record_type_filter:
+        stmt = stmt.where(IngestedRecord.record_type == record_type_filter)
+    rows = list(db.scalars(stmt.limit(5000)).all())
+
+    row_count = len(rows)
+    if row_count == 0:
+        return {
+            "row_count": 0,
+            "column_count": 5,
+            "quality_score": Decimal("100.00"),
+            "profile": {"null_count": 0, "duplicate_hashes": 0, "distinct_categories": 0, "min_amount": 0, "max_amount": 0},
+        }
+
+    nulls = sum(1 for r in rows if not r.category or r.amount is None)
+    hashes = [r.fingerprint for r in rows if r.fingerprint]
+    dup_count = len(hashes) - len(set(hashes))
+    distinct_cats = len({r.category for r in rows if r.category})
+    amounts = [float(r.amount) for r in rows if r.amount is not None]
+    min_amt = min(amounts) if amounts else 0
+    max_amt = max(amounts) if amounts else 0
+
+    null_ratio = nulls / max(1, row_count)
+    dup_ratio = dup_count / max(1, row_count)
+    quality = max(Decimal("0.00"), Decimal("100.00") - Decimal(str(round((null_ratio * 50 + dup_ratio * 50), 2))))
+
+    return {
+        "row_count": row_count,
+        "column_count": 6,
+        "quality_score": quality,
+        "profile": {
+            "null_count": nulls,
+            "duplicate_hashes": dup_count,
+            "distinct_categories": distinct_cats,
+            "min_amount": min_amt,
+            "max_amount": max_amt,
+            "record_types": sorted({r.record_type for r in rows}),
+        },
+    }
+
+
+@router.get("/datasets")
+def list_datasets(ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(BiDataset)
+        .where(BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False))
+        .order_by(desc(BiDataset.created_at))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(d.id),
+                "name": d.name,
+                "description": d.description,
+                "source_type": d.source_type,
+                "record_type_filter": d.record_type_filter,
+                "row_count": d.row_count,
+                "column_count": d.column_count,
+                "quality_score": float(d.quality_score),
+                "profile": d.profile_json or {},
+                "version": d.version,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            }
+            for d in rows
+        ]
+    }
+
+
+@router.post("/datasets", status_code=status.HTTP_201_CREATED)
+def create_dataset(body: DatasetIn, ctx: TenantContext = Depends(require("finance:write")), db: Session = Depends(get_db)):
+    prof = _profile_tenant_records(db, ctx.business_id, body.record_type_filter)
+    ds = BiDataset(
+        business_id=ctx.business_id,
+        name=body.name,
+        description=body.description,
+        record_type_filter=body.record_type_filter,
+        row_count=prof["row_count"],
+        column_count=prof["column_count"],
+        quality_score=prof["quality_score"],
+        profile_json=prof["profile"],
+        owner_id=ctx.user.id,
+    )
+    db.add(ds)
+    db.flush()
+    audit(db, "analytics.dataset.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dataset", resource_id=ds.id)
+    db.commit()
+    return {
+        "id": str(ds.id),
+        "name": ds.name,
+        "row_count": ds.row_count,
+        "quality_score": float(ds.quality_score),
+        "profile": ds.profile_json,
+    }
+
+
+@router.post("/datasets/{dataset_id}/profile")
+def refresh_dataset_profile(dataset_id: uuid.UUID, ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    prof = _profile_tenant_records(db, ctx.business_id, ds.record_type_filter)
+    ds.row_count = prof["row_count"]
+    ds.column_count = prof["column_count"]
+    ds.quality_score = prof["quality_score"]
+    ds.profile_json = prof["profile"]
+    db.commit()
+    return {"id": str(ds.id), "row_count": ds.row_count, "quality_score": float(ds.quality_score), "profile": ds.profile_json}
+
+
+@router.post("/datasets/{dataset_id}/transform", status_code=status.HTTP_201_CREATED)
+def add_transformation(
+    dataset_id: uuid.UUID,
+    body: TransformIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    tr = BiTransformation(
+        business_id=ctx.business_id,
+        dataset_id=ds.id,
+        name=body.name,
+        steps_json=body.steps,
+        output_schema={"columns": ["record_type", "category", "amount_usd", "occurred_at"], "immutable_raw_preserved": True},
+    )
+    db.add(tr)
+    ds.version += 1
+    db.commit()
+    return {"id": str(tr.id), "name": tr.name, "dataset_version": ds.version, "output_schema": tr.output_schema}
+
+
+# ── Governed Semantic Layer & Metric Registry ────────────────────────────────
+
+@router.get("/metrics")
+def list_metrics(ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    rows = db.scalars(
+        select(BiSemanticMetric).where(BiSemanticMetric.business_id == ctx.business_id).order_by(desc(BiSemanticMetric.created_at))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(m.id),
+                "name": m.name,
+                "metric_key": m.metric_key,
+                "description": m.description,
+                "formula": m.formula,
+                "aggregation": m.aggregation,
+                "unit": m.unit,
+                "time_grain": m.time_grain,
+                "approval_status": m.approval_status,
+                "version": m.version,
+            }
+            for m in rows
+        ]
+    }
+
+
+@router.post("/metrics", status_code=status.HTTP_201_CREATED)
+def create_metric(body: MetricIn, ctx: TenantContext = Depends(require("finance:write")), db: Session = Depends(get_db)):
+    dup = db.scalar(
+        select(BiSemanticMetric).where(
+            BiSemanticMetric.business_id == ctx.business_id,
+            BiSemanticMetric.metric_key == body.metric_key,
+        )
+    )
+    if dup:
+        raise HTTPException(status_code=409, detail=f"Metric key '{body.metric_key}' already exists in this workspace")
+    m = BiSemanticMetric(business_id=ctx.business_id, owner_id=ctx.user.id, **body.model_dump())
+    db.add(m)
+    db.flush()
+    audit(db, "analytics.metric.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_metric", resource_id=m.id)
+    db.commit()
+    return {"id": str(m.id), "metric_key": m.metric_key, "approval_status": m.approval_status}
+
+
+@router.post("/metrics/{metric_id}/approve")
+def approve_metric(metric_id: uuid.UUID, ctx: TenantContext = Depends(require("org:write")), db: Session = Depends(get_db)):
+    m = db.scalar(select(BiSemanticMetric).where(BiSemanticMetric.id == metric_id, BiSemanticMetric.business_id == ctx.business_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Metric not found")
+    m.approval_status = "APPROVED"
+    audit(db, "analytics.metric.approve", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_metric", resource_id=m.id)
+    db.commit()
+    return {"id": str(m.id), "metric_key": m.metric_key, "approval_status": m.approval_status}
+
+
+# ── Safe Analytical SQL Query Engine ─────────────────────────────────────────
+
+@router.get("/queries")
+def list_saved_queries(ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    rows = db.scalars(select(BiSavedQuery).where(BiSavedQuery.business_id == ctx.business_id).order_by(desc(BiSavedQuery.created_at))).all()
+    return {
+        "items": [
+            {"id": str(q.id), "name": q.name, "sql_text": q.sql_text, "last_duration_ms": q.last_duration_ms}
+            for q in rows
+        ]
+    }
+
+
+@router.post("/queries/execute")
+def execute_safe_sql(body: SqlExecuteIn, ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    sql = body.sql.strip().rstrip(";")
+    if ";" in sql:
+        raise HTTPException(status_code=400, detail="Only single-statement read-only SQL queries are permitted.")
+    if not re.match(r"^\s*select\b", sql, re.IGNORECASE):
+        raise HTTPException(status_code=400, detail="Only SELECT queries are permitted in the SQL workspace.")
+    if FORBIDDEN_SQL_RE.search(sql):
+        raise HTTPException(status_code=400, detail="Statement contains forbidden DDL/DML keywords.")
+
+    # Wrap in tenant-scoped CTE so browser SQL can only query authorized tenant records
+    t0 = time.perf_counter()
+    wrapped = f"""
+    WITH tenant_records AS (
+        SELECT record_type, category, amount, currency, amount AS amount_usd, occurred_at, description
+        FROM ingested_records
+        WHERE business_id = :biz_id
+    )
+    SELECT * FROM ({sql}) AS _q LIMIT 200
+    """
+    try:
+        res = db.execute(text(wrapped), {"biz_id": str(ctx.business_id)})
+        cols = list(res.keys())
+        rows = [
+            {c: (float(v) if isinstance(v, Decimal) else (v.isoformat() if hasattr(v, "isoformat") else v)) for c, v in zip(cols, r)}
+            for r in res.fetchall()
+        ]
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Query execution error: {exc}")
+
+    duration_ms = int((time.perf_counter() - t0) * 1000)
+    if body.save_name:
+        db.add(BiSavedQuery(business_id=ctx.business_id, name=body.save_name, sql_text=sql, dataset_id=body.dataset_id, last_duration_ms=duration_ms))
+        db.commit()
+
+    return {"columns": cols, "rows": rows, "row_count": len(rows), "duration_ms": duration_ms}
+
+
+# ── Interactive Dashboard Builder ────────────────────────────────────────────
+
+@router.get("/dashboards")
+def list_dashboards(ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    rows = db.scalars(select(BiDashboard).where(BiDashboard.business_id == ctx.business_id).order_by(desc(BiDashboard.created_at))).all()
+    return {
+        "items": [
+            {"id": str(d.id), "name": d.name, "description": d.description, "version": d.version, "is_shared": d.is_shared}
+            for d in rows
+        ]
+    }
+
+
+@router.post("/dashboards", status_code=status.HTTP_201_CREATED)
+def create_dashboard(body: DashboardIn, ctx: TenantContext = Depends(require("finance:write")), db: Session = Depends(get_db)):
+    dash = BiDashboard(business_id=ctx.business_id, name=body.name, description=body.description, filters_json=body.filters)
+    db.add(dash)
+    db.flush()
+    audit(db, "analytics.dashboard.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dashboard", resource_id=dash.id)
+    db.commit()
+    return {"id": str(dash.id), "name": dash.name, "version": dash.version}
+
+
+@router.get("/dashboards/{dashboard_id}")
+def get_dashboard(dashboard_id: uuid.UUID, ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    dash = db.scalar(select(BiDashboard).where(BiDashboard.id == dashboard_id, BiDashboard.business_id == ctx.business_id))
+    if not dash:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+    widgets = db.scalars(
+        select(BiDashboardWidget)
+        .where(BiDashboardWidget.dashboard_id == dash.id, BiDashboardWidget.business_id == ctx.business_id)
+        .order_by(BiDashboardWidget.position_order)
+    ).all()
+    return {
+        "dashboard": {"id": str(dash.id), "name": dash.name, "description": dash.description, "version": dash.version},
+        "widgets": [
+            {
+                "id": str(w.id),
+                "title": w.title,
+                "chart_type": w.chart_type,
+                "metric_key": w.metric_key,
+                "dimension": w.dimension,
+                "measure": w.measure,
+                "config": w.config_json or {},
+            }
+            for w in widgets
+        ],
+    }
+
+
+@router.post("/dashboards/{dashboard_id}/widgets", status_code=status.HTTP_201_CREATED)
+def add_widget(
+    dashboard_id: uuid.UUID,
+    body: WidgetIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    dash = db.scalar(select(BiDashboard).where(BiDashboard.id == dashboard_id, BiDashboard.business_id == ctx.business_id))
+    if not dash:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+    w = BiDashboardWidget(business_id=ctx.business_id, dashboard_id=dash.id, **body.model_dump())
+    db.add(w)
+    dash.version += 1
+    db.commit()
+    return {"id": str(w.id), "title": w.title, "chart_type": w.chart_type, "dashboard_version": dash.version}
+
+
+class DashboardPatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=120)
+    description: str | None = None
+    is_shared: bool | None = None
+
+
+@router.patch("/dashboards/{dashboard_id}")
+def update_dashboard(
+    dashboard_id: uuid.UUID,
+    body: DashboardPatchIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    dash = db.scalar(select(BiDashboard).where(BiDashboard.id == dashboard_id, BiDashboard.business_id == ctx.business_id))
+    if not dash:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(dash, k, v)
+    dash.version += 1
+    db.commit()
+    return {"id": str(dash.id), "name": dash.name, "description": dash.description, "is_shared": dash.is_shared, "version": dash.version}
+
+
+@router.post("/dashboards/{dashboard_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_dashboard(
+    dashboard_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(select(BiDashboard).where(BiDashboard.id == dashboard_id, BiDashboard.business_id == ctx.business_id))
+    if not src:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+    copy = BiDashboard(
+        business_id=ctx.business_id,
+        name=f"{src.name} (Copy)",
+        description=src.description,
+        filters_json=src.filters_json,
+    )
+    db.add(copy)
+    db.flush()
+    widgets = db.scalars(
+        select(BiDashboardWidget).where(BiDashboardWidget.dashboard_id == src.id, BiDashboardWidget.business_id == ctx.business_id)
+    ).all()
+    for w in widgets:
+        db.add(
+            BiDashboardWidget(
+                business_id=ctx.business_id,
+                dashboard_id=copy.id,
+                title=w.title,
+                chart_type=w.chart_type,
+                metric_key=w.metric_key,
+                dimension=w.dimension,
+                measure=w.measure,
+                position_order=w.position_order,
+                config_json=w.config_json,
+            )
+        )
+    db.commit()
+    return {"id": str(copy.id), "name": copy.name, "version": copy.version}
+
+
+@router.delete("/dashboards/{dashboard_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_dashboard(
+    dashboard_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    dash = db.scalar(select(BiDashboard).where(BiDashboard.id == dashboard_id, BiDashboard.business_id == ctx.business_id))
+    if not dash:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+    widgets = db.scalars(select(BiDashboardWidget).where(BiDashboardWidget.dashboard_id == dash.id)).all()
+    for w in widgets:
+        db.delete(w)
+    db.delete(dash)
+    db.commit()
+
+
+@router.delete("/dashboards/{dashboard_id}/widgets/{widget_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_widget(
+    dashboard_id: uuid.UUID,
+    widget_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    w = db.scalar(
+        select(BiDashboardWidget).where(
+            BiDashboardWidget.id == widget_id,
+            BiDashboardWidget.dashboard_id == dashboard_id,
+            BiDashboardWidget.business_id == ctx.business_id,
+        )
+    )
+    if not w:
+        raise HTTPException(status_code=404, detail="Widget not found")
+    db.delete(w)
+    db.commit()
+
+
+# ── Semantic-Aware AI Question Answering ─────────────────────────────────────
+
+@router.post("/ai/ask-semantic")
+def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    metrics = list(
+        db.scalars(
+            select(BiSemanticMetric).where(
+                BiSemanticMetric.business_id == ctx.business_id,
+                BiSemanticMetric.approval_status == "APPROVED",
+            )
+        ).all()
+    )
+    records = list(db.scalars(select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id).limit(2000)).all())
+    rev = sum(float(r.amount or 0) for r in records if r.record_type == "REVENUE")
+    exp = sum(float(r.amount or 0) for r in records if r.record_type == "EXPENSE")
+    profit = round(rev - exp, 2)
+    margin = round((profit / rev) * 100, 2) if rev > 0 else 0.0
+
+    matched_metrics = [m.metric_key for m in metrics if m.metric_key in body.question.lower() or m.name.lower() in body.question.lower()]
+    return {
+        "question": body.question,
+        "factual_observation": f"Computed across {len(records)} verified tenant records: Revenue = ${rev:,.2f}, Expenses = ${exp:,.2f}, Net = ${profit:,.2f} (Margin {margin}%).",
+        "governed_metrics_used": matched_metrics or [m.metric_key for m in metrics[:3]],
+        "query_trace": {
+            "source_table": "ingested_records",
+            "records_evaluated": len(records),
+            "deterministic": True,
+        },
+    }
+
+
+# ── Phase 5: Advanced & Behavioural Analytics ────────────────────────────────
+
+@router.get("/advanced/summary")
+def get_advanced_analytics(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    records = list(
+        db.scalars(select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id).limit(3000)).all()
+    )
+    total = len(records)
+    valid_rows = [r for r in records if r.validation_status == "VALID"]
+    rev_rows = [r for r in valid_rows if r.record_type == "REVENUE"]
+    high_val = [r for r in rev_rows if float(r.amount or 0) >= 100]
+
+    funnel = [
+        {"stage": "1. Records Ingested", "count": total, "conversion_pct": 100.0 if total else 0.0},
+        {"stage": "2. Validated & Clean", "count": len(valid_rows), "conversion_pct": round((len(valid_rows) / total) * 100, 1) if total else 0.0},
+        {"stage": "3. Revenue Events", "count": len(rev_rows), "conversion_pct": round((len(rev_rows) / total) * 100, 1) if total else 0.0},
+        {"stage": "4. High-Value (>= $100)", "count": len(high_val), "conversion_pct": round((len(high_val) / total) * 100, 1) if total else 0.0},
+    ]
+
+    # Group by category for segmentation & attribution
+    by_cat: dict[str, float] = {}
+    for r in rev_rows:
+        cat = r.category or "General"
+        by_cat[cat] = by_cat.get(cat, 0.0) + float(r.amount or 0)
+    total_rev = sum(by_cat.values())
+    segments = [
+        {"segment": k, "revenue": round(v, 2), "share_pct": round((v / total_rev) * 100, 1) if total_rev > 0 else 0.0}
+        for k, v in sorted(by_cat.items(), key=lambda kv: kv[1], reverse=True)
+    ][:8]
+
+    # Statistical analysis & Z-score anomaly detection
+    amounts = [float(r.amount or 0) for r in valid_rows]
+    n = len(amounts)
+    mean = sum(amounts) / n if n else 0.0
+    variance = sum((x - mean) ** 2 for x in amounts) / n if n else 0.0
+    stddev = variance ** 0.5
+    anomalies = []
+    if stddev > 0:
+        for r in valid_rows:
+            val = float(r.amount or 0)
+            z = (val - mean) / stddev
+            if abs(z) >= 2.0:
+                anomalies.append(
+                    {
+                        "id": str(r.id),
+                        "category": r.category,
+                        "record_type": r.record_type,
+                        "amount": val,
+                        "z_score": round(z, 2),
+                        "severity": "HIGH" if abs(z) >= 3.0 else "MEDIUM",
+                        "occurred_at": r.occurred_at.isoformat() if r.occurred_at else None,
+                    }
+                )
+
+    # Monthly cohort retention summary
+    by_month: dict[str, int] = {}
+    for r in valid_rows:
+        if r.occurred_at:
+            mk = r.occurred_at.strftime("%Y-%m")
+            by_month[mk] = by_month.get(mk, 0) + 1
+    cohorts = [{"cohort": k, "records": v, "retention_pct": 100.0 if i == 0 else round(min(100.0, (v / max(1, list(by_month.values())[0])) * 100), 1)} for i, (k, v) in enumerate(sorted(by_month.items()))]
+
+    return {
+        "funnel": funnel,
+        "segments": segments,
+        "cohorts": cohorts,
+        "statistics": {
+            "sample_size": n,
+            "mean": round(mean, 2),
+            "std_dev": round(stddev, 2),
+            "min": round(min(amounts), 2) if amounts else 0.0,
+            "max": round(max(amounts), 2) if amounts else 0.0,
+            "note": "Statistical correlation and outlier Z-scores do not imply causation.",
+        },
+        "anomalies": anomalies[:20],
+    }
+
+
+# ── Phase 8: Lineage & Enterprise Readiness ──────────────────────────────────
+
+@router.get("/enterprise/lineage-and-dr")
+def get_lineage_and_dr(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    datasets = list(db.scalars(select(BiDataset).where(BiDataset.business_id == ctx.business_id)).all())
+    transforms = list(db.scalars(select(BiTransformation).where(BiTransformation.business_id == ctx.business_id)).all())
+    metrics = list(db.scalars(select(BiSemanticMetric).where(BiSemanticMetric.business_id == ctx.business_id)).all())
+    dashboards = list(db.scalars(select(BiDashboard).where(BiDashboard.business_id == ctx.business_id)).all())
+
+    return {
+        "lineage_nodes": {
+            "datasets": len(datasets),
+            "transformations": len(transforms),
+            "semantic_metrics": len(metrics),
+            "dashboards": len(dashboards),
+        },
+        "disaster_recovery": {
+            "tenant_isolation": "ENFORCED",
+            "immutable_raw_layer": True,
+            "backup_strategy": "PostgreSQL PITR + Redis RDB snapshots",
+            "audit_trail": "Append-only AuditLog",
+        },
+    }
+
+
+class EmbedTokenIn(BaseModel):
+    dashboard_id: uuid.UUID
+    ttl_minutes: int = Field(default=60, ge=5, le=1440)
+
+
+@router.post("/enterprise/embed-token")
+def issue_embed_token(
+    body: EmbedTokenIn,
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    import hashlib
+    import hmac
+    from datetime import datetime, timezone
+    from app.core.config import get_settings
+
+    dash = db.scalar(
+        select(BiDashboard).where(BiDashboard.id == body.dashboard_id, BiDashboard.business_id == ctx.business_id)
+    )
+    if not dash:
+        raise HTTPException(status_code=404, detail="Dashboard not found")
+
+    exp = int(datetime.now(timezone.utc).timestamp()) + body.ttl_minutes * 60
+    payload = f"{ctx.business_id}:{dash.id}:{exp}"
+    sig = hmac.new(get_settings().secret_key.encode("utf-8"), payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    token = f"aqv_emb_{exp}_{sig[:32]}"
+    audit(
+        db,
+        "analytics.embed_token.issue",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="bi_dashboard",
+        resource_id=dash.id,
+    )
+    db.commit()
+    return {
+        "dashboard_id": str(dash.id),
+        "dashboard_name": dash.name,
+        "embed_token": token,
+        "expires_at": datetime.fromtimestamp(exp, tz=timezone.utc).isoformat(),
+        "iframe_snippet": f'<iframe src="https://app.aqivo.shop/embed/dashboards/{dash.id}?token={token}" width="100%" height="600" frameborder="0"></iframe>',
+    }

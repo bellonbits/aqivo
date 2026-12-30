@@ -10,22 +10,47 @@ import {
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate } from '@/lib/format'
+import {
+  PageHeader,
+  MetricCard,
+  DataTable,
+  StatusIndicator,
+  ConfigurationDrawer,
+} from '@/components/analytics/AnalyticsUI'
+
+const ALL_MODULES = [
+  'overview',
+  'financials',
+  'sales_expenses',
+  'ingestion',
+  'forecasting',
+  'reports',
+  'ai_assistant',
+  'organization',
+]
+
+type OrgTab = 'structure' | 'currencies' | 'access' | 'audit'
 
 export default function OrganizationAccessPage() {
   const qc = useQueryClient()
   const toast = useToast()
+  const [tab, setTab] = useState<OrgTab>('structure')
 
   const [branchForm, setBranchForm] = useState({ name: '', code: '', city: '', currency: 'KES', is_headquarters: false })
   const [deptForm, setDeptForm] = useState({ name: '', code: '', cost_center: '' })
   const [rateForm, setRateForm] = useState({ base_currency: 'USD', quote_currency: 'KES', rate: '129.50' })
   const [inviteForm, setInviteForm] = useState({ email: '', role: 'BUSINESS_MANAGER' })
+  const [scopeMember, setScopeMember] = useState<any | null>(null)
+  const [scopeBranchId, setScopeBranchId] = useState('')
+  const [scopeDeptId, setScopeDeptId] = useState('')
+  const [scopeModules, setScopeModules] = useState<string[]>(ALL_MODULES)
 
   const branchesQ = useQuery({ queryKey: ['org-branches'], queryFn: () => api.get<{ items: any[] }>('/org/branches') })
   const deptsQ = useQuery({ queryKey: ['org-depts'], queryFn: () => api.get<{ items: any[] }>('/org/departments') })
   const ratesQ = useQuery({ queryKey: ['org-currencies'], queryFn: () => api.get<{ items: any[] }>('/org/currencies') })
   const membersQ = useQuery({ queryKey: ['org-members'], queryFn: () => api.get<{ items: any[] }>('/org/members') })
   const invitesQ = useQuery({ queryKey: ['org-invites'], queryFn: () => api.get<{ items: any[] }>('/org/invitations') })
-  const auditQ = useQuery({ queryKey: ['org-audit'], queryFn: () => api.get<{ items: any[] }>('/org/audit-logs', { limit: 15 }) })
+  const auditQ = useQuery({ queryKey: ['org-audit'], queryFn: () => api.get<{ items: any[] }>('/org/audit-logs', { limit: 25 }) })
 
   const createBranch = useMutation({
     mutationFn: () => api.post('/org/branches', branchForm),
@@ -66,263 +91,441 @@ export default function OrganizationAccessPage() {
     onError: (e: Error) => toast.err(e.message),
   })
 
+  const saveScopeMut = useMutation({
+    mutationFn: () =>
+      api.patch(`/org/members/${scopeMember.id}/scope`, {
+        branch_id: scopeBranchId || null,
+        department_id: scopeDeptId || null,
+        allowed_modules: scopeModules,
+      }),
+    onSuccess: () => {
+      toast.ok('Member RBAC scope updated')
+      setScopeMember(null)
+      void qc.invalidateQueries({ queryKey: ['org-members'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const branches = branchesQ.data?.items ?? []
+  const depts = deptsQ.data?.items ?? []
+  const rates = ratesQ.data?.items ?? []
+  const members = membersQ.data?.items ?? []
+  const invites = invitesQ.data?.items ?? []
+  const auditLogs = auditQ.data?.items ?? []
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Organization &amp; Access Management</h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-          Manage branches, departments, exchange rates, role-based invitations, and audit logs.
-        </p>
+    <div className="space-y-5">
+      <PageHeader
+        title="Organization, Tenants & RBAC"
+        description="Manage multi-branch subsidiaries, departments, FX exchange rates, role-based access, and tenant audit logs."
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard label="Branches & Subsidiaries" value={branches.length} comparison="Tenant-isolated units" />
+        <MetricCard label="Departments" value={depts.length} comparison="Cost-center mappings" />
+        <MetricCard label="FX Currency Pairs" value={rates.length} comparison="Reporting rates" />
+        <MetricCard label="Members & Invites" value={`${members.length} / ${invites.length}`} comparison="RBAC scoped" status="positive" />
       </div>
 
-      {/* Branches + Departments */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        {/* Branches */}
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <BuildingOffice2Icon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">Branches &amp; Subsidiaries</h2>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createBranch.mutate()
-            }}
-            className="grid grid-cols-2 gap-2.5"
+      {/* Navigation Tabs */}
+      <div className="flex flex-wrap gap-1.5 border-b border-[#E7ECF2] dark:border-white/10 pb-2">
+        {(
+          [
+            { id: 'structure', label: 'Branches & Departments', Icon: BuildingOffice2Icon },
+            { id: 'currencies', label: 'FX Currency Rates', Icon: GlobeAltIcon },
+            { id: 'access', label: 'Members & Invitations', Icon: UsersIcon },
+            { id: 'audit', label: 'Tenant Audit Log', Icon: ShieldCheckIcon },
+          ] as const
+        ).map(({ id, label, Icon }) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setTab(id)}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+              tab === id
+                ? 'bg-[#0095D4] text-white'
+                : 'text-[#718096] hover:bg-white dark:hover:bg-white/5 hover:text-[#172033] dark:hover:text-white'
+            }`}
           >
-            <input
-              required
-              placeholder="Branch name (e.g. Nairobi HQ)"
-              value={branchForm.name}
-              onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
-            />
-            <input
-              required
-              placeholder="Code (e.g. NBO-HQ)"
-              value={branchForm.code}
-              onChange={(e) => setBranchForm({ ...branchForm, code: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
-            />
-            <input
-              placeholder="City"
-              value={branchForm.city}
-              onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
-            />
-            <div className="flex gap-2">
+            <Icon className="size-3.5" />
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'structure' && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          {/* Branches */}
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Branches &amp; Subsidiaries</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                createBranch.mutate()
+              }}
+              className="grid grid-cols-2 gap-2.5"
+            >
               <input
-                placeholder="Currency"
-                value={branchForm.currency}
-                onChange={(e) => setBranchForm({ ...branchForm, currency: e.target.value })}
-                className="w-20 rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+                required
+                placeholder="Branch name (e.g. Nairobi HQ)"
+                value={branchForm.name}
+                onChange={(e) => setBranchForm({ ...branchForm, name: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
               />
+              <input
+                required
+                placeholder="Code (e.g. NBO-HQ)"
+                value={branchForm.code}
+                onChange={(e) => setBranchForm({ ...branchForm, code: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <input
+                placeholder="City"
+                value={branchForm.city}
+                onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <input
+                placeholder="Currency (KES, USD...)"
+                value={branchForm.currency}
+                onChange={(e) => setBranchForm({ ...branchForm, currency: e.target.value.toUpperCase() })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <label className="col-span-2 flex items-center gap-2 text-xs text-[#718096]">
+                <input
+                  type="checkbox"
+                  checked={branchForm.is_headquarters}
+                  onChange={(e) => setBranchForm({ ...branchForm, is_headquarters: e.target.checked })}
+                />
+                Set as headquarters
+              </label>
               <button
                 type="submit"
                 disabled={createBranch.isPending}
-                className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#111315] dark:bg-[#0a74cc] px-3 py-2 text-xs font-bold text-white cursor-pointer"
+                className="col-span-2 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white py-2 text-xs font-medium"
               >
                 <PlusIcon className="size-3.5" />
-                <span>Add</span>
+                Add Branch
               </button>
-            </div>
-          </form>
+            </form>
 
-          <div className="space-y-2">
-            {(branchesQ.data?.items ?? []).map((b) => (
-              <div key={b.id} className="flex items-center justify-between rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3.5 py-2.5 text-xs">
-                <div>
-                  <span className="font-bold">{b.name}</span>{' '}
-                  <span className="text-slate-500 font-mono">({b.code})</span>
-                </div>
-                <span className="rounded-full bg-white dark:bg-white/10 px-2.5 py-0.5 font-semibold">{b.currency}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Departments */}
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <UsersIcon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">Departments &amp; Cost Centers</h2>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createDept.mutate()
-            }}
-            className="grid grid-cols-3 gap-2.5"
-          >
-            <input
-              required
-              placeholder="Name (e.g. Finance)"
-              value={deptForm.name}
-              onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+            <DataTable
+              columns={[
+                { key: 'name', label: 'Branch' },
+                { key: 'city', label: 'City' },
+                { key: 'currency', label: 'Currency', align: 'right' },
+                { key: 'hq', label: 'Type', align: 'right' },
+              ]}
+              rows={branches.map((b) => ({
+                name: (
+                  <div>
+                    <p className="font-medium">{b.name}</p>
+                    <p className="text-[10px] font-mono text-[#718096]">{b.code}</p>
+                  </div>
+                ),
+                city: b.city || '—',
+                currency: <span className="font-mono font-semibold">{b.currency}</span>,
+                hq: (
+                  <StatusIndicator
+                    status={b.is_headquarters ? 'success' : 'neutral'}
+                    label={b.is_headquarters ? 'HQ' : 'Branch'}
+                  />
+                ),
+              }))}
+              emptyTitle="No branches created yet"
             />
-            <input
-              required
-              placeholder="Code (FIN)"
-              value={deptForm.code}
-              onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
-            />
-            <button
-              type="submit"
-              disabled={createDept.isPending}
-              className="inline-flex items-center justify-center gap-1 rounded-xl bg-[#111315] dark:bg-[#0a74cc] px-3 py-2 text-xs font-bold text-white cursor-pointer"
+          </div>
+
+          {/* Departments */}
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Departments &amp; Cost Centers</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                createDept.mutate()
+              }}
+              className="grid grid-cols-3 gap-2.5"
             >
-              <PlusIcon className="size-3.5" />
-              <span>Add Dept</span>
-            </button>
-          </form>
+              <input
+                required
+                placeholder="Department name"
+                value={deptForm.name}
+                onChange={(e) => setDeptForm({ ...deptForm, name: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <input
+                required
+                placeholder="Code (e.g. FIN)"
+                value={deptForm.code}
+                onChange={(e) => setDeptForm({ ...deptForm, code: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <input
+                placeholder="Cost center"
+                value={deptForm.cost_center}
+                onChange={(e) => setDeptForm({ ...deptForm, cost_center: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <button
+                type="submit"
+                disabled={createDept.isPending}
+                className="col-span-3 inline-flex items-center justify-center gap-1.5 rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] py-2 text-xs font-medium"
+              >
+                <PlusIcon className="size-3.5" />
+                Add Department
+              </button>
+            </form>
 
-          <div className="space-y-2">
-            {(deptsQ.data?.items ?? []).map((d) => (
-              <div key={d.id} className="flex items-center justify-between rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3.5 py-2.5 text-xs">
-                <span className="font-bold">{d.name}</span>
-                <span className="font-mono text-slate-500">{d.code}</span>
-              </div>
-            ))}
+            <DataTable
+              columns={[
+                { key: 'name', label: 'Department' },
+                { key: 'code', label: 'Code' },
+                { key: 'cc', label: 'Cost Center', align: 'right' },
+              ]}
+              rows={depts.map((d) => ({
+                name: <span className="font-medium">{d.name}</span>,
+                code: <span className="font-mono text-[11px]">{d.code}</span>,
+                cc: <span className="text-[#718096]">{d.cost_center || '—'}</span>,
+              }))}
+              emptyTitle="No departments created yet"
+            />
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Multi-Currency + Invitations */}
-      <div className="grid gap-5 lg:grid-cols-2">
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <GlobeAltIcon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">Multi-Currency Exchange Rates</h2>
-          </div>
+      {tab === 'currencies' && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
+          <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Multi-Currency Exchange Rates</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               createRate.mutate()
             }}
-            className="grid grid-cols-4 gap-2"
+            className="grid grid-cols-1 sm:grid-cols-4 gap-2.5"
           >
             <input
               required
+              placeholder="Base (e.g. USD)"
               value={rateForm.base_currency}
-              onChange={(e) => setRateForm({ ...rateForm, base_currency: e.target.value })}
-              placeholder="USD"
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              onChange={(e) => setRateForm({ ...rateForm, base_currency: e.target.value.toUpperCase() })}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
             />
             <input
               required
+              placeholder="Quote (e.g. KES)"
               value={rateForm.quote_currency}
-              onChange={(e) => setRateForm({ ...rateForm, quote_currency: e.target.value })}
-              placeholder="KES"
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              onChange={(e) => setRateForm({ ...rateForm, quote_currency: e.target.value.toUpperCase() })}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
             />
             <input
               required
+              type="number"
+              step="0.0001"
+              placeholder="Rate"
               value={rateForm.rate}
               onChange={(e) => setRateForm({ ...rateForm, rate: e.target.value })}
-              placeholder="129.50"
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
             />
             <button
               type="submit"
-              className="rounded-xl bg-[#0a74cc] px-3 py-2 text-xs font-bold text-white cursor-pointer"
+              disabled={createRate.isPending}
+              className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white py-2 text-xs font-medium"
             >
-              Save
+              Save FX Rate
             </button>
           </form>
-          <div className="space-y-1.5">
-            {(ratesQ.data?.items ?? []).slice(0, 5).map((r) => (
-              <div key={r.id} className="flex items-center justify-between rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs">
-                <span className="font-bold">
-                  1 {r.base_currency} = {Number(r.rate).toFixed(4)} {r.quote_currency}
-                </span>
-                <span className="text-slate-500">{r.source}</span>
-              </div>
-            ))}
-          </div>
-        </div>
 
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <ShieldCheckIcon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">Team Invitations &amp; Members</h2>
-          </div>
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              sendInvite.mutate()
-            }}
-            className="grid grid-cols-[1.4fr_1fr_auto] gap-2"
-          >
-            <input
-              type="email"
-              required
-              value={inviteForm.email}
-              onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-              placeholder="colleague@company.com"
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+          <DataTable
+            columns={[
+              { key: 'pair', label: 'Currency Pair' },
+              { key: 'rate', label: 'Exchange Rate', align: 'right' },
+              { key: 'source', label: 'Source', align: 'right' },
+            ]}
+            rows={rates.map((r) => ({
+              pair: <span className="font-mono font-semibold">{r.base_currency} &rarr; {r.quote_currency}</span>,
+              rate: <span className="tabular-nums font-semibold">{r.rate}</span>,
+              source: <StatusIndicator status="neutral" label={r.source || 'manual'} />,
+            }))}
+            emptyTitle="No exchange rates configured"
+          />
+        </div>
+      )}
+
+      {tab === 'access' && (
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Team Invitations &amp; Roles</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                sendInvite.mutate()
+              }}
+              className="flex flex-wrap gap-2"
+            >
+              <input
+                required
+                type="email"
+                placeholder="teammate@company.com"
+                value={inviteForm.email}
+                onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
+                className="flex-1 min-w-[180px] rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              />
+              <select
+                value={inviteForm.role}
+                onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              >
+                <option value="BUSINESS_ADMIN">Business Admin</option>
+                <option value="BUSINESS_MANAGER">Business Manager</option>
+                <option value="BUSINESS_STAFF">Business Staff</option>
+              </select>
+              <button
+                type="submit"
+                disabled={sendInvite.isPending}
+                className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-4 py-2 text-xs font-medium"
+              >
+                Send Invite
+              </button>
+            </form>
+
+            <DataTable
+              columns={[
+                { key: 'email', label: 'Invitee' },
+                { key: 'role', label: 'Role' },
+                { key: 'status', label: 'Status', align: 'right' },
+              ]}
+              rows={invites.map((inv) => ({
+                email: <span className="font-medium">{inv.email}</span>,
+                role: <span className="font-mono text-[10px]">{inv.role}</span>,
+                status: (
+                  <StatusIndicator
+                    status={inv.status === 'ACCEPTED' ? 'success' : 'warning'}
+                    label={inv.status}
+                  />
+                ),
+              }))}
+              emptyTitle="No pending invitations"
             />
-            <select
-              value={inviteForm.role}
-              onChange={(e) => setInviteForm({ ...inviteForm, role: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs font-semibold outline-none"
-            >
-              <option value="BUSINESS_ADMIN">Admin</option>
-              <option value="BUSINESS_MANAGER">Manager</option>
-              <option value="SALES">Sales</option>
-              <option value="STAFF">Staff</option>
-            </select>
-            <button type="submit" className="rounded-xl bg-[#111315] dark:bg-[#0a74cc] px-4 py-2 text-xs font-bold text-white cursor-pointer">
-              Invite
-            </button>
-          </form>
-          <div className="space-y-1.5 text-xs">
-            {(membersQ.data?.items ?? []).map((m) => (
-              <div key={m.id} className="flex items-center justify-between rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2">
-                <div>
-                  <span className="font-bold">{m.full_name}</span>{' '}
-                  <span className="text-slate-500">({m.email})</span>
-                </div>
-                <span className="rounded-full bg-white dark:bg-white/10 px-2.5 py-0.5 text-[10px] font-bold">{m.role}</span>
-              </div>
-            ))}
-            {(invitesQ.data?.items ?? []).slice(0, 4).map((inv) => (
-              <div key={inv.id} className="flex items-center justify-between rounded-xl border border-dashed border-slate-300 dark:border-white/15 px-3 py-2">
-                <span>{inv.email}</span>
-                <span className="text-[10px] font-bold uppercase text-[#0a74cc]">{inv.status}</span>
-              </div>
-            ))}
+          </div>
+
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Active Members</h2>
+            <DataTable
+              columns={[
+                { key: 'member', label: 'User' },
+                { key: 'role', label: 'Role' },
+                { key: 'scope', label: 'RBAC Scope', align: 'right' },
+              ]}
+              rows={members.map((m) => ({
+                member: (
+                  <div>
+                    <p className="font-medium">{m.full_name || m.email}</p>
+                    <p className="text-[11px] text-[#718096]">{m.email}</p>
+                  </div>
+                ),
+                role: <StatusIndicator status="neutral" label={m.role} />,
+                scope: (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScopeMember(m)
+                      setScopeBranchId(m.branch_id || '')
+                      setScopeDeptId(m.department_id || '')
+                      setScopeModules(m.allowed_modules || ALL_MODULES)
+                    }}
+                    className="rounded border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1 text-[11px] font-medium hover:border-[#0095D4]"
+                  >
+                    Configure Scope
+                  </button>
+                ),
+              }))}
+              emptyTitle="No active members"
+            />
           </div>
         </div>
-      </div>
+      )}
 
-      {/* Audit Trail */}
-      <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6">
-        <h2 className="text-base font-bold mb-3">Security &amp; Organization Audit Trail</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-white/10 text-slate-500">
-                <th className="py-2">Action</th>
-                <th className="py-2">Target</th>
-                <th className="py-2">Timestamp</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-              {(auditQ.data?.items ?? []).map((a) => (
-                <tr key={a.id}>
-                  <td className="py-2.5 font-mono font-semibold text-[#0a74cc] dark:text-[#7fb7ff]">{a.action}</td>
-                  <td className="py-2.5">{a.target_type}</td>
-                  <td className="py-2.5 text-slate-500">{a.created_at ? fmtDate(a.created_at) : '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      {tab === 'audit' && (
+        <DataTable
+          columns={[
+            { key: 'action', label: 'Action' },
+            { key: 'resource', label: 'Resource' },
+            { key: 'timestamp', label: 'Timestamp', align: 'right' },
+          ]}
+          rows={auditLogs.map((a) => ({
+            action: <span className="font-mono text-[11px] font-semibold">{a.action}</span>,
+            resource: <span className="text-[#718096]">{a.resource_type} {a.resource_id ? `(${String(a.resource_id).slice(0, 8)})` : ''}</span>,
+            timestamp: <span className="text-[11px] text-[#718096]">{fmtDate(a.created_at)}</span>,
+          }))}
+          emptyTitle="No audit events recorded"
+        />
+      )}
+
+      <ConfigurationDrawer
+        open={Boolean(scopeMember)}
+        title={scopeMember ? `RBAC Scope — ${scopeMember.full_name || scopeMember.email}` : 'RBAC Scope'}
+        subtitle="Restrict member access to specific branches, departments, and intelligence modules."
+        onClose={() => setScopeMember(null)}
+      >
+        {scopeMember && (
+          <div className="space-y-4 text-xs">
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#718096]">Branch Restriction</label>
+              <select
+                value={scopeBranchId}
+                onChange={(e) => setScopeBranchId(e.target.value)}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-2"
+              >
+                <option value="">All Branches</option>
+                {branches.map((b) => (
+                  <option key={b.id} value={b.id}>{b.name} ({b.code})</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#718096]">Department Restriction</label>
+              <select
+                value={scopeDeptId}
+                onChange={(e) => setScopeDeptId(e.target.value)}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-2"
+              >
+                <option value="">All Departments</option>
+                {depts.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name} ({d.code})</option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-[#718096]">Allowed Modules</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                {ALL_MODULES.map((mod) => {
+                  const checked = scopeModules.includes(mod)
+                  return (
+                    <label key={mod} className="flex items-center gap-2 rounded border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1.5">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() =>
+                          setScopeModules((prev) => (checked ? prev.filter((x) => x !== mod) : [...prev, mod]))
+                        }
+                      />
+                      <span className="capitalize">{mod.replace('_', ' ')}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => saveScopeMut.mutate()}
+              disabled={saveScopeMut.isPending}
+              className="w-full rounded-md bg-[#0095D4] text-white py-2 font-semibold"
+            >
+              Save RBAC Scope
+            </button>
+          </div>
+        )}
+      </ConfigurationDrawer>
     </div>
   )
 }

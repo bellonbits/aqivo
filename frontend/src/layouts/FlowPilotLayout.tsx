@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Squares2X2Icon,
   BoltIcon,
@@ -23,7 +23,6 @@ import {
   ArrowLeftIcon,
   SunIcon,
   MoonIcon,
-  SparklesIcon,
   Bars3Icon,
   XMarkIcon,
 } from '@heroicons/react/24/outline'
@@ -57,6 +56,7 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Operations',
     items: [
       { to: '/flowpilot/runs', label: 'Runs & Logs', Icon: ClockIcon },
+      { to: '/flowpilot/analytics', label: 'Analytics', Icon: ChartBarIcon },
       { to: '/flowpilot/exceptions', label: 'Exceptions', Icon: ExclamationTriangleIcon },
       { to: '/flowpilot/connectors', label: 'Connectors', Icon: LinkIcon },
       { to: '/flowpilot/data-sources', label: 'Data Sources', Icon: CircleStackIcon },
@@ -81,6 +81,7 @@ const SEARCH_ITEMS = [
   { group: 'Runs', label: 'Customer Operations Queue', meta: 'Live', to: '/flowpilot/customer-ops', Icon: PlayCircleIcon },
   { group: 'Runs', label: 'Invoice Exceptions & PO Match', meta: 'Live', to: '/flowpilot/invoice-ops', Icon: PlayCircleIcon },
   { group: 'Pages', label: 'Review Queue', meta: 'Approvals', to: '/flowpilot/approvals', Icon: ClipboardDocumentCheckIcon },
+  { group: 'Pages', label: 'Operational Analytics', meta: 'Metrics & Outbox', to: '/flowpilot/analytics', Icon: ChartBarIcon },
   { group: 'Pages', label: 'AI Configuration & Policies', meta: 'Settings', to: '/flowpilot/settings', Icon: CpuChipIcon },
   { group: 'Pages', label: 'Audit Log', meta: 'Compliance', to: '/flowpilot/audit', Icon: DocumentTextIcon },
 ]
@@ -138,6 +139,7 @@ function getBreadcrumb(pathname: string): string {
   if (pathname.includes('approvals')) return 'Review Queue'
   if (pathname.includes('invoice-ops')) return 'Invoice Ops'
   if (pathname.includes('runs')) return 'Runs & Logs'
+  if (pathname.includes('analytics')) return 'Analytics'
   if (pathname.includes('exceptions')) return 'Exceptions'
   if (pathname.includes('connectors')) return 'Connectors'
   if (pathname.includes('data-sources')) return 'Data Sources'
@@ -151,14 +153,16 @@ function getBreadcrumb(pathname: string): string {
 
 export default function FlowPilotLayout() {
   const { theme, toggleTheme } = useTheme()
-  const { me } = useAuth()
+  const { me, loading } = useAuth()
   const loc = useLocation()
   const navigate = useNavigate()
   const isDark = theme === 'dark'
+  const hasProductToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_flowpilot-ai'))
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
-  const [activeWorkspace, setActiveWorkspace] = useState('FlowPilot AI')
+  const [activeWorkspace, setActiveWorkspace] = useState('Aqivo Automate')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchOpen, setSearchOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
@@ -172,8 +176,8 @@ export default function FlowPilotLayout() {
   const workspaces = useMemo(() => {
     const bizName = me?.memberships?.[0]?.business_name
     const list = [
-      { name: 'FlowPilot AI', badge: null as number | null },
-      { name: bizName && bizName !== 'FlowPilot AI' ? bizName : 'Northwind Ops', badge: 12 },
+      { name: 'Aqivo Automate', badge: null as number | null },
+      { name: bizName && bizName !== 'Aqivo Automate' ? bizName : 'Northwind Ops', badge: 12 },
       { name: 'Acme Sandbox', badge: null as number | null },
     ]
     return list
@@ -353,9 +357,7 @@ export default function FlowPilotLayout() {
           className="flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-left transition hover:bg-slate-200/70 dark:hover:bg-white/5"
         >
           <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-[#1d7afc] text-white shadow-sm">
-              <SparklesIcon className="size-4" />
-            </div>
+            <img src="/brand/aqivo-mark.png" alt="Aqivo" className="size-7 shrink-0 object-contain" />
             <span className="truncate text-[13px] font-semibold text-slate-900 dark:text-white">
               {activeWorkspace}
             </span>
@@ -462,30 +464,49 @@ export default function FlowPilotLayout() {
       </nav>
 
       {/* Footer */}
-      <div className="border-t border-slate-200/80 dark:border-white/10 px-3 py-2.5 space-y-1">
+      <div className="border-t border-slate-200/80 dark:border-white/10 px-3 py-3 space-y-2">
         <button
           type="button"
           onClick={toggleTheme}
-          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/5"
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
         >
-          {isDark ? <SunIcon className="size-4 text-slate-400" /> : <MoonIcon className="size-4 text-slate-400" />}
-          <span>{isDark ? 'Light mode' : 'Dark mode'}</span>
+          {isDark ? <SunIcon className="size-4 shrink-0 text-slate-400" /> : <MoonIcon className="size-4 shrink-0 text-slate-400" />}
+          <span className="truncate">{isDark ? 'Light mode' : 'Dark mode'}</span>
         </button>
         <Link
-          to="/dashboard"
-          className="flex items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-200/60 dark:hover:bg-white/5"
+          to={me ? '/dashboard' : '/'}
+          className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
         >
-          <ArrowLeftIcon className="size-4 text-slate-400" />
-          <span>Back to Aqivo</span>
+          <ArrowLeftIcon className="size-4 shrink-0 text-slate-400" />
+          <span className="truncate">Back to Aqivo</span>
         </Link>
+        <button
+          type="button"
+          onClick={() => {
+            localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
+            navigate('/flowpilot/auth')
+          }}
+          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d7afc] px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-[#1668db] transition"
+        >
+          <ArrowLeftIcon className="size-4 shrink-0 text-white/90" />
+          <span className="truncate">Login / Register</span>
+        </button>
       </div>
     </div>
   )
 
+  if (!loading && !me && !hasProductToken) {
+    return <Navigate to="/flowpilot/auth" replace />
+  }
+
   return (
     <div className="min-h-screen w-full bg-[#f7f8fa] dark:bg-[#080d1a] text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar */}
-      <aside className="hidden md:flex w-60 shrink-0 flex-col bg-[#f4f5f7] dark:bg-[#0b1120] border-r border-slate-200/80 dark:border-white/10">
+      <aside
+        className={`hidden md:flex shrink-0 flex-col bg-[#f4f5f7] dark:bg-[#0b1120] border-r border-slate-200/80 dark:border-white/10 transition-all duration-200 ${
+          sidebarCollapsed ? 'w-16 overflow-hidden' : 'w-60'
+        }`}
+      >
         {sidebarContent}
       </aside>
 
@@ -515,6 +536,15 @@ export default function FlowPilotLayout() {
           className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-slate-200/80 dark:border-white/10 bg-white/95 dark:bg-[#0e1629]/95 backdrop-blur-sm px-4 sm:px-6 py-2.5"
         >
           <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              onClick={() => setSidebarCollapsed((c) => !c)}
+              className="hidden md:inline-flex rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5"
+              title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+              aria-label="Toggle sidebar"
+            >
+              <Bars3Icon className="size-4" />
+            </button>
             <button
               type="button"
               onClick={() => setMobileNavOpen(true)}
@@ -695,7 +725,7 @@ export default function FlowPilotLayout() {
                     </span>
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed mb-2.5">
-                    Exposes FlowPilot AI actions via{' '}
+                    Exposes Aqivo Automate actions via{' '}
                     <code className="rounded bg-slate-100 dark:bg-white/10 px-1 py-0.5 text-[10px]">
                       document.modelContext
                     </code>{' '}

@@ -16,6 +16,12 @@ const Solutions = lazy(() => import('@/pages/Solutions'))
 const ServicesPage = lazy(() => import('@/pages/Services'))
 const ProductsPage = lazy(() => import('@/pages/Products'))
 const ProductDetailPage = lazy(() => import('@/pages/ProductDetail'))
+const ProductAuthPage = lazy(() => import('@/pages/ProductAuth'))
+const StoreAuthPage = lazy(() => import('@/pages/auth-products/StoreAuthPage'))
+const UnitflowAuthPage = lazy(() => import('@/pages/auth-products/UnitflowAuthPage'))
+const AnalyticsAuthPage = lazy(() => import('@/pages/auth-products/AnalyticsAuthPage'))
+const FlowPilotAuthPage = lazy(() => import('@/pages/auth-products/FlowPilotAuthPage'))
+const VoiceAuthPage = lazy(() => import('@/pages/auth-products/VoiceAuthPage'))
 const FreeToolsPage = lazy(() => import('@/pages/FreeTools'))
 const IndustriesPage = lazy(() => import('@/pages/Industries'))
 const InsightsPage = lazy(() => import('@/pages/Insights'))
@@ -54,12 +60,16 @@ const FinancialIntelligencePage = page(() => import('@/pages/analytics-suite/Fin
 const CommercialIntelligencePage = page(() => import('@/pages/analytics-suite/CommercialIntelligencePage'))
 const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/ForecastReportsAiPage'))
 const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
+const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage'))
+const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
+const AdvancedAnalyticsPage = page(() => import('@/pages/analytics-suite/AdvancedAnalyticsPage'))
 const FlowPilotLayout = lazy(() => import('@/layouts/FlowPilotLayout'))
 const FlowPilotOverview = page(() => import('@/pages/flowpilot/FlowPilotOverview'))
 const CustomerOpsPage = page(() => import('@/pages/flowpilot/CustomerOpsPage'))
 const InvoiceOpsPage = page(() => import('@/pages/flowpilot/InvoiceOpsPage'))
 const ApprovalsPage = page(() => import('@/pages/flowpilot/ApprovalsPage'))
 const AutomationsIntegrationsPage = page(() => import('@/pages/flowpilot/AutomationsIntegrationsPage'))
+const FlowPilotAnalyticsPage = page(() => import('@/pages/flowpilot/FlowPilotAnalyticsPage'))
 const FlowPilotSettingsPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotSettingsPage })))
 const FlowPilotAuditPage = lazy(() => import('@/pages/flowpilot/FlowPilotSettingsAuditPage').then((m) => ({ default: m.FlowPilotAuditPage })))
 const TemplatesPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.TemplatesPage })))
@@ -71,6 +81,26 @@ const TeamPermissionsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminP
 const NotificationsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.NotificationsPage })))
 const UsageBillingPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.UsageBillingPage })))
 const SystemSettingsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.SystemSettingsPage })))
+const VoiceLayout = lazy(() => import('@/layouts/VoiceLayout'))
+const VoiceDashboard = page(() => import('@/pages/voice/VoiceDashboard'))
+const VoiceAnalyticsPage = page(() => import('@/pages/voice/VoiceAnalyticsPage'))
+const VoiceOnboardingPage = page(() => import('@/pages/voice/VoiceOnboardingPage'))
+const VoiceAgentsPage = page(() => import('@/pages/voice/VoiceAgentsPage'))
+const VoiceNumbersPage = page(() => import('@/pages/voice/VoiceNumbersPage'))
+const VoiceKnowledgePage = page(() => import('@/pages/voice/VoiceKnowledgePage'))
+const VoiceIntegrationsPage = page(() => import('@/pages/voice/VoiceIntegrationsPage'))
+const VoiceConversationsPage = page(() => import('@/pages/voice/VoiceConversationsPage'))
+const VoiceSettingsPage = page(() => import('@/pages/voice/VoiceSettingsPage'))
+const VoiceTeamPage = page(() => import('@/pages/voice/VoiceTeamPage'))
+const VoiceBillingPage = page(() => import('@/pages/voice/VoiceBillingPage'))
+const VoiceAuditLogsPage = page(() => import('@/pages/voice/VoiceAuditLogsPage'))
+const VoicePlatformPage = page(() => import('@/pages/voice/VoicePlatformPage'))
+const VoiceLiveMonitorPage = page(() => import('@/pages/voice/VoiceLiveMonitorPage'))
+const VoiceTransfersPage = page(() => import('@/pages/voice/VoiceTransfersPage'))
+const VoiceCallLogsPage = page(() => import('@/pages/voice/VoiceCallLogsPage'))
+const VoiceSchedulesPage = page(() => import('@/pages/voice/VoiceSchedulesPage'))
+const VoiceCallsPage = lazy(() => import('@/pages/voice/VoiceCallsCampaignsPage').then((m) => ({ default: m.VoiceCallsPage })))
+const VoiceCampaignsPage = lazy(() => import('@/pages/voice/VoiceCallsCampaignsPage').then((m) => ({ default: m.VoiceCampaignsPage })))
 const adm = <K extends string>(k: K) => lazy(() => import('@/pages/admin/Admin').then((m) => ({ default: (m as unknown as Record<K, React.ComponentType>)[k] })))
 const AdminDashboard = adm('AdminDashboard'), AdminBusinesses = adm('AdminBusinesses'), AdminNewBusiness = adm('AdminNewBusiness'), AdminBusinessDetail = adm('AdminBusinessDetail'),
   AdminSales = adm('AdminSales'), AdminSupport = adm('AdminSupport'), AdminPlans = adm('AdminPlans'), AdminAudit = adm('AdminAudit'),
@@ -114,6 +144,17 @@ export default function App() {
                 <Route path="/services" element={<PublicLayout><ServicesPage /></PublicLayout>} />
                 <Route path="/products" element={<PublicLayout><ProductsPage /></PublicLayout>} />
                 <Route path="/products/:slug" element={<PublicLayout><ProductDetailPage /></PublicLayout>} />
+                <Route path="/store/auth" element={<StoreAuthPage />} />
+                <Route path="/products/aqivo-store/auth" element={<StoreAuthPage />} />
+                <Route path="/unitflow/auth" element={<UnitflowAuthPage />} />
+                <Route path="/products/unitflow/auth" element={<UnitflowAuthPage />} />
+                <Route path="/analytics-suite/auth" element={<AnalyticsAuthPage />} />
+                <Route path="/products/aqivo-analytics/auth" element={<AnalyticsAuthPage />} />
+                <Route path="/flowpilot/auth" element={<FlowPilotAuthPage />} />
+                <Route path="/products/flowpilot-ai/auth" element={<FlowPilotAuthPage />} />
+                <Route path="/voice/auth" element={<VoiceAuthPage />} />
+                <Route path="/products/aqivo-voice/auth" element={<VoiceAuthPage />} />
+                <Route path="/products/:slug/auth" element={<ProductAuthPage />} />
                 <Route path="/tools" element={<PublicLayout><FreeToolsPage /></PublicLayout>} />
                 <Route path="/industries" element={<PublicLayout><IndustriesPage /></PublicLayout>} />
                 <Route path="/insights" element={<PublicLayout><InsightsPage /></PublicLayout>} />
@@ -158,6 +199,9 @@ export default function App() {
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />
                   <Route path="ingestion" element={<DataIngestionPage />} />
+                  <Route path="pipelines" element={<PipelinesPage />} />
+                  <Route path="bi" element={<BiExplorerPage />} />
+                  <Route path="advanced" element={<AdvancedAnalyticsPage />} />
                 </Route>
                 <Route path="/flowpilot" element={<FlowPilotLayout />}>
                   <Route index element={<FlowPilotOverview />} />
@@ -177,6 +221,28 @@ export default function App() {
                   <Route path="audit" element={<FlowPilotAuditPage />} />
                   <Route path="settings" element={<SystemSettingsPage />} />
                   <Route path="automations" element={<AutomationsIntegrationsPage />} />
+                  <Route path="analytics" element={<FlowPilotAnalyticsPage />} />
+                </Route>
+                <Route path="/voice" element={<VoiceLayout />}>
+                  <Route index element={<VoiceDashboard />} />
+                  <Route path="onboarding" element={<VoiceOnboardingPage />} />
+                  <Route path="agents" element={<VoiceAgentsPage />} />
+                  <Route path="calls" element={<VoiceCallsPage />} />
+                  <Route path="campaigns" element={<VoiceCampaignsPage />} />
+                  <Route path="numbers" element={<VoiceNumbersPage />} />
+                  <Route path="conversations" element={<VoiceConversationsPage />} />
+                  <Route path="knowledge" element={<VoiceKnowledgePage />} />
+                  <Route path="integrations" element={<VoiceIntegrationsPage />} />
+                  <Route path="analytics" element={<VoiceAnalyticsPage />} />
+                  <Route path="live" element={<VoiceLiveMonitorPage />} />
+                  <Route path="transfers" element={<VoiceTransfersPage />} />
+                  <Route path="logs" element={<VoiceCallLogsPage />} />
+                  <Route path="schedules" element={<VoiceSchedulesPage />} />
+                  <Route path="team" element={<VoiceTeamPage />} />
+                  <Route path="billing" element={<VoiceBillingPage />} />
+                  <Route path="audit" element={<VoiceAuditLogsPage />} />
+                  <Route path="platform" element={<VoicePlatformPage />} />
+                  <Route path="settings" element={<VoiceSettingsPage />} />
                 </Route>
                 <Route path="/admin" element={<AdminLayout />}>
                   <Route index element={<AdminDashboard />} />

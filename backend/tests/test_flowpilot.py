@@ -174,3 +174,96 @@ def test_flowpilot_invoice_extraction_po_match_duplicate_and_overview(make_owner
     assert ov["kpis"]["total_invoices_processed"] == 2
     assert ov["kpis"]["invoice_discrepancies"] == 1
     assert ov["kpis"]["ai_executions"] >= 2
+
+
+def test_flowpilot_workflow_execution_integration_health_and_analytics(make_owner):
+    owner_a = make_owner("fp_wf_a@example.com", "Alice WF", "Automate Alpha")
+    owner_b = make_owner("fp_wf_b@example.com", "Bob WF", "Automate Beta")
+
+    # 1. Create workflow + execute idempotently
+    wf = owner_a.post(
+        "/api/v1/flowpilot/workflows",
+        json={"name": "Refund Gate", "trigger_type": "EMAIL_RECEIVED", "requires_approval": True},
+    )
+    assert wf.status_code == 201
+    wf_id = wf.json()["id"]
+
+    ex1 = owner_a.post(f"/api/v1/flowpilot/workflows/{wf_id}/execute", json={"idempotency_key": "idem-1"})
+    assert ex1.status_code == 201
+    assert ex1.json()["status"] == "AWAITING_APPROVAL"
+    assert ex1.json()["idempotent_replay"] is False
+
+    ex2 = owner_a.post(f"/api/v1/flowpilot/workflows/{wf_id}/execute", json={"idempotency_key": "idem-1"})
+    assert ex2.status_code == 201
+    assert ex2.json()["idempotent_replay"] is True
+    assert ex2.json()["id"] == ex1.json()["id"]
+
+    # 2. Cross-tenant isolation on workflow execution & integration health
+    assert owner_b.post(f"/api/v1/flowpilot/workflows/{wf_id}/execute", json={}).status_code == 404
+
+    # 3. Pause workflow blocks execution
+    assert owner_a.patch(f"/api/v1/flowpilot/workflows/{wf_id}", json={"is_active": False}).status_code == 200
+    assert owner_a.post(f"/api/v1/flowpilot/workflows/{wf_id}/execute", json={}).status_code == 400
+
+    # 4. Integration health check + soft-delete
+    integ = owner_a.post(
+        "/api/v1/flowpilot/integrations",
+        json={"name": "Shopify", "provider": "SHOPIFY", "category": "COMMERCE", "credentials": {"api_key": "shpat_123"}},
+    )
+    assert integ.status_code == 201
+    integ_id = integ.json()["id"]
+
+    hc = owner_a.post(f"/api/v1/flowpilot/integrations/{integ_id}/health")
+    assert hc.status_code == 200
+    assert hc.json()["healthy"] is True
+
+    assert owner_b.post(f"/api/v1/flowpilot/integrations/{integ_id}/health").status_code == 404
+    assert owner_a.delete(f"/api/v1/flowpilot/integrations/{integ_id}").status_code == 204
+
+    # 5. Operational analytics reflects real persisted counts
+    ana = owner_a.get("/api/v1/flowpilot/analytics")
+    assert ana.status_code == 200
+    assert ana.json()["workflow_executions"] >= 1
+
+    # 6. Phase 4 Adapter Sync (AWAITING_CREDENTIALS vs CONNECTED) + Phase 3 Outbox Dispatch
+    uncred = owner_a.post(
+        "/api/v1/flowpilot/integrations",
+        json={"name": "Outlook Support", "provider": "OUTLOOK", "category": "INBOX", "credentials": {}},
+    )
+    assert uncred.status_code == 201
+    sync_uncred = owner_a.post(f"/api/v1/flowpilot/integrations/{uncred.json()['id']}/sync")
+    assert sync_uncred.status_code == 200
+    assert sync_uncred.json()["status"] == "AWAITING_CREDENTIALS"
+
+    cred = owner_a.post(
+        "/api/v1/flowpilot/integrations",
+        json={"name": "NetSuite ERP", "provider": "ACCOUNTING", "category": "ACCOUNTING", "credentials": {"api_key": "ns_key_1"}},
+    )
+    assert cred.status_code == 201
+    sync_cred = owner_a.post(f"/api/v1/flowpilot/integrations/{cred.json()['id']}/sync")
+    assert sync_cred.status_code == 200
+    assert sync_cred.json()["status"] == "SYNCED"
+
+    # Outbox list & dispatch
+    assert owner_a.get("/api/v1/flowpilot/outbox").status_code == 200
+    disp = owner_a.post("/api/v1/flowpilot/outbox/dispatch")
+    assert disp.status_code == 200
+    assert "dispatched" in disp.json()
+
+    # 7. Phase 5 & 6: API Keys, Billing Limits & Resilience Health
+    k_res = owner_a.post("/api/v1/flowpilot/api-keys", json={"name": "ERP Webhook"})
+    assert k_res.status_code == 201
+    k_id = k_res.json()["id"]
+    assert k_res.json()["raw_key"].startswith("aqv_fp_")
+    assert len(owner_b.get("/api/v1/flowpilot/api-keys").json()["items"]) == 0
+    assert owner_b.delete(f"/api/v1/flowpilot/api-keys/{k_id}").status_code == 404
+    assert owner_a.delete(f"/api/v1/flowpilot/api-keys/{k_id}").status_code == 204
+
+    bill = owner_a.get("/api/v1/flowpilot/billing")
+    assert bill.status_code == 200
+    assert "cases_limit" in bill.json()["usage"]
+
+    hlth = owner_a.get("/api/v1/flowpilot/health")
+    assert hlth.status_code == 200
+    assert hlth.json()["status"] == "ok"
+    assert "GMAIL" in hlth.json()["circuit_breakers"]

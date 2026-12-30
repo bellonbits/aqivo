@@ -4,12 +4,26 @@ import {
   ArrowUpTrayIcon,
   CircleStackIcon,
   ArrowPathIcon,
-  ExclamationTriangleIcon,
-  CheckCircleIcon,
+  MagnifyingGlassIcon,
+  TrashIcon,
+  BoltIcon,
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate, money } from '@/lib/format'
+import {
+  PageHeader,
+  MetricCard,
+  DataTable,
+  StatusIndicator,
+} from '@/components/analytics/AnalyticsUI'
+
+interface SchemaCol {
+  column: string
+  inferred_type: string
+  non_null_count: number
+  sample: string
+}
 
 export default function DataIngestionPage() {
   const qc = useQueryClient()
@@ -17,12 +31,39 @@ export default function DataIngestionPage() {
 
   const [file, setFile] = useState<File | null>(null)
   const [recordType, setRecordType] = useState('REVENUE')
-  const [srcForm, setSrcForm] = useState({ name: '', connector_type: 'REST_API', url: '' })
+  const [fileSchema, setFileSchema] = useState<{ filename: string; total_rows: number; columns: SchemaCol[] } | null>(null)
+
+  const [srcForm, setSrcForm] = useState({
+    name: '',
+    connector_type: 'REST_API',
+    url: '',
+    dsn: '',
+    query: 'SELECT occurred_at, amount, currency, category, description FROM transactions LIMIT 500',
+    schedule_cron: '',
+  })
+
+  const [inspectedSchema, setInspectedSchema] = useState<{
+    title: string
+    columns: SchemaCol[]
+  } | null>(null)
 
   const connectorsQ = useQuery({ queryKey: ['ingestion-connectors'], queryFn: () => api.get<{ items: any[] }>('/ingestion/connectors') })
   const sourcesQ = useQuery({ queryKey: ['ingestion-sources'], queryFn: () => api.get<{ items: any[] }>('/ingestion/sources') })
   const jobsQ = useQuery({ queryKey: ['ingestion-jobs'], queryFn: () => api.get<{ items: any[] }>('/ingestion/jobs') })
   const recordsQ = useQuery({ queryKey: ['ingestion-records'], queryFn: () => api.get<{ items: any[] }>('/ingestion/records', { limit: 25 }) })
+
+  const inspectFileMut = useMutation({
+    mutationFn: async (selected: File) => {
+      const fd = new FormData()
+      fd.append('file', selected)
+      return api.upload<{ filename: string; total_rows: number; columns: SchemaCol[] }>('/ingestion/discover-file-schema', fd)
+    },
+    onSuccess: (res) => {
+      setFileSchema(res)
+      toast.ok(`Detected ${res.columns.length} columns across ${res.total_rows} rows`)
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
 
   const uploadMut = useMutation({
     mutationFn: async () => {
@@ -35,6 +76,7 @@ export default function DataIngestionPage() {
     onSuccess: (res) => {
       toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
       setFile(null)
+      setFileSchema(null)
       void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
       void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
     },
@@ -42,17 +84,44 @@ export default function DataIngestionPage() {
   })
 
   const createSrcMut = useMutation({
-    mutationFn: () =>
-      api.post('/ingestion/sources', {
+    mutationFn: () => {
+      const config: Record<string, string> = {}
+      if (srcForm.connector_type === 'REST_API' && srcForm.url) config.url = srcForm.url
+      if (srcForm.connector_type === 'POSTGRESQL') {
+        config.dsn = srcForm.dsn
+        config.query = srcForm.query
+      }
+      if (srcForm.connector_type === 'MYSQL') {
+        config.host = srcForm.url
+        config.query = srcForm.query
+      }
+      return api.post('/ingestion/sources', {
         name: srcForm.name,
         connector_type: srcForm.connector_type,
-        config: srcForm.url ? { url: srcForm.url } : {},
-      }),
+        schedule_cron: srcForm.schedule_cron || null,
+        config,
+      })
+    },
     onSuccess: () => {
       toast.ok('Data connector registered')
-      setSrcForm({ name: '', connector_type: 'REST_API', url: '' })
+      setSrcForm((s) => ({ ...s, name: '', url: '', dsn: '', schedule_cron: '' }))
       void qc.invalidateQueries({ queryKey: ['ingestion-sources'] })
     },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const testMut = useMutation({
+    mutationFn: (id: string) => api.post<{ ok: boolean; message: string }>(`/ingestion/sources/${id}/test`),
+    onSuccess: (res) => {
+      if (res.ok) toast.ok(res.message)
+      else toast.err(res.message)
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const schemaMut = useMutation({
+    mutationFn: (src: any) => api.get<{ columns: SchemaCol[] }>(`/ingestion/sources/${src.id}/schema`).then((r) => ({ title: src.name, columns: r.columns })),
+    onSuccess: (res) => setInspectedSchema(res),
     onError: (e: Error) => toast.err(e.message),
   })
 
@@ -67,189 +136,380 @@ export default function DataIngestionPage() {
     onError: (e: Error) => toast.err(e.message),
   })
 
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => api.del(`/ingestion/sources/${id}`),
+    onSuccess: () => {
+      toast.ok('Connector removed')
+      void qc.invalidateQueries({ queryKey: ['ingestion-sources'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const connectors = connectorsQ.data?.items ?? []
+  const sources = sourcesQ.data?.items ?? []
+  const jobs = jobsQ.data?.items ?? []
+  const records = recordsQ.data?.items ?? []
+
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Data Integration &amp; ETL Engine</h1>
-        <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-          Import CSV/Excel datasets, configure connectors, detect duplicates, and monitor synchronization health.
-        </p>
+    <div className="space-y-5">
+      <PageHeader
+        title="Data Connectivity & Ingestion"
+        description="Connect databases, REST APIs, and CSV/Excel files with automated schema discovery, deduplication, and job monitoring."
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard label="Connector Types" value={connectors.length || 5} comparison="CSV, Excel, Postgres, MySQL, REST" />
+        <MetricCard label="Configured Sources" value={sources.length} comparison={`${sources.filter((s) => s.status === 'ACTIVE').length} active`} />
+        <MetricCard label="Import Jobs" value={jobs.length} comparison={`${jobs.filter((j) => j.status === 'FAILED').length} failed`} />
+        <MetricCard label="Ingested Records" value={records.length} comparison="Latest batch preview" status="positive" />
       </div>
 
-      {/* Upload + New Connector */}
+      {/* Connector Marketplace Cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        {(connectors.length
+          ? connectors
+          : [
+              { connector_type: 'CSV', display_name: 'CSV File Import' },
+              { connector_type: 'EXCEL', display_name: 'Excel (.xlsx) Import' },
+              { connector_type: 'REST_API', display_name: 'REST API Integration' },
+              { connector_type: 'POSTGRESQL', display_name: 'PostgreSQL Connection' },
+              { connector_type: 'MYSQL', display_name: 'MySQL Connection' },
+            ]
+        ).map((c) => {
+          const selected = srcForm.connector_type === c.connector_type
+          return (
+            <button
+              key={c.connector_type}
+              type="button"
+              onClick={() => {
+                if (c.connector_type !== 'CSV' && c.connector_type !== 'EXCEL') {
+                  setSrcForm((s) => ({ ...s, connector_type: c.connector_type }))
+                }
+              }}
+              className={`text-left rounded-lg border p-3.5 transition-colors ${
+                selected
+                  ? 'border-[#0095D4] bg-[#00BFFF]/5 dark:bg-[#00BFFF]/10'
+                  : 'border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] hover:border-[#0095D4]/50'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <CircleStackIcon className="size-4 text-[#0095D4]" />
+                <span className="font-mono text-[10px] font-semibold text-[#718096]">{c.connector_type}</span>
+              </div>
+              <p className="mt-2 text-xs font-semibold text-[#172033] dark:text-white">{c.display_name}</p>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Upload + Guided Connector Form */}
       <div className="grid gap-5 lg:grid-cols-2">
-        {/* CSV / Excel Upload */}
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
-          <div className="flex items-center gap-2">
-            <ArrowUpTrayIcon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">CSV / Excel (.xlsx) Import</h2>
+        {/* CSV / Excel Upload + Schema Discovery */}
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ArrowUpTrayIcon className="size-4 text-[#0095D4]" />
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">CSV / Excel (.xlsx) Import</h2>
+            </div>
+            <span className="text-[11px] text-[#718096]">Max 10 MB</span>
           </div>
-          <p className="text-xs text-slate-500">
-            Columns auto-mapped: <span className="font-mono">date, amount, currency, record_type, category, description, external_id</span>.
+          <p className="text-[11px] text-[#718096]">
+            Auto-mapped fields: <span className="font-mono">date, amount, currency, record_type, category, description, external_id</span>
           </p>
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <div className="grid gap-2.5 sm:grid-cols-[1fr_auto]">
             <input
               type="file"
               accept=".csv,.xlsx"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs"
+              onChange={(e) => {
+                const picked = e.target.files?.[0] ?? null
+                setFile(picked)
+                setFileSchema(null)
+                if (picked) inspectFileMut.mutate(picked)
+              }}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs"
             />
             <select
               value={recordType}
               onChange={(e) => setRecordType(e.target.value)}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs font-semibold outline-none"
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs font-medium outline-none"
             >
-              <option value="REVENUE">Default: REVENUE</option>
-              <option value="EXPENSE">Default: EXPENSE</option>
-              <option value="INVOICE">Default: INVOICE</option>
-              <option value="TRANSACTION">Default: TRANSACTION</option>
+              <option value="REVENUE">REVENUE</option>
+              <option value="EXPENSE">EXPENSE</option>
+              <option value="TRANSACTION">TRANSACTION</option>
+              <option value="INVOICE">INVOICE</option>
             </select>
           </div>
+
+          {fileSchema && (
+            <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-2">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold">Schema Preview: {fileSchema.filename}</span>
+                <span className="text-[#718096]">{fileSchema.total_rows} rows</span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {fileSchema.columns.map((col) => (
+                  <span
+                    key={col.column}
+                    className="inline-flex items-center gap-1 rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-0.5 text-[10px]"
+                  >
+                    <span className="font-mono font-semibold">{col.column}</span>
+                    <span className="text-[#0095D4]">{col.inferred_type}</span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
           <button
             type="button"
             disabled={!file || uploadMut.isPending}
             onClick={() => uploadMut.mutate()}
-            className="inline-flex items-center gap-2 rounded-full bg-[#111315] dark:bg-[#0a74cc] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-40 cursor-pointer"
+            className="w-full rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white py-2 text-xs font-medium disabled:opacity-50"
           >
-            <ArrowUpTrayIcon className="size-4" />
-            <span>{uploadMut.isPending ? 'Processing ETL...' : 'Run Import Pipeline'}</span>
+            {uploadMut.isPending ? 'Ingesting & Deduplicating...' : 'Run File Ingestion'}
           </button>
         </div>
 
-        {/* Register Extensible Connector */}
-        <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6 space-y-4">
+        {/* Guided External Connector Setup */}
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
           <div className="flex items-center gap-2">
-            <CircleStackIcon className="size-5 text-[#0a74cc]" />
-            <h2 className="text-base font-bold">Extensible Data Connectors</h2>
+            <CircleStackIcon className="size-4 text-[#0095D4]" />
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Configure External Connector</h2>
           </div>
           <form
             onSubmit={(e) => {
               e.preventDefault()
               createSrcMut.mutate()
             }}
-            className="grid gap-2.5 sm:grid-cols-2"
+            className="space-y-2.5"
           >
+            <div className="grid grid-cols-2 gap-2.5">
+              <input
+                required
+                placeholder="Connection name (e.g. ERP Prod)"
+                value={srcForm.name}
+                onChange={(e) => setSrcForm({ ...srcForm, name: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+              <select
+                value={srcForm.connector_type}
+                onChange={(e) => setSrcForm({ ...srcForm, connector_type: e.target.value })}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs font-medium outline-none"
+              >
+                <option value="REST_API">REST API</option>
+                <option value="POSTGRESQL">PostgreSQL</option>
+                <option value="MYSQL">MySQL</option>
+              </select>
+            </div>
+
+            {srcForm.connector_type === 'REST_API' && (
+              <input
+                required
+                placeholder="Endpoint URL (https://api.example.com/transactions)"
+                value={srcForm.url}
+                onChange={(e) => setSrcForm({ ...srcForm, url: e.target.value })}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+              />
+            )}
+
+            {srcForm.connector_type === 'POSTGRESQL' && (
+              <>
+                <input
+                  required
+                  type="password"
+                  placeholder="PostgreSQL DSN (postgresql://user:pass@host:5432/db)"
+                  value={srcForm.dsn}
+                  onChange={(e) => setSrcForm({ ...srcForm, dsn: e.target.value })}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+                />
+                <input
+                  required
+                  placeholder="Read-only SELECT query"
+                  value={srcForm.query}
+                  onChange={(e) => setSrcForm({ ...srcForm, query: e.target.value })}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs font-mono outline-none focus:border-[#0095D4]"
+                />
+              </>
+            )}
+
+            {srcForm.connector_type === 'MYSQL' && (
+              <>
+                <input
+                  required
+                  placeholder="MySQL Host"
+                  value={srcForm.url}
+                  onChange={(e) => setSrcForm({ ...srcForm, url: e.target.value })}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none focus:border-[#0095D4]"
+                />
+                <input
+                  required
+                  placeholder="Read-only SELECT query"
+                  value={srcForm.query}
+                  onChange={(e) => setSrcForm({ ...srcForm, query: e.target.value })}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs font-mono outline-none focus:border-[#0095D4]"
+                />
+              </>
+            )}
+
             <input
-              required
-              placeholder="Connector name (e.g. ERP API)"
-              value={srcForm.name}
-              onChange={(e) => setSrcForm({ ...srcForm, name: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
+              placeholder="Optional sync cron (e.g. 0 */6 * * *)"
+              value={srcForm.schedule_cron}
+              onChange={(e) => setSrcForm({ ...srcForm, schedule_cron: e.target.value })}
+              className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs outline-none"
             />
-            <select
-              value={srcForm.connector_type}
-              onChange={(e) => setSrcForm({ ...srcForm, connector_type: e.target.value })}
-              className="rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs font-semibold outline-none"
-            >
-              {(connectorsQ.data?.items ?? []).map((c) => (
-                <option key={c.connector_type} value={c.connector_type}>
-                  {c.display_name}
-                </option>
-              ))}
-            </select>
-            <input
-              placeholder="Endpoint URL (for REST_API)"
-              value={srcForm.url}
-              onChange={(e) => setSrcForm({ ...srcForm, url: e.target.value })}
-              className="sm:col-span-2 rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3 py-2 text-xs outline-none"
-            />
+
             <button
               type="submit"
-              className="sm:col-span-2 rounded-full bg-[#0a74cc] px-5 py-2.5 text-xs font-bold text-white cursor-pointer"
+              disabled={createSrcMut.isPending}
+              className="w-full rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] py-2 text-xs font-medium"
             >
-              Register Connector
+              Save Connector (Vault Encrypted)
             </button>
           </form>
+        </div>
+      </div>
 
-          <div className="space-y-2">
-            {(sourcesQ.data?.items ?? []).map((s) => (
-              <div key={s.id} className="flex items-center justify-between rounded-xl bg-[#f4f5f7] dark:bg-white/5 px-3.5 py-2.5 text-xs">
-                <div>
-                  <span className="font-bold">{s.name}</span>{' '}
-                  <span className="text-[10px] font-mono text-slate-500">{s.connector_type}</span>
-                </div>
+      {/* Schema Discovery Panel */}
+      {inspectedSchema && (
+        <div className="rounded-lg border border-[#0095D4]/40 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold">Discovered Schema — {inspectedSchema.title}</h2>
+            <button
+              type="button"
+              onClick={() => setInspectedSchema(null)}
+              className="text-xs text-[#718096] hover:text-[#172033] dark:hover:text-white"
+            >
+              Close
+            </button>
+          </div>
+          <DataTable
+            columns={[
+              { key: 'column', label: 'Column' },
+              { key: 'type', label: 'Inferred Type' },
+              { key: 'non_null', label: 'Non-Null Sampled', align: 'right' },
+              { key: 'sample', label: 'Sample Value' },
+            ]}
+            rows={inspectedSchema.columns.map((c) => ({
+              column: <span className="font-mono font-semibold">{c.column}</span>,
+              type: <StatusIndicator status="neutral" label={c.inferred_type} />,
+              non_null: c.non_null_count,
+              sample: <span className="text-[#718096] font-mono text-[11px]">{c.sample || '—'}</span>,
+            }))}
+          />
+        </div>
+      )}
+
+      {/* Configured Sources */}
+      <div className="space-y-2.5">
+        <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Configured Data Sources</h2>
+        <DataTable
+          columns={[
+            { key: 'name', label: 'Source' },
+            { key: 'type', label: 'Connector' },
+            { key: 'synced', label: 'Last Sync' },
+            { key: 'status', label: 'Status' },
+            { key: 'actions', label: 'Actions', align: 'right' },
+          ]}
+          rows={sources.map((s) => ({
+            name: <span className="font-medium">{s.name}</span>,
+            type: <span className="font-mono text-[11px]">{s.connector_type}</span>,
+            synced: <span className="text-[11px] text-[#718096]">{s.last_synced_at ? fmtDate(s.last_synced_at) : 'Never'}</span>,
+            status: (
+              <StatusIndicator
+                status={s.status === 'ACTIVE' ? 'success' : s.status === 'ERROR' ? 'failure' : 'warning'}
+                label={s.status}
+              />
+            ),
+            actions: (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => testMut.mutate(s.id)}
+                  className="inline-flex items-center gap-1 rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-1 text-[11px] hover:bg-[#F7F9FC] dark:hover:bg-white/5"
+                >
+                  <BoltIcon className="size-3 text-[#0095D4]" />
+                  Test
+                </button>
+                <button
+                  type="button"
+                  onClick={() => schemaMut.mutate(s)}
+                  className="inline-flex items-center gap-1 rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-1 text-[11px] hover:bg-[#F7F9FC] dark:hover:bg-white/5"
+                >
+                  <MagnifyingGlassIcon className="size-3 text-[#0095D4]" />
+                  Schema
+                </button>
                 <button
                   type="button"
                   onClick={() => syncMut.mutate(s.id)}
-                  className="inline-flex items-center gap-1 rounded-full bg-white dark:bg-white/10 px-3 py-1 text-[11px] font-bold hover:bg-[#d2ff3a] hover:text-[#0f172a] transition cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded bg-[#0095D4] text-white px-2.5 py-1 text-[11px] font-medium"
                 >
-                  <ArrowPathIcon className="size-3.5" />
-                  <span>Sync</span>
+                  <ArrowPathIcon className="size-3" />
+                  Sync
+                </button>
+                <button
+                  type="button"
+                  onClick={() => deleteMut.mutate(s.id)}
+                  aria-label="Delete source"
+                  className="rounded border border-[#E7ECF2] dark:border-white/10 p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                >
+                  <TrashIcon className="size-3" />
                 </button>
               </div>
-            ))}
-          </div>
-        </div>
+            ),
+          }))}
+          emptyTitle="No external data sources configured"
+          emptyDescription="Select a connector card above to register a PostgreSQL, MySQL, or REST API source."
+        />
       </div>
 
-      {/* Import History & Failed Sync Monitor */}
-      <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6">
-        <h2 className="text-base font-bold mb-3">Import History &amp; Sync Monitor</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-white/10 text-slate-500">
-                <th className="py-2">Source</th>
-                <th className="py-2">Status</th>
-                <th className="py-2">Total</th>
-                <th className="py-2">Valid</th>
-                <th className="py-2">Duplicates</th>
-                <th className="py-2">Errors</th>
-                <th className="py-2">Finished</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-              {(jobsQ.data?.items ?? []).map((j) => (
-                <tr key={j.id}>
-                  <td className="py-2.5 font-medium">{j.filename || j.connector_type}</td>
-                  <td className="py-2.5">
-                    <span className="inline-flex items-center gap-1 font-bold">
-                      {j.status === 'FAILED' ? (
-                        <ExclamationTriangleIcon className="size-4 text-rose-500" />
-                      ) : (
-                        <CheckCircleIcon className="size-4 text-emerald-500" />
-                      )}
-                      {j.status}
-                    </span>
-                  </td>
-                  <td className="py-2.5">{j.total_rows}</td>
-                  <td className="py-2.5 text-emerald-600 font-semibold">{j.valid_rows}</td>
-                  <td className="py-2.5 text-amber-600">{j.duplicate_rows}</td>
-                  <td className="py-2.5 text-rose-600">{j.error_rows}</td>
-                  <td className="py-2.5 text-slate-500">{j.finished_at ? fmtDate(j.finished_at) : '-'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {/* Job Monitoring + Records Preview */}
+      <div className="grid gap-5 lg:grid-cols-2">
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Ingestion Job Monitoring</h2>
+          <DataTable
+            columns={[
+              { key: 'job', label: 'Source / File' },
+              { key: 'counts', label: 'Valid / Dup / Err', align: 'right' },
+              { key: 'status', label: 'Status', align: 'right' },
+            ]}
+            rows={jobs.slice(0, 10).map((j) => ({
+              job: (
+                <div>
+                  <p className="font-medium">{j.filename || j.connector_type}</p>
+                  <p className="text-[10px] text-[#718096]">{j.started_at ? fmtDate(j.started_at) : '—'}</p>
+                </div>
+              ),
+              counts: (
+                <span className="font-mono text-[11px]">
+                  {j.valid_rows} / {j.duplicate_rows} / {j.error_rows}
+                </span>
+              ),
+              status: (
+                <StatusIndicator
+                  status={j.status === 'FAILED' ? 'failure' : j.status === 'COMPLETED' ? 'success' : 'warning'}
+                  label={j.status}
+                />
+              ),
+            }))}
+            emptyTitle="No import jobs yet"
+          />
         </div>
-      </div>
 
-      {/* Validated Records Preview */}
-      <div className="rounded-[24px] bg-white dark:bg-[#0e1629] border border-slate-200/70 dark:border-white/10 p-6">
-        <h2 className="text-base font-bold mb-3">Validated Financial Records ({recordsQ.data?.items.length ?? 0})</h2>
-        <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
-            <thead>
-              <tr className="border-b border-slate-100 dark:border-white/10 text-slate-500">
-                <th className="py-2">Type</th>
-                <th className="py-2">Category</th>
-                <th className="py-2">Description</th>
-                <th className="py-2">Amount</th>
-                <th className="py-2">Date</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-              {(recordsQ.data?.items ?? []).map((r) => (
-                <tr key={r.id}>
-                  <td className="py-2.5 font-bold">{r.record_type}</td>
-                  <td className="py-2.5">{r.category}</td>
-                  <td className="py-2.5 text-slate-600 dark:text-slate-300">{r.description || '-'}</td>
-                  <td className="py-2.5 font-bold">{money(Number(r.amount), r.currency)}</td>
-                  <td className="py-2.5 text-slate-500">{fmtDate(r.occurred_at)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div className="space-y-2.5">
+          <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Latest Ingested Records</h2>
+          <DataTable
+            columns={[
+              { key: 'category', label: 'Category' },
+              { key: 'type', label: 'Type' },
+              { key: 'amount', label: 'Amount', align: 'right' },
+            ]}
+            rows={records.slice(0, 10).map((r) => ({
+              category: <span className="font-medium">{r.category || r.description || '—'}</span>,
+              type: <span className="font-mono text-[10px]">{r.record_type}</span>,
+              amount: <span className="font-semibold tabular-nums">{money(Number(r.amount) || 0, r.currency)}</span>,
+            }))}
+            emptyTitle="No ingested records yet"
+          />
         </div>
       </div>
     </div>

@@ -108,12 +108,12 @@ const PRODUCT_SPECS: Record<string, ProductSpec> = {
   },
   'flowpilot-ai': {
     slug: 'flowpilot-ai',
-    name: 'FlowPilot AI',
+    name: 'Aqivo Automate',
     eyebrow: 'Aqivo Product · Operations Automation',
     headline: 'Automate Business Operations. Keep Humans in Control.',
     subtitle:
       'Automate customer complaint handling and supplier invoice reconciliation with deterministic business policies, PO matching, and human approval workflows.',
-    ctaLabel: 'Open FlowPilot AI',
+    ctaLabel: 'Open Aqivo Automate',
     ctaTo: '/flowpilot',
     features: [
       { title: 'Customer Complaint Automation', desc: 'Deduplicate inbound emails, classify across 9 complaint categories, match orders, and draft policy-compliant replies.' },
@@ -132,6 +132,34 @@ const PRODUCT_SPECS: Record<string, ProductSpec> = {
     faqs: [
       { q: 'Can AI issue refunds or approve invoices on its own?', a: 'No financial action is executed without deterministic policy checks and configured human approval limits.' },
       { q: 'Are OAuth tokens and LLM API keys ever exposed to the frontend?', a: 'Never. All credentials are encrypted at rest in the backend vault and masked in API responses.' },
+    ],
+  },
+  'aqivo-voice': {
+    slug: 'aqivo-voice',
+    name: 'Aqivo Voice',
+    eyebrow: 'Aqivo Product · African Voice AI Infrastructure',
+    headline: 'Every Call. Understood. Every Conversation. Intelligent.',
+    subtitle:
+      'Production-grade multi-tenant Voice AI platform built for African markets with Africa’s Talking telephony, Groq & Hugging Face LLMs, real-time barge-in, and consent-gated outbound campaigns.',
+    ctaLabel: 'Open Aqivo Voice',
+    ctaTo: '/voice',
+    features: [
+      { title: 'Africa’s Talking VXML & SIP Bridge', desc: 'Inbound/outbound call control via Voice XML webhooks and SIP/RTP WebSocket streaming with instant human transfer.' },
+      { title: 'Voice Orchestration Engine', desc: 'Modular VAD, Whisper STT, Groq/Hugging Face LLM failover, and ElevenLabs TTS with barge-in task cancellation.' },
+      { title: 'AI Agent Studio & Versioning', desc: 'Configure personalities, greetings, knowledge bases, business tools, and publish immutable versioned snapshots.' },
+      { title: 'African Language Matrix', desc: 'Structured readiness tracking across English, Kiswahili, Sheng, Nigerian Pidgin, Yoruba, Hausa, Amharic, Zulu, and French.' },
+      { title: 'Consent-Gated Outbound Campaigns', desc: 'Timezone windows, suppression lists, opt-out enforcement, and idempotent campaign scheduling.' },
+      { title: 'Dual-Sided Usage Metering', desc: 'Track billable minutes, STT seconds, LLM tokens, TTS characters, provider costs, and customer billing separately.' },
+    ],
+    useCases: [
+      'Customer support and appointment booking lines handling high-volume inbound calls in African languages.',
+      'Finance and operations teams running consent-verified payment reminder and renewal campaigns.',
+      'Enterprises requiring strict tool approval guardrails, call transcripts, and multi-tenant isolation.',
+    ],
+    integrations: ["Africa's Talking Voice", 'Groq & Hugging Face', 'Whisper STT', 'ElevenLabs TTS', 'Silero / WebRTC VAD', 'WebSocket Audio Stream'],
+    faqs: [
+      { q: 'How does Aqivo Voice handle Africa’s Talking webhooks?', a: 'It supports turn-based Voice XML (<Record>, <Say>, <Play>, <Dial>) out of the box and SIP/WebSocket streaming for real-time media bridges.' },
+      { q: 'Can voice agents trigger financial refunds without approval?', a: 'No. Sensitive tools are gated by human approval rules and logged as BLOCKED_APPROVAL unless authorized.' },
     ],
   },
 }
@@ -159,6 +187,22 @@ export default function ProductDetail() {
             </h2>
           </div>
           <div className="flex flex-wrap gap-3">
+            <Link
+              to={
+                product.slug === 'aqivo-store'
+                  ? '/store/auth'
+                  : product.slug === 'unitflow'
+                    ? '/unitflow/auth'
+                    : product.slug === 'aqivo-analytics'
+                      ? '/analytics-suite/auth'
+                      : product.slug === 'flowpilot-ai'
+                        ? '/flowpilot/auth'
+                        : '/voice/auth'
+              }
+              className="rounded-full border border-slate-300 dark:border-white/20 px-5 py-2.5 text-xs font-bold uppercase tracking-wider text-slate-900 dark:text-white hover:bg-white dark:hover:bg-white/10 transition"
+            >
+              Register / Sign In
+            </Link>
             {product.external ? (
               <a
                 href={product.ctaTo}

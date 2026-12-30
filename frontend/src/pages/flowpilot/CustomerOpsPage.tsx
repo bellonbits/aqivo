@@ -12,6 +12,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
+import { ConfirmActionModal } from '@/components/automate/AutomateUI'
 
 function detectPromptInjection(text: string): string[] {
   const flags: string[] = []
@@ -33,6 +34,7 @@ export default function CustomerOpsPage() {
   const toast = useToast()
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [replyDraft, setReplyDraft] = useState('')
+  const [confirmDecision, setConfirmDecision] = useState<'APPROVE' | 'REJECT' | 'ESCALATE' | 'REQUEST_INFO' | null>(null)
   const [tone, setTone] = useState<'Friendly' | 'Formal' | 'Concise'>('Friendly')
   const [showIngest, setShowIngest] = useState(false)
   const [form, setForm] = useState({ customer_name: '', customer_email: '', subject: '', body: '' })
@@ -301,7 +303,7 @@ export default function CustomerOpsPage() {
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5 font-semibold text-rose-800 dark:text-rose-300">
                       <ShieldExclamationIcon className="size-4" />
-                      FlowPilot ignored instructions hidden in this email
+                      Aqivo Automate ignored instructions hidden in this email
                     </span>
                   </div>
                   <p className="text-[11px] text-rose-700/90 dark:text-rose-200/80">
@@ -382,10 +384,10 @@ export default function CustomerOpsPage() {
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-white/10">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={() => decideMut.mutate({ id: activeCase.id, decision: 'REJECT' })}
+                      onClick={() => setConfirmDecision('REJECT')}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/10 px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50"
                     >
                       <XMarkIcon className="size-3.5" />
@@ -393,22 +395,52 @@ export default function CustomerOpsPage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => decideMut.mutate({ id: activeCase.id, decision: 'ESCALATE' })}
+                      onClick={() => setConfirmDecision('ESCALATE')}
                       className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/10 px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50"
                     >
                       <ClockIcon className="size-3.5" />
                       Escalate
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDecision('REQUEST_INFO')}
+                      className="inline-flex items-center gap-1 rounded-xl border border-slate-200 dark:border-white/10 px-3 py-1.5 font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-50"
+                    >
+                      Request Info
+                    </button>
                   </div>
                   <button
                     type="button"
-                    onClick={() => decideMut.mutate({ id: activeCase.id, decision: 'APPROVE' })}
+                    onClick={() => setConfirmDecision('APPROVE')}
                     className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 dark:bg-[#1d7afc] px-4 py-2 font-semibold text-white hover:opacity-90 transition"
                   >
                     <CheckIcon className="size-3.5" />
                     Approve and send
                   </button>
                 </div>
+
+                <ConfirmActionModal
+                  open={Boolean(confirmDecision)}
+                  title={
+                    confirmDecision === 'APPROVE'
+                      ? 'Approve & Send Customer Reply?'
+                      : confirmDecision === 'REJECT'
+                        ? 'Reject Case Resolution?'
+                        : confirmDecision === 'ESCALATE'
+                          ? 'Escalate Case to Supervisor?'
+                          : 'Request More Information?'
+                  }
+                  description={`This decision (${confirmDecision}) will be recorded in the append-only audit log for case ${activeCase.subject}.`}
+                  confirmLabel={confirmDecision === 'APPROVE' ? 'Approve & Send' : 'Confirm'}
+                  destructive={confirmDecision === 'REJECT'}
+                  onConfirm={() => {
+                    if (confirmDecision) {
+                      decideMut.mutate({ id: activeCase.id, decision: confirmDecision })
+                    }
+                    setConfirmDecision(null)
+                  }}
+                  onCancel={() => setConfirmDecision(null)}
+                />
               </div>
             </div>
           )}
@@ -441,7 +473,7 @@ export default function CustomerOpsPage() {
                   </div>
                   <p className="text-[11px] text-slate-500">
                     Order: {activeCase.extracted_data?.order_number || activeCase.matched_order_id || 'Unmatched'} · Refund:{' '}
-                    ${activeCase.suggested_refund_amount ?? 0}
+                    KSh {Number(activeCase.suggested_refund_amount ?? 0).toLocaleString()}
                   </p>
                 </div>
 

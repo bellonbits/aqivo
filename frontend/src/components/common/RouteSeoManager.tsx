@@ -36,9 +36,14 @@ const ROUTE_SEO: Record<string, SeoMeta> = {
       'Launch mobile-first storefronts with inventory tracking, bookings, CRM, custom domains, and automated WhatsApp checkout.',
   },
   '/products/flowpilot-ai': {
-    title: 'FlowPilot AI — Customer Support & Invoice Automation | Aqivo',
+    title: 'Aqivo Automate — Customer Support & Invoice Automation | Aqivo',
     description:
       'Automate customer complaint handling and supplier invoice reconciliation with deterministic policies, PO matching, and human approvals.',
+  },
+  '/products/aqivo-voice': {
+    title: 'Aqivo Voice — Production-Grade African Voice AI Infrastructure | Aqivo',
+    description:
+      'Conversational telephony platform with Africa’s Talking integration, Groq & Hugging Face LLMs, real-time barge-in, and consent-gated campaigns.',
   },
   '/tools': {
     title: 'Free Business Tools — ROI Calculator, CSV Quality Checker & Financial Ratios | Aqivo',

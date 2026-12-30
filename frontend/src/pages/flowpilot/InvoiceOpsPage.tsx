@@ -9,6 +9,7 @@ import {
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
+import { ApprovalDrawer, StatusBadge } from '@/components/automate/AutomateUI'
 
 function daysPastDue(dueDate?: string | null): number {
   if (!dueDate) return 0
@@ -23,6 +24,7 @@ export default function InvoiceOpsPage() {
   const toast = useToast()
   const [file, setFile] = useState<File | null>(null)
   const [showUpload, setShowUpload] = useState(false)
+  const [selectedInvoice, setSelectedInvoice] = useState<any | null>(null)
   const [showPo, setShowPo] = useState(false)
   const [tab, setTab] = useState<'ALL' | 'AWAITING_APPROVAL' | 'DISCREPANCY' | 'APPROVED'>('ALL')
   const [poForm, setPoForm] = useState({ po_number: '', supplier_name: '', total_amount: '' })
@@ -218,7 +220,7 @@ export default function InvoiceOpsPage() {
           <div>
             <p className="text-xs font-medium text-slate-400">Cash at risk / Open payables</p>
             <p className="text-2xl font-semibold tracking-tight text-slate-900 dark:text-white mt-0.5">
-              ${aging.totalAtRisk.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              KSh {aging.totalAtRisk.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </p>
             <p className="text-[11px] text-slate-400 mt-0.5">{aging.atRiskCount} open invoices awaiting approval or reconciliation</p>
           </div>
@@ -234,7 +236,7 @@ export default function InvoiceOpsPage() {
               >
                 <p className="text-[11px] font-medium text-slate-400">{bucket.label}</p>
                 <p className="text-lg font-semibold text-slate-900 dark:text-white">
-                  ${bucket.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  KSh {bucket.amount.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </p>
                 <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-white/10 overflow-hidden">
                   <div className="h-full rounded-full" style={{ width: `${pct}%`, backgroundColor: bucket.color }} />
@@ -298,7 +300,11 @@ export default function InvoiceOpsPage() {
               {filtered.map((inv) => {
                 const overdue = daysPastDue(inv.due_date)
                 return (
-                  <tr key={inv.id} className="hover:bg-slate-50/70 dark:hover:bg-white/5 transition">
+                  <tr
+                    key={inv.id}
+                    onClick={() => setSelectedInvoice(inv)}
+                    className="cursor-pointer hover:bg-slate-50/70 dark:hover:bg-white/5 transition"
+                  >
                     <td className="py-3 font-mono font-semibold text-slate-900 dark:text-white">
                       {inv.invoice_number || '—'}
                     </td>
@@ -364,6 +370,74 @@ export default function InvoiceOpsPage() {
           </table>
         </div>
       </div>
+
+      <ApprovalDrawer
+        open={Boolean(selectedInvoice)}
+        title={selectedInvoice ? `Invoice ${selectedInvoice.invoice_number || 'Review'}` : 'Invoice Review'}
+        subtitle={selectedInvoice?.supplier_name}
+        onClose={() => setSelectedInvoice(null)}
+      >
+        {selectedInvoice && (
+          <div className="space-y-4 text-xs">
+            <div className="grid grid-cols-2 gap-3 rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3.5">
+              <div>
+                <p className="text-[11px] text-slate-400">Amount</p>
+                <p className="font-semibold text-sm">{selectedInvoice.currency} {Number(selectedInvoice.total_amount || 0).toLocaleString()}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">PO Number</p>
+                <p className="font-mono font-semibold">{selectedInvoice.po_number || 'Unmatched'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">Due Date</p>
+                <p>{selectedInvoice.due_date || '—'}</p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-400">Status</p>
+                <StatusBadge status={selectedInvoice.status} />
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <p className="font-semibold text-slate-900 dark:text-white">Deterministic Validation Checks</p>
+              {selectedInvoice.validation_warnings?.length ? (
+                <ul className="space-y-1 text-amber-600 list-disc pl-4">
+                  {selectedInvoice.validation_warnings.map((w: string, idx: number) => (
+                    <li key={idx}>{w}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="text-emerald-600">All arithmetic, VAT, duplicate, and PO matching checks passed.</p>
+              )}
+            </div>
+
+            {selectedInvoice.status === 'AWAITING_APPROVAL' && (
+              <div className="flex gap-2 pt-3 border-t border-slate-200 dark:border-white/10">
+                <button
+                  type="button"
+                  onClick={() => {
+                    decideMut.mutate({ id: selectedInvoice.id, decision: 'APPROVE' })
+                    setSelectedInvoice(null)
+                  }}
+                  className="flex-1 rounded-xl bg-[#1d7afc] text-white py-2 font-semibold"
+                >
+                  Approve Invoice
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    decideMut.mutate({ id: selectedInvoice.id, decision: 'REJECT' })
+                    setSelectedInvoice(null)
+                  }}
+                  className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 py-2 font-semibold text-rose-600"
+                >
+                  Reject
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </ApprovalDrawer>
     </div>
   )
 }

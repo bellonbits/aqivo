@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -33,7 +34,41 @@ class FpIntegrationConnection(Base, IdMixin, TimestampMixin, SoftDeleteMixin, Te
     config: Mapped[dict] = mapped_column(JSON, default=dict)
     credentials_encrypted: Mapped[str] = mapped_column(Text, default="")
     last_health_check_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class FpIntegrationSyncLog(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "fp_integration_sync_logs"
+    __table_args__ = (
+        Index("ix_fp_int_sync_biz_int", "business_id", "integration_id"),
+    )
+
+    integration_id: Mapped[uuid.UUID] = fk("fp_integrations.id", ondelete="CASCADE")
+    provider: Mapped[str] = mapped_column(String(40))
+    action: Mapped[str] = mapped_column(String(24), default="SYNC")  # HEALTH_CHECK | SYNC | WEBHOOK | EXPORT
+    status: Mapped[str] = mapped_column(String(24), default="SUCCESS")  # SUCCESS | AWAITING_CREDENTIALS | ERROR
+    records_synced: Mapped[int] = mapped_column(Integer, default=0)
+    latency_ms: Mapped[int] = mapped_column(Integer, default=0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class FpStoredDocument(Base, IdMixin, TimestampMixin, SoftDeleteMixin, TenantMixin):
+    __tablename__ = "fp_stored_documents"
+    __table_args__ = (
+        Index("ix_fp_stored_docs_biz", "business_id", "created_at"),
+    )
+
+    integration_id: Mapped[uuid.UUID | None] = fk("fp_integrations.id", nullable=True, ondelete="SET NULL")
+    filename: Mapped[str] = mapped_column(String(255))
+    content_type: Mapped[str] = mapped_column(String(120), default="application/octet-stream")
+    size_bytes: Mapped[int] = mapped_column(Integer, default=0)
+    bucket: Mapped[str] = mapped_column(String(120), default="aqivo-automate")
+    storage_key: Mapped[str] = mapped_column(String(300))
+    checksum: Mapped[str] = mapped_column(String(64), default="")
+    payload_b64: Mapped[str] = mapped_column(Text, default="")
+    uploaded_by_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True, ondelete="SET NULL")
 
 
 class FpCustomerOrder(Base, IdMixin, TimestampMixin, TenantMixin):
@@ -57,11 +92,17 @@ class FpRefundPolicy(Base, IdMixin, TimestampMixin, SoftDeleteMixin, TenantMixin
     __tablename__ = "fp_refund_policies"
 
     name: Mapped[str] = mapped_column(String(120))
+    version: Mapped[int] = mapped_column(Integer, default=1)
     return_window_days: Mapped[int] = mapped_column(Integer, default=30)
-    max_auto_refund_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("100.00"))
+    max_auto_refund_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("10000.00"))
+    require_approval_above: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("5000.00"))
+    escalate_above: Mapped[Decimal] = mapped_column(Numeric(18, 4), default=Decimal("25000.00"))
+    escalation_role: Mapped[str] = mapped_column(String(32), default="FINANCE_ADMIN")
     min_ai_confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), default=Decimal("0.8500"))
     auto_resolve_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
     allowed_categories: Mapped[list] = mapped_column(JSON, default=lambda: ["REFUND_REQUEST", "DAMAGED_PRODUCT", "MISSING_ITEM", "LATE_DELIVERY"])
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_by_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True, ondelete="SET NULL")
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
 
@@ -126,7 +167,12 @@ class FpSupplier(Base, IdMixin, TimestampMixin, SoftDeleteMixin, TenantMixin):
     name: Mapped[str] = mapped_column(String(160))
     tax_id: Mapped[str] = mapped_column(String(64), default="")
     email: Mapped[str] = mapped_column(String(200), default="")
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    currency: Mapped[str] = mapped_column(String(8), default="KES")
+    verification_status: Mapped[str] = mapped_column(String(24), default="UNVERIFIED")  # UNVERIFIED | VERIFIED | FLAGGED
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    verified_by_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True, ondelete="SET NULL")
+    payment_terms_days: Mapped[int] = mapped_column(Integer, default=30)
+    notes: Mapped[str] = mapped_column(Text, default="")
 
 
 class FpPurchaseOrder(Base, IdMixin, TimestampMixin, TenantMixin):
@@ -138,10 +184,30 @@ class FpPurchaseOrder(Base, IdMixin, TimestampMixin, TenantMixin):
     po_number: Mapped[str] = mapped_column(String(64))
     supplier_id: Mapped[uuid.UUID | None] = fk("fp_suppliers.id", nullable=True, ondelete="SET NULL")
     supplier_name: Mapped[str] = mapped_column(String(160))
-    currency: Mapped[str] = mapped_column(String(8), default="USD")
+    currency: Mapped[str] = mapped_column(String(8), default="KES")
     total_amount: Mapped[Decimal] = mapped_column(Numeric(18, 4))
     tolerance_pct: Mapped[Decimal] = mapped_column(Numeric(5, 2), default=Decimal("2.00"))
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    verified: Mapped[bool] = mapped_column(Boolean, default=True)
     status: Mapped[str] = mapped_column(String(24), default="OPEN")  # OPEN | PARTIAL | MATCHED | CLOSED
+
+
+class FpKnowledgeDocument(Base, IdMixin, TimestampMixin, SoftDeleteMixin, TenantMixin):
+    __tablename__ = "fp_knowledge_documents"
+    __table_args__ = (
+        Index("ix_fp_kdocs_biz_title", "business_id", "title"),
+    )
+
+    title: Mapped[str] = mapped_column(String(180))
+    doc_type: Mapped[str] = mapped_column(String(32), default="SOP")  # POLICY | SOP | CONTRACT | PRICE_LIST | FAQ | OTHER
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    content_text: Mapped[str] = mapped_column(Text, default="")
+    source_uri: Mapped[str] = mapped_column(String(300), default="")
+    checksum: Mapped[str] = mapped_column(String(64), default="")
+    is_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    metadata_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    created_by_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True, ondelete="SET NULL")
 
 
 class FpPurchaseOrderItem(Base, IdMixin, TimestampMixin, TenantMixin):
@@ -230,8 +296,12 @@ class FpAiConfig(Base, IdMixin, TimestampMixin, TenantMixin):
 
     provider: Mapped[str] = mapped_column(String(24), default="OPENAI")  # OPENAI | ANTHROPIC | GROQ
     model_name: Mapped[str] = mapped_column(String(80), default="gpt-4o-mini")
+    fallback_provider: Mapped[str | None] = mapped_column(String(24), nullable=True)
     prompt_version: Mapped[str] = mapped_column(String(24), default="v1.0")
     auto_resolve_confidence: Mapped[Decimal] = mapped_column(Numeric(5, 4), default=Decimal("0.8500"))
+    temperature: Mapped[Decimal] = mapped_column(Numeric(3, 2), default=Decimal("0.10"))
+    max_tokens: Mapped[int] = mapped_column(Integer, default=1024)
+    task_routing: Mapped[dict] = mapped_column(JSON, default=dict)
     api_key_encrypted: Mapped[str] = mapped_column(Text, default="")
 
 
@@ -254,6 +324,7 @@ class FpAiExecutionLog(Base, IdMixin, TimestampMixin, TenantMixin):
     confidence_score: Mapped[Decimal] = mapped_column(Numeric(5, 4), default=Decimal("0"))
     validation_passed: Mapped[bool] = mapped_column(Boolean, default=True)
     output_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    grounding_sources: Mapped[dict] = mapped_column(JSON, default=dict)
 
 
 class FpWorkflowDefinition(Base, IdMixin, TimestampMixin, SoftDeleteMixin, TenantMixin):
@@ -287,7 +358,13 @@ class FpOutboxEvent(Base, IdMixin, TimestampMixin, TenantMixin):
     entity_type: Mapped[str] = mapped_column(String(32))
     entity_id: Mapped[uuid.UUID] = mapped_column(index=True)
     payload: Mapped[dict] = mapped_column(JSON, default=dict)
-    status: Mapped[str] = mapped_column(String(20), default="PENDING")  # PENDING | DISPATCHED | FAILED
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")  # PENDING | DISPATCHED | FAILED | DEAD_LETTER
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    next_retry_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    processed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
 
 
 class FpIdempotencyRecord(Base, IdMixin, TimestampMixin, TenantMixin):
@@ -299,3 +376,55 @@ class FpIdempotencyRecord(Base, IdMixin, TimestampMixin, TenantMixin):
     idempotency_key: Mapped[str] = mapped_column(String(128))
     endpoint: Mapped[str] = mapped_column(String(120))
     response_payload: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class FpUsageMeterRecord(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "fp_usage_meter_records"
+    __table_args__ = (
+        UniqueConstraint("business_id", "action_id", name="uq_fp_usage_biz_action"),
+        Index("ix_fp_usage_biz_recorded", "business_id", "recorded_at"),
+    )
+
+    action_id: Mapped[str] = mapped_column(String(128))
+    action_type: Mapped[str] = mapped_column(String(40))  # AI_CASE_CLASSIFY | AI_INVOICE_EXTRACT | WORKFLOW_EXECUTE
+    workflow_id: Mapped[uuid.UUID | None] = fk("fp_workflow_definitions.id", nullable=True, ondelete="SET NULL")
+    entity_type: Mapped[str] = mapped_column(String(40), default="")
+    entity_id: Mapped[uuid.UUID | None] = mapped_column(nullable=True)
+    provider: Mapped[str] = mapped_column(String(32), default="SYSTEM")
+    model_name: Mapped[str] = mapped_column(String(80), default="")
+    input_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    output_tokens: Mapped[int] = mapped_column(Integer, default=0)
+    execution_status: Mapped[str] = mapped_column(String(24), default="SUCCESS")
+    cost_amount: Mapped[Decimal] = mapped_column(Numeric(14, 6), default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(8), default="KES")
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class FpBillingSubscription(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "fp_billing_subscriptions"
+    __table_args__ = (
+        UniqueConstraint("business_id", name="uq_fp_sub_biz"),
+    )
+
+    plan_tier: Mapped[str] = mapped_column(String(32), default="Growth")
+    status: Mapped[str] = mapped_column(String(24), default="ACTIVE")
+    currency: Mapped[str] = mapped_column(String(8), default="KES")
+    monthly_price: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("15000.00"))
+    ai_actions_limit: Mapped[int] = mapped_column(Integer, default=500)
+    workflow_runs_limit: Mapped[int] = mapped_column(Integer, default=1000)
+    monthly_spend_cap: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("50000.00"))
+    current_period_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    current_period_end: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class FpBillingEvent(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "fp_billing_events"
+    __table_args__ = (
+        Index("ix_fp_billing_events_biz", "business_id", "created_at"),
+    )
+
+    event_type: Mapped[str] = mapped_column(String(40))  # PLAN_ACTIVATED | PLAN_UPGRADED | LIMIT_WARNING | INVOICE_PAID
+    description: Mapped[str] = mapped_column(String(255))
+    amount: Mapped[Decimal] = mapped_column(Numeric(14, 2), default=Decimal("0"))
+    currency: Mapped[str] = mapped_column(String(8), default="KES")
+    status: Mapped[str] = mapped_column(String(24), default="RECORDED")

@@ -1,15 +1,26 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { BellAlertIcon, GlobeAltIcon, KeyIcon, ShieldCheckIcon, SquaresPlusIcon } from '@heroicons/react/24/outline'
+import { BellAlertIcon, GlobeAltIcon, KeyIcon, ShieldCheckIcon, CodeBracketIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
+import { fmtDate } from '@/lib/format'
+import {
+  PageHeader,
+  MetricCard,
+  DataTable,
+  StatusIndicator,
+  ConfirmationModal,
+} from '@/components/analytics/AnalyticsUI'
 
 export default function EnterpriseGovernancePage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'consolidation' | 'alerts' | 'widgets_keys'>('consolidation')
+  const [tab, setTab] = useState<'consolidation' | 'alerts' | 'widgets_keys' | 'lineage' | 'audit'>('consolidation')
   const [targetCurrency, setTargetCurrency] = useState('KES')
   const [newRawKey, setNewRawKey] = useState<string | null>(null)
+  const [revokeKeyTarget, setRevokeKeyTarget] = useState<any | null>(null)
+  const [auditSearch, setAuditSearch] = useState('')
+  const [embedResult, setEmbedResult] = useState<{ embed_token: string; iframe_snippet: string; expires_at: string } | null>(null)
 
   const consQ = useQuery({
     queryKey: ['ent-consolidation', targetCurrency],
@@ -17,14 +28,31 @@ export default function EnterpriseGovernancePage() {
   })
   const rulesQ = useQuery({ queryKey: ['ent-rules'], queryFn: () => api.get<{ items: any[] }>('/enterprise/alerts/rules') })
   const incQ = useQuery({ queryKey: ['ent-incidents'], queryFn: () => api.get<{ items: any[] }>('/enterprise/alerts/incidents') })
+  const webhooksQ = useQuery({ queryKey: ['ent-webhooks'], queryFn: () => api.get<{ items: any[] }>('/enterprise/webhooks') })
   const widgetsQ = useQuery({ queryKey: ['ent-widgets'], queryFn: () => api.get<{ items: any[] }>('/enterprise/widgets') })
   const keysQ = useQuery({ queryKey: ['ent-keys'], queryFn: () => api.get<{ items: any[] }>('/enterprise/api-keys') })
   const compQ = useQuery({ queryKey: ['ent-compliance'], queryFn: () => api.get<any>('/enterprise/compliance/summary') })
+  const healthQ = useQuery({ queryKey: ['ent-health'], queryFn: () => api.get<any>('/enterprise/health') })
+  const dashQ = useQuery({ queryKey: ['bi-dashboards', 'ent'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/dashboards') })
+  const lineageQ = useQuery({
+    queryKey: ['bi-lineage-dr'],
+    queryFn: () => api.get<any>('/analytics-bi/enterprise/lineage-and-dr'),
+  })
+  const failedJobsQ = useQuery({
+    queryKey: ['ent-failed-jobs'],
+    queryFn: () => api.get<{ items: any[] }>('/ingestion/jobs', { status: 'FAILED', limit: 15 }),
+  })
+  const auditQ = useQuery({
+    queryKey: ['ent-audit-logs'],
+    queryFn: () => api.get<{ items: any[] }>('/org/audit-logs', { limit: 50 }),
+  })
 
   const [elimForm, setElimForm] = useState({ period_key: new Date().toISOString().slice(0, 7), amount: '', description: '' })
   const [ruleForm, setRuleForm] = useState({ name: '', metric: 'NET_MARGIN_PCT', operator: 'LT', threshold: '10' })
+  const [whForm, setWhForm] = useState({ name: '', url: '' })
   const [widgetForm, setWidgetForm] = useState({ title: '', metric_key: 'TOTAL_REVENUE', target_value: '' })
   const [keyName, setKeyName] = useState('')
+  const [embedDashId, setEmbedDashId] = useState('')
 
   const addElimMut = useMutation({
     mutationFn: () => api.post('/enterprise/eliminations', { ...elimForm, currency: targetCurrency }),
@@ -63,6 +91,24 @@ export default function EnterpriseGovernancePage() {
     },
   })
 
+  const addWebhookMut = useMutation({
+    mutationFn: () => api.post('/enterprise/webhooks', { name: whForm.name, url: whForm.url, events: ['alert.triggered'] }),
+    onSuccess: () => {
+      toast.ok('Outbound webhook registered')
+      setWhForm({ name: '', url: '' })
+      void qc.invalidateQueries({ queryKey: ['ent-webhooks'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const delWebhookMut = useMutation({
+    mutationFn: (id: string) => api.del(`/enterprise/webhooks/${id}`),
+    onSuccess: () => {
+      toast.ok('Webhook deleted')
+      void qc.invalidateQueries({ queryKey: ['ent-webhooks'] })
+    },
+  })
+
   const addWidgetMut = useMutation({
     mutationFn: () => api.post('/enterprise/widgets', { ...widgetForm, target_value: widgetForm.target_value || null }),
     onSuccess: () => {
@@ -78,204 +124,503 @@ export default function EnterpriseGovernancePage() {
     onSuccess: (res) => {
       setNewRawKey(res.raw_key)
       setKeyName('')
-      toast.ok('API key generated (copy it now)')
+      toast.ok('Scoped API key generated')
       void qc.invalidateQueries({ queryKey: ['ent-keys'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const revokeKeyMut = useMutation({
+    mutationFn: (id: string) => api.del(`/enterprise/api-keys/${id}`),
+    onSuccess: () => {
+      toast.ok('API key revoked')
+      setRevokeKeyTarget(null)
+      void qc.invalidateQueries({ queryKey: ['ent-keys'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const embedMut = useMutation({
+    mutationFn: () => api.post<any>('/analytics-bi/enterprise/embed-token', { dashboard_id: embedDashId, ttl_minutes: 60 }),
+    onSuccess: (res) => {
+      setEmbedResult(res)
+      toast.ok('Signed embed token generated')
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
   const cons = consQ.data
   const comp = compQ.data
+  const lineage = lineageQ.data
+  const dr = lineage?.disaster_recovery
+  const nodesObj = lineage?.lineage_nodes || {}
+  const lineageRows = Object.entries(nodesObj).map(([k, v]) => ({
+    node: <span className="font-medium capitalize">{k.replace('_', ' ')}</span>,
+    count: <span className="font-mono font-semibold">{String(v)}</span>,
+  }))
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Enterprise Consolidation &amp; Governance</h1>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            Multi-branch FX consolidation, inter-company eliminations, threshold alerts, custom KPIs, and API keys.
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-1.5 rounded-full bg-white dark:bg-[#111a2e] p-1 border border-slate-200/80 dark:border-white/10">
-          {[
-            { id: 'consolidation', label: 'Consolidation (Ph 7)' },
-            { id: 'alerts', label: 'Alerts & Webhooks (Ph 8)' },
-            { id: 'widgets_keys', label: 'KPIs, API Keys & Compliance (Ph 9)' },
-          ].map((t) => (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id as typeof tab)}
-              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition ${
-                tab === t.id ? 'bg-slate-900 text-white dark:bg-white dark:text-slate-900' : 'text-slate-600 dark:text-slate-300'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
+    <div className="space-y-5">
+      <PageHeader
+        title="Enterprise Governance, Consolidation & Lineage"
+        description="Multi-branch FX consolidation, threshold alerts, webhooks, embedded analytics, scoped API keys, and DR readiness."
+        actions={
+          <div className="flex flex-wrap gap-1.5 text-xs">
+            {(
+              [
+                { id: 'consolidation', label: 'Consolidation' },
+                { id: 'alerts', label: 'Alerts & Webhooks' },
+                { id: 'widgets_keys', label: 'Embed & API Keys' },
+                { id: 'lineage', label: 'Lineage & DR' },
+                { id: 'audit', label: 'Audit & Retention' },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`rounded-md px-3 py-1.5 font-medium transition-colors ${
+                  tab === t.id
+                    ? 'bg-[#0095D4] text-white'
+                    : 'border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] text-[#718096] hover:text-[#172033] dark:hover:text-white'
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+        }
+      />
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <MetricCard
+          label={`Consolidated Net (${targetCurrency})`}
+          value={Number(cons?.consolidated_net ?? 0).toLocaleString()}
+          comparison={`${cons?.branches?.length ?? 0} branches`}
+          status={(cons?.consolidated_net ?? 0) >= 0 ? 'positive' : 'negative'}
+        />
+        <MetricCard label="Alerts & Webhooks" value={`${(rulesQ.data?.items || []).length} / ${(webhooksQ.data?.items || []).length}`} comparison={`${(incQ.data?.items || []).length} incidents`} />
+        <MetricCard label="Scoped API Keys" value={(keysQ.data?.items || []).length} comparison="SHA-256 hashed" />
+        <MetricCard
+          label="DR & Tenant Isolation"
+          value={dr?.tenant_isolation || 'ENFORCED'}
+          comparison={`${comp?.audit_events_total ?? 0} audit events`}
+          status="positive"
+        />
       </div>
 
       {tab === 'consolidation' && (
-        <div className="space-y-5">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2 text-sm font-bold"><GlobeAltIcon className="h-5 w-5 text-[#0a74cc]" /> Group Consolidated Summary</div>
-            <select value={targetCurrency} onChange={(e) => setTargetCurrency(e.target.value)} className="rounded-full bg-white dark:bg-[#111a2e] border border-slate-200 dark:border-white/10 px-4 py-1.5 text-xs font-semibold">
-              <option value="KES">Consolidate in KES</option>
-              <option value="USD">Consolidate in USD</option>
-              <option value="EUR">Consolidate in EUR</option>
-            </select>
-          </div>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            {[
-              { label: 'Consolidated Revenue', val: cons?.consolidated_revenue ?? 0 },
-              { label: 'Consolidated Expenses', val: cons?.consolidated_expenses ?? 0 },
-              { label: 'Consolidated Net Profit', val: cons?.consolidated_net_profit ?? 0 },
-              { label: 'Eliminated Inter-company', val: cons?.eliminated_revenue_expense ?? 0 },
-            ].map((k) => (
-              <div key={k.label} className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm">
-                <p className="text-xs text-slate-500">{k.label} ({targetCurrency})</p>
-                <p className="mt-2 text-2xl font-bold">{Number(k.val).toLocaleString()}</p>
-              </div>
-            ))}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 text-xs">
+          <div className="lg:col-span-4 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 h-fit">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <GlobeAltIcon className="size-4 text-[#0095D4]" /> FX &amp; Eliminations
+              </h2>
+              <select
+                value={targetCurrency}
+                onChange={(e) => setTargetCurrency(e.target.value)}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs"
+              >
+                <option value="KES">KES</option>
+                <option value="USD">USD</option>
+                <option value="EUR">EUR</option>
+              </select>
+            </div>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                addElimMut.mutate()
+              }}
+              className="space-y-2.5"
+            >
+              <input
+                placeholder="Period (YYYY-MM)"
+                value={elimForm.period_key}
+                onChange={(e) => setElimForm({ ...elimForm, period_key: e.target.value })}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                required
+              />
+              <input
+                type="number"
+                placeholder="Inter-company elimination amount"
+                value={elimForm.amount}
+                onChange={(e) => setElimForm({ ...elimForm, amount: e.target.value })}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                required
+              />
+              <input
+                placeholder="Description"
+                value={elimForm.description}
+                onChange={(e) => setElimForm({ ...elimForm, description: e.target.value })}
+                className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                required
+              />
+              <button type="submit" className="w-full rounded-md bg-[#0095D4] text-white py-2 font-semibold">
+                Record Elimination
+              </button>
+            </form>
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-            <form onSubmit={(e) => { e.preventDefault(); addElimMut.mutate() }} className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-              <h2 className="text-sm font-bold">Record Inter-Company Elimination</h2>
-              <input value={elimForm.period_key} onChange={(e) => setElimForm({ ...elimForm, period_key: e.target.value })} placeholder="YYYY-MM" className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
-              <input type="number" step="0.01" min="0.01" value={elimForm.amount} onChange={(e) => setElimForm({ ...elimForm, amount: e.target.value })} placeholder="Amount" className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
-              <input value={elimForm.description} onChange={(e) => setElimForm({ ...elimForm, description: e.target.value })} placeholder="Description" className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" />
-              <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-2 text-xs font-semibold">Apply Elimination</button>
-            </form>
-            <div className="lg:col-span-2 rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm overflow-x-auto">
-              <h2 className="text-sm font-bold mb-3">Branch Performance ({targetCurrency})</h2>
-              <table className="w-full text-xs">
-                <thead className="text-left text-slate-400 border-b border-slate-100 dark:border-white/10">
-                  <tr><th className="py-2">Branch</th><th>Local CCY</th><th>FX Rate</th><th>Revenue</th><th>Expenses</th><th>Net Profit</th></tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                  {(cons?.branches || []).map((b: any) => (
-                    <tr key={b.branch_id}>
-                      <td className="py-2.5 font-semibold">{b.branch_name} ({b.branch_code})</td>
-                      <td>{b.local_currency}</td>
-                      <td>{b.fx_rate_to_target}</td>
-                      <td>{b.revenue_consolidated.toLocaleString()}</td>
-                      <td>{b.expenses_consolidated.toLocaleString()}</td>
-                      <td className="font-bold">{b.net_profit_consolidated.toLocaleString()}</td>
-                    </tr>
-                  ))}
-                  {!cons?.branches?.length && <tr><td colSpan={6} className="py-6 text-center text-slate-400">No branches configured yet.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+          <div className="lg:col-span-8">
+            <DataTable
+              columns={[
+                { key: 'branch', label: 'Branch' },
+                { key: 'revenue', label: 'Revenue', align: 'right' },
+                { key: 'expenses', label: 'Expenses', align: 'right' },
+                { key: 'net', label: 'Net', align: 'right' },
+              ]}
+              rows={(cons?.branches || []).map((b: any) => ({
+                branch: <span className="font-semibold">{b.branch_name || b.code}</span>,
+                revenue: Number(b.revenue || 0).toLocaleString(),
+                expenses: Number(b.expenses || 0).toLocaleString(),
+                net: <span className="font-semibold">{Number(b.net || 0).toLocaleString()}</span>,
+              }))}
+              emptyTitle="No consolidated branch figures yet"
+            />
           </div>
         </div>
       )}
 
       {tab === 'alerts' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          <form onSubmit={(e) => { e.preventDefault(); addRuleMut.mutate() }} className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold"><BellAlertIcon className="h-5 w-5 text-[#e65100]" /> Create Alert Rule</div>
-            <input placeholder="Rule name" value={ruleForm.name} onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
-            <select value={ruleForm.metric} onChange={(e) => setRuleForm({ ...ruleForm, metric: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0e1629] px-3 py-2 text-xs">
-              <option value="NET_MARGIN_PCT">Net Margin %</option>
-              <option value="CASH_BALANCE">Cash Balance</option>
-              <option value="EXPENSE_SPIKE">Expense Anomalies Count</option>
-              <option value="OVERDUE_AR">Open Receivables</option>
-            </select>
-            <div className="grid grid-cols-2 gap-2">
-              <select value={ruleForm.operator} onChange={(e) => setRuleForm({ ...ruleForm, operator: e.target.value })} className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0e1629] px-3 py-2 text-xs">
-                <option value="LT">&lt; Less Than</option>
-                <option value="GT">&gt; Greater Than</option>
-              </select>
-              <input type="number" step="0.01" value={ruleForm.threshold} onChange={(e) => setRuleForm({ ...ruleForm, threshold: e.target.value })} className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                  <BellAlertIcon className="size-4 text-[#0095D4]" /> Threshold Alert Rules
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => evalRulesMut.mutate()}
+                  className="rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] px-3 py-1 text-[11px] font-medium"
+                >
+                  Evaluate Now
+                </button>
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  addRuleMut.mutate()
+                }}
+                className="grid grid-cols-2 gap-2"
+              >
+                <input
+                  placeholder="Rule name"
+                  value={ruleForm.name}
+                  onChange={(e) => setRuleForm({ ...ruleForm, name: e.target.value })}
+                  className="col-span-2 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                  required
+                />
+                <input
+                  placeholder="Metric (e.g. NET_MARGIN_PCT)"
+                  value={ruleForm.metric}
+                  onChange={(e) => setRuleForm({ ...ruleForm, metric: e.target.value })}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2 font-mono"
+                />
+                <input
+                  type="number"
+                  placeholder="Threshold"
+                  value={ruleForm.threshold}
+                  onChange={(e) => setRuleForm({ ...ruleForm, threshold: e.target.value })}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                />
+                <button type="submit" className="col-span-2 rounded-md bg-[#0095D4] text-white py-2 font-semibold">
+                  Create Rule
+                </button>
+              </form>
             </div>
-            <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-2 text-xs font-semibold">Save Rule</button>
-            <button type="button" onClick={() => evalRulesMut.mutate()} className="w-full rounded-xl border border-slate-300 dark:border-white/20 py-2 text-xs font-semibold">Evaluate Rules Now</button>
-          </form>
 
-          <div className="lg:col-span-2 rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-            <h2 className="text-sm font-bold">Active Rules ({rulesQ.data?.items?.length ?? 0}) &amp; Triggered Incidents</h2>
-            <div className="space-y-2 text-xs">
-              {(incQ.data?.items || []).map((inc) => (
-                <div key={inc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-slate-50 dark:bg-white/5 px-4 py-3">
-                  <div>
-                    <p className="font-bold">{inc.message}</p>
-                    <p className="text-slate-400">Severity: {inc.severity} · Status: {inc.status}</p>
-                  </div>
-                  {inc.status === 'OPEN' && (
-                    <button onClick={() => ackMut.mutate(inc.id)} className="rounded-full bg-slate-900 text-white px-3 py-1 text-[11px] font-semibold">Acknowledge</button>
-                  )}
-                </div>
-              ))}
-              {!incQ.data?.items?.length && <p className="text-slate-400">No alert incidents triggered yet.</p>}
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <h2 className="text-sm font-semibold">Outbound Webhooks (Vault-Encrypted)</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  addWebhookMut.mutate()
+                }}
+                className="grid grid-cols-1 sm:grid-cols-3 gap-2"
+              >
+                <input
+                  placeholder="Webhook name"
+                  value={whForm.name}
+                  onChange={(e) => setWhForm({ ...whForm, name: e.target.value })}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                  required
+                />
+                <input
+                  placeholder="https://hooks.example.com/..."
+                  value={whForm.url}
+                  onChange={(e) => setWhForm({ ...whForm, url: e.target.value })}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                  required
+                />
+                <button type="submit" className="rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] py-2 font-semibold">
+                  Add Webhook
+                </button>
+              </form>
+              <DataTable
+                columns={[
+                  { key: 'name', label: 'Name' },
+                  { key: 'url', label: 'Endpoint' },
+                  { key: 'action', label: 'Action', align: 'right' },
+                ]}
+                rows={(webhooksQ.data?.items || []).map((wh: any) => ({
+                  name: <span className="font-medium">{wh.name}</span>,
+                  url: <span className="font-mono text-[11px] text-[#718096]">{wh.url}</span>,
+                  action: (
+                    <button type="button" onClick={() => delWebhookMut.mutate(wh.id)} className="text-rose-500 text-[11px]">
+                      Delete
+                    </button>
+                  ),
+                }))}
+                emptyTitle="No outbound webhooks configured"
+              />
             </div>
           </div>
+
+          <DataTable
+            columns={[
+              { key: 'title', label: 'Alert Incident' },
+              { key: 'status', label: 'Status' },
+              { key: 'action', label: 'Action', align: 'right' },
+            ]}
+            rows={(incQ.data?.items || []).map((inc) => ({
+              title: <span className="font-medium">{inc.message || inc.metric}</span>,
+              status: <StatusIndicator status={inc.acknowledged ? 'success' : 'warning'} label={inc.acknowledged ? 'Acknowledged' : 'Open'} />,
+              action: inc.acknowledged ? (
+                <span className="text-[#718096]">Resolved</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => ackMut.mutate(inc.id)}
+                  className="rounded bg-[#0095D4] text-white px-2.5 py-1 text-[11px] font-medium"
+                >
+                  Acknowledge
+                </button>
+              ),
+            }))}
+            emptyTitle="No alert incidents"
+          />
         </div>
       )}
 
       {tab === 'widgets_keys' && (
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Custom KPI Widgets */}
-          <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold"><SquaresPlusIcon className="h-5 w-5 text-[#0a74cc]" /> Custom Executive KPIs</div>
-            <form onSubmit={(e) => { e.preventDefault(); addWidgetMut.mutate() }} className="space-y-2">
-              <input placeholder="Widget title" value={widgetForm.title} onChange={(e) => setWidgetForm({ ...widgetForm, title: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
-              <select value={widgetForm.metric_key} onChange={(e) => setWidgetForm({ ...widgetForm, metric_key: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#0e1629] px-3 py-2 text-xs">
-                <option value="TOTAL_REVENUE">Total Revenue</option>
-                <option value="NET_PROFIT">Net Profit</option>
-                <option value="CASH_BALANCE">Ending Cash Balance</option>
-                <option value="GROSS_MARGIN_PCT">Gross Margin %</option>
-                <option value="PROJECTED_6M_NET">6M Projected Net Cash Flow</option>
-              </select>
-              <input type="number" placeholder="Target value (optional)" value={widgetForm.target_value} onChange={(e) => setWidgetForm({ ...widgetForm, target_value: e.target.value })} className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" />
-              <button type="submit" className="w-full rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 py-2 text-xs font-semibold">Add KPI Widget</button>
-            </form>
-            <div className="space-y-2 text-xs pt-2">
-              {(widgetsQ.data?.items || []).map((w) => (
-                <div key={w.id} className="flex justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2">
-                  <span className="font-semibold">{w.title}</span>
-                  <span className="font-bold">{w.current_value.toLocaleString()} {w.target_attainment_pct ? `(${w.target_attainment_pct}%)` : ''}</span>
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <h2 className="text-sm font-semibold">Executive KPI Widgets</h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  addWidgetMut.mutate()
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  placeholder="Widget title"
+                  value={widgetForm.title}
+                  onChange={(e) => setWidgetForm({ ...widgetForm, title: e.target.value })}
+                  className="flex-1 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                  required
+                />
+                <button type="submit" className="rounded-md bg-[#0095D4] text-white px-3 py-2 font-semibold">Add</button>
+              </form>
+              <DataTable
+                columns={[
+                  { key: 'title', label: 'Widget' },
+                  { key: 'metric', label: 'Metric Key', align: 'right' },
+                ]}
+                rows={(widgetsQ.data?.items || []).map((w) => ({
+                  title: <span className="font-medium">{w.title}</span>,
+                  metric: <span className="font-mono text-[11px]">{w.metric_key}</span>,
+                }))}
+                emptyTitle="No custom KPI widgets"
+              />
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <KeyIcon className="size-4 text-[#0095D4]" /> Scoped External API Keys
+              </h2>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  addKeyMut.mutate()
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  placeholder="Key label (e.g. Power BI Sync)"
+                  value={keyName}
+                  onChange={(e) => setKeyName(e.target.value)}
+                  className="flex-1 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
+                  required
+                />
+                <button type="submit" className="rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] px-3 py-2 font-semibold">
+                  Generate
+                </button>
+              </form>
+              {newRawKey && (
+                <div className="rounded-md border border-emerald-300 bg-emerald-50 dark:bg-emerald-500/10 p-3 font-mono text-[11px] break-all">
+                  Save this key now: {newRawKey}
                 </div>
-              ))}
+              )}
+              <DataTable
+                columns={[
+                  { key: 'name', label: 'Key Name' },
+                  { key: 'prefix', label: 'Prefix' },
+                  { key: 'action', label: 'Action', align: 'right' },
+                ]}
+                rows={(keysQ.data?.items || []).map((k) => ({
+                  name: <span className="font-medium">{k.name}</span>,
+                  prefix: <span className="font-mono text-[11px]">{k.key_prefix}...</span>,
+                  action: (
+                    <button
+                      type="button"
+                      onClick={() => setRevokeKeyTarget(k)}
+                      className="text-rose-500 text-[11px] font-medium"
+                    >
+                      Revoke
+                    </button>
+                  ),
+                }))}
+                emptyTitle="No API keys issued"
+              />
             </div>
           </div>
 
-          {/* API Keys */}
-          <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold"><KeyIcon className="h-5 w-5 text-[#e65100]" /> Programmatic API Keys</div>
-            <form onSubmit={(e) => { e.preventDefault(); addKeyMut.mutate() }} className="flex gap-2">
-              <input placeholder="Key label (e.g. PowerBI Sync)" value={keyName} onChange={(e) => setKeyName(e.target.value)} className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs" required />
-              <button type="submit" className="rounded-xl bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-4 py-2 text-xs font-semibold">Issue</button>
+          {/* Embedded Analytics */}
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+            <h2 className="text-sm font-semibold flex items-center gap-1.5">
+              <CodeBracketIcon className="size-4 text-[#0095D4]" /> Embedded Analytics (Signed Iframe Tokens)
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault()
+                if (embedDashId) embedMut.mutate()
+              }}
+              className="flex flex-wrap gap-2"
+            >
+              <select
+                value={embedDashId}
+                onChange={(e) => setEmbedDashId(e.target.value)}
+                className="flex-1 min-w-[220px] rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-3 py-2"
+                required
+              >
+                <option value="">Select dashboard to embed...</option>
+                {(dashQ.data?.items || []).map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+              <button type="submit" disabled={embedMut.isPending} className="rounded-md bg-[#0095D4] text-white px-4 py-2 font-semibold">
+                Issue Signed Embed Token
+              </button>
             </form>
-            {newRawKey && (
-              <div className="rounded-xl bg-emerald-500/10 p-3 text-[11px] font-mono break-all text-emerald-700 dark:text-emerald-300">
-                Copy once: {newRawKey}
+            {embedResult && (
+              <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] border border-[#E7ECF2] dark:border-white/10 p-3 space-y-1.5 font-mono text-[11px] break-all">
+                <p className="text-[#0095D4] font-semibold">Token expires: {embedResult.expires_at}</p>
+                <p>{embedResult.iframe_snippet}</p>
               </div>
             )}
-            <div className="space-y-2 text-xs">
-              {(keysQ.data?.items || []).map((k) => (
-                <div key={k.id} className="flex justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2">
-                  <span>{k.name} (<span className="font-mono">{k.prefix}...</span>)</span>
-                  <span className={k.is_active ? 'text-emerald-600 font-bold' : 'text-slate-400'}>{k.is_active ? 'ACTIVE' : 'REVOKED'}</span>
-                </div>
-              ))}
-            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'lineage' && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+            <h2 className="text-sm font-semibold flex items-center gap-1.5">
+              <ShieldCheckIcon className="size-4 text-[#0095D4]" /> End-to-End Data Lineage
+            </h2>
+            <DataTable
+              columns={[
+                { key: 'node', label: 'Layer' },
+                { key: 'count', label: 'Active Artifacts', align: 'right' },
+              ]}
+              rows={lineageRows}
+              emptyTitle="Lineage metadata loading"
+            />
           </div>
 
-          {/* Compliance Posture */}
-          <div className="rounded-3xl bg-white dark:bg-[#111a2e] p-5 border border-slate-200/70 dark:border-white/10 shadow-sm space-y-3">
-            <div className="flex items-center gap-2 text-sm font-bold"><ShieldCheckIcon className="h-5 w-5 text-emerald-600" /> Enterprise Compliance Posture</div>
-            <div className="space-y-2 text-xs">
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5"><span>Tenant Isolation</span><span className="font-bold text-emerald-600">{comp?.tenant_isolation ?? 'ENFORCED'}</span></div>
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5"><span>Credential Vault</span><span className="font-semibold">{comp?.credential_encryption ?? 'AES-GCM'}</span></div>
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5"><span>Audit Events Logged</span><span className="font-bold">{comp?.audit_events_count ?? 0}</span></div>
-              <div className="flex justify-between py-1 border-b border-slate-100 dark:border-white/5"><span>Closed Fiscal Periods</span><span className="font-bold">{comp?.closed_fiscal_periods ?? 0}</span></div>
-              <div className="flex justify-between py-1"><span>Encrypted Data Sources</span><span className="font-bold">{comp?.encrypted_data_sources ?? 0}</span></div>
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+            <h2 className="text-sm font-semibold">Disaster Recovery &amp; Platform Diagnostics</h2>
+            <div className="space-y-2">
+              <div className="flex justify-between py-1.5 border-b border-[#E7ECF2] dark:border-white/5">
+                <span className="text-[#718096]">Backup Strategy</span>
+                <span className="font-medium">{dr?.backup_strategy || 'PostgreSQL PITR + Redis RDB snapshots'}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#E7ECF2] dark:border-white/5">
+                <span className="text-[#718096]">Immutable Raw Layer</span>
+                <StatusIndicator status={dr?.immutable_raw_layer ? 'success' : 'warning'} label={dr?.immutable_raw_layer ? 'Preserved' : 'Pending'} />
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#E7ECF2] dark:border-white/5">
+                <span className="text-[#718096]">Audit Trail</span>
+                <span className="font-medium">{dr?.audit_trail || 'Append-only AuditLog'}</span>
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#E7ECF2] dark:border-white/5">
+                <span className="text-[#718096]">Tenant Isolation</span>
+                <StatusIndicator status="success" label={dr?.tenant_isolation || 'ENFORCED'} />
+              </div>
+              <div className="flex justify-between py-1.5 border-b border-[#E7ECF2] dark:border-white/5">
+                <span className="text-[#718096]">Database Health</span>
+                <StatusIndicator status={healthQ.data?.status === 'ok' ? 'success' : 'neutral'} label={healthQ.data?.status || 'ok'} />
+              </div>
+              <div className="flex justify-between py-1.5">
+                <span className="text-[#718096]">Failed Ingestion Jobs</span>
+                <StatusIndicator
+                  status={(failedJobsQ.data?.items || []).length > 0 ? 'warning' : 'success'}
+                  label={`${(failedJobsQ.data?.items || []).length} failed`}
+                />
+              </div>
             </div>
           </div>
         </div>
       )}
+
+      {tab === 'audit' && (
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="relative">
+              <MagnifyingGlassIcon className="size-3.5 text-[#718096] absolute left-2.5 top-1/2 -translate-y-1/2" />
+              <input
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Filter audit action or resource..."
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] pl-8 pr-3 py-1.5 w-64 outline-none"
+              />
+            </div>
+            <StatusIndicator status="success" label="Append-Only Audit Trail · 365d Retention" />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'action', label: 'Action' },
+              { key: 'resource', label: 'Resource' },
+              { key: 'timestamp', label: 'Timestamp', align: 'right' },
+            ]}
+            rows={(auditQ.data?.items || [])
+              .filter((a) =>
+                auditSearch.trim()
+                  ? `${a.action} ${a.resource_type}`.toLowerCase().includes(auditSearch.toLowerCase())
+                  : true
+              )
+              .map((a) => ({
+                action: <span className="font-mono text-[11px] font-semibold">{a.action}</span>,
+                resource: <span className="text-[#718096]">{a.resource_type} {a.resource_id ? `(${String(a.resource_id).slice(0, 8)})` : ''}</span>,
+                timestamp: <span className="text-[11px] text-[#718096]">{fmtDate(a.created_at)}</span>,
+              }))}
+            emptyTitle="No matching audit events"
+          />
+        </div>
+      )}
+
+      <ConfirmationModal
+        open={Boolean(revokeKeyTarget)}
+        title="Revoke API Key?"
+        description={`External integrations using "${revokeKeyTarget?.name || ''}" will immediately lose access.`}
+        confirmLabel="Revoke Key"
+        destructive
+        onConfirm={() => revokeKeyTarget && revokeKeyMut.mutate(revokeKeyTarget.id)}
+        onCancel={() => setRevokeKeyTarget(null)}
+      />
     </div>
   )
 }

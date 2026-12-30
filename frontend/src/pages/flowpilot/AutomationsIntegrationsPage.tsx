@@ -59,6 +59,54 @@ export default function AutomationsIntegrationsPage() {
     onError: (e: Error) => toast.err(e.message),
   })
 
+  const execWf = useMutation({
+    mutationFn: (id: string) =>
+      api.post<any>(`/flowpilot/workflows/${id}/execute`, {
+        idempotency_key: `manual-${id}-${Math.floor(Date.now() / 5000)}`,
+      }),
+    onSuccess: (res) => {
+      toast.ok(`Workflow executed (${res.status})`)
+      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const toggleWf = useMutation({
+    mutationFn: (w: any) => api.patch(`/flowpilot/workflows/${w.id}`, { is_active: !w.is_active }),
+    onSuccess: () => {
+      toast.ok('Workflow status updated')
+      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const healthInt = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/health`, {}),
+    onSuccess: (res) => {
+      toast.ok(`${res.provider}: ${res.status}`)
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const syncInt = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/sync`, {}),
+    onSuccess: (res) => {
+      toast.ok(res.message || `${res.provider}: ${res.status}`)
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const delInt = useMutation({
+    mutationFn: (id: string) => api.del(`/flowpilot/integrations/${id}`),
+    onSuccess: () => {
+      toast.ok('Integration disconnected')
+      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
   // Deterministic quote math (calculated in code, never by LLM)
   const quoteSummary = useMemo(() => {
     const subtotal = lines.reduce((acc, l) => acc + l.qty * l.unitPrice, 0)
@@ -171,7 +219,7 @@ export default function AutomationsIntegrationsPage() {
                       />
                     </td>
                     <td className="py-2 text-right font-semibold text-slate-900 dark:text-white">
-                      ${(line.qty * line.unitPrice).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                      KSh {(line.qty * line.unitPrice).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                     </td>
                     <td className="py-2 text-right">
                       <button
@@ -209,24 +257,24 @@ export default function AutomationsIntegrationsPage() {
             <div className="space-y-2 border-b border-slate-100 dark:border-white/10 pb-3">
               <div className="flex justify-between">
                 <span className="text-slate-500">Subtotal</span>
-                <span className="font-medium">${quoteSummary.subtotal.toFixed(2)}</span>
+                <span className="font-medium">KSh {quoteSummary.subtotal.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Discount ({discountPct}%)</span>
-                <span className="font-medium text-emerald-600">-${quoteSummary.discount.toFixed(2)}</span>
+                <span className="font-medium text-emerald-600">-KSh {quoteSummary.discount.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">Net</span>
-                <span className="font-medium">${quoteSummary.net.toFixed(2)}</span>
+                <span className="font-medium">KSh {quoteSummary.net.toFixed(2)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-slate-500">VAT</span>
-                <span className="font-medium">${quoteSummary.vat.toFixed(2)}</span>
+                <span className="font-medium">KSh {quoteSummary.vat.toFixed(2)}</span>
               </div>
             </div>
             <div className="flex justify-between items-baseline pt-1">
               <span className="text-sm font-semibold text-slate-900 dark:text-white">Total</span>
-              <span className="text-xl font-bold text-slate-900 dark:text-white">${quoteSummary.total.toFixed(2)}</span>
+              <span className="text-xl font-bold text-slate-900 dark:text-white">KSh {quoteSummary.total.toFixed(2)}</span>
             </div>
           </div>
 
@@ -242,7 +290,30 @@ export default function AutomationsIntegrationsPage() {
         <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-4">
           <div className="flex items-center gap-2">
             <BoltIcon className="size-4 text-[#1d7afc]" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Workflow Definitions</h2>
+            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Workflow Definitions &amp; Visual Pipeline</h2>
+          </div>
+
+          {/* Visual Node Pipeline */}
+          <div className="grid grid-cols-5 gap-1.5 text-center text-[10px]">
+            {[
+              { label: 'Trigger', sub: wfForm.trigger_type },
+              { label: 'Condition', sub: 'Policy Gate' },
+              { label: 'Approval', sub: wfForm.requires_approval ? 'Human' : 'Auto' },
+              { label: 'Action', sub: 'Dispatch' },
+              { label: 'End', sub: 'Audit Log' },
+            ].map((node, idx) => (
+              <div
+                key={node.label}
+                className={`rounded-lg border px-1.5 py-2 ${
+                  idx === 2 && wfForm.requires_approval
+                    ? 'border-[#1d7afc] bg-[#1d7afc]/10 text-[#1d7afc]'
+                    : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200'
+                }`}
+              >
+                <p className="font-semibold">{node.label}</p>
+                <p className="text-[9px] text-slate-400 truncate">{node.sub}</p>
+              </div>
+            ))}
           </div>
 
           <form
@@ -274,13 +345,29 @@ export default function AutomationsIntegrationsPage() {
 
           <div className="space-y-2 text-xs">
             {(wfQ.data?.definitions || []).map((w: any) => (
-              <div key={w.id} className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
+              <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   {w.name} <span className="text-slate-400 font-normal">({w.trigger_type})</span>
                 </span>
-                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-600">
-                  {w.is_active ? 'ACTIVE' : 'PAUSED'}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleWf.mutate(w)}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      w.is_active ? 'bg-emerald-500/15 text-emerald-600' : 'bg-slate-200 dark:bg-white/10 text-slate-500'
+                    }`}
+                  >
+                    {w.is_active ? 'ACTIVE' : 'PAUSED'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!w.is_active || execWf.isPending}
+                    onClick={() => execWf.mutate(w.id)}
+                    className="rounded-lg bg-[#1d7afc] text-white px-2.5 py-1 text-[10px] font-semibold disabled:opacity-40"
+                  >
+                    Run
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -364,19 +451,42 @@ export default function AutomationsIntegrationsPage() {
 
           <div className="space-y-2 text-xs">
             {(intQ.data?.items || []).map((i) => (
-              <div key={i.id} className="flex items-center justify-between rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
+              <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
                 <span className="font-semibold text-slate-800 dark:text-slate-100">
                   {i.name} <span className="text-slate-400 font-normal">({i.provider})</span>
                 </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    i.status === 'CONNECTED'
-                      ? 'bg-emerald-500/15 text-emerald-600'
-                      : 'bg-amber-500/15 text-amber-600'
-                  }`}
-                >
-                  {i.status}
-                </span>
+                <div className="flex items-center gap-1.5">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      i.status === 'CONNECTED'
+                        ? 'bg-emerald-500/15 text-emerald-600'
+                        : 'bg-amber-500/15 text-amber-600'
+                    }`}
+                  >
+                    {i.status}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => healthInt.mutate(i.id)}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium hover:border-[#1d7afc]"
+                  >
+                    Test
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => syncInt.mutate(i.id)}
+                    className="rounded-lg bg-[#1d7afc] text-white px-2 py-0.5 text-[10px] font-medium"
+                  >
+                    Sync
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => delInt.mutate(i.id)}
+                    className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-rose-500"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
             ))}
           </div>

@@ -1,198 +1,409 @@
-import { NavLink, Outlet, Link, useLocation } from 'react-router-dom'
-import { motion } from 'framer-motion'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { NavLink, Outlet, Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import {
   Squares2X2Icon,
-  BuildingOffice2Icon,
   CircleStackIcon,
   BanknotesIcon,
-  DocumentChartBarIcon,
   SparklesIcon,
   MagnifyingGlassIcon,
-  BellIcon,
-  QuestionMarkCircleIcon,
-  ArrowLeftOnRectangleIcon,
   SunIcon,
   MoonIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  ChevronDownIcon,
+  TableCellsIcon,
+  ShieldCheckIcon,
+  BuildingOffice2Icon,
+  ArrowLeftIcon,
+  Bars3Icon,
+  XMarkIcon,
+  InformationCircleIcon,
 } from '@heroicons/react/24/outline'
-import { AqivoLogo } from '@/components/common/AqivoLogo'
+import {
+  Compass,
+  LayoutDashboard,
+  Gauge,
+  Terminal,
+  Filter,
+  TrendingUp,
+} from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
-import { cn } from '@/lib/cn'
+import { NotificationCenter } from '@/components/analytics/AnalyticsUI'
 
-const TOP_TABS = [
-  { to: '/analytics-suite', label: 'Overview', end: true },
-  { to: '/analytics-suite/financials', label: 'Financials' },
-  { to: '/analytics-suite/commercial', label: 'Commercial' },
-  { to: '/analytics-suite/forecast-ai', label: 'Forecast & AI' },
-  { to: '/analytics-suite/enterprise', label: 'Enterprise' },
-  { to: '/analytics-suite/organization', label: 'Organization' },
-  { to: '/analytics-suite/ingestion', label: 'Data & ETL' },
+interface NavItem {
+  to: string
+  label: string
+  Icon: React.ComponentType<{ className?: string }>
+  end?: boolean
+}
+
+const SIDEBAR_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: 'WORKSPACE',
+    items: [
+      { to: '/analytics-suite', label: 'Overview', Icon: Squares2X2Icon, end: true },
+      { to: '/analytics-suite/ingestion', label: 'Data sources', Icon: CircleStackIcon },
+      { to: '/analytics-suite/pipelines', label: 'Pipelines', Icon: ArrowLeftIcon },
+      { to: '/analytics-suite/bi?tab=datasets', label: 'Datasets', Icon: TableCellsIcon },
+    ],
+  },
+  {
+    title: 'ANALYTICS',
+    items: [
+      { to: '/analytics-suite/bi', label: 'Explore', Icon: Compass },
+      { to: '/analytics-suite/bi?tab=dashboards', label: 'Dashboards', Icon: LayoutDashboard },
+      { to: '/analytics-suite/bi?tab=metrics', label: 'Metrics', Icon: Gauge },
+      { to: '/analytics-suite/bi?tab=sql', label: 'SQL Workspace', Icon: Terminal },
+      { to: '/analytics-suite/advanced', label: 'Funnels & Cohorts', Icon: Filter },
+      { to: '/analytics-suite/commercial', label: 'Commercial', Icon: TrendingUp },
+    ],
+  },
+  {
+    title: 'INTELLIGENCE',
+    items: [
+      { to: '/analytics-suite/forecast-ai', label: 'AI analyst', Icon: SparklesIcon },
+      { to: '/analytics-suite/financials', label: 'Financials', Icon: BanknotesIcon },
+      { to: '/analytics-suite/organization', label: 'Organization', Icon: BuildingOffice2Icon },
+      { to: '/analytics-suite/enterprise', label: 'Governance', Icon: ShieldCheckIcon },
+    ],
+  },
 ]
 
-const RAIL_ITEMS = [
-  { to: '/analytics-suite', label: 'Overview', Icon: Squares2X2Icon, end: true },
-  { to: '/analytics-suite/financials', label: 'Financial Intelligence', Icon: BanknotesIcon },
-  { to: '/analytics-suite/commercial', label: 'Sales & Expenses', Icon: DocumentChartBarIcon },
-  { to: '/analytics-suite/forecast-ai', label: 'Forecast, Reports & AI', Icon: SparklesIcon },
-  { to: '/analytics-suite/enterprise', label: 'Enterprise & Governance', Icon: BuildingOffice2Icon },
-  { to: '/analytics-suite/organization', label: 'Organization & RBAC', Icon: BuildingOffice2Icon },
-  { to: '/analytics-suite/ingestion', label: 'Data Ingestion & ETL', Icon: CircleStackIcon },
+const COMMAND_ITEMS = [
+  { label: 'Overview Dashboard', to: '/analytics-suite', group: 'Workspace' },
+  { label: 'Data Sources & Connectors', to: '/analytics-suite/ingestion', group: 'Workspace' },
+  { label: 'Visual Pipelines', to: '/analytics-suite/pipelines', group: 'Workspace' },
+  { label: 'Datasets & Profiling', to: '/analytics-suite/bi?tab=datasets', group: 'Analytics' },
+  { label: 'Semantic Metrics Registry', to: '/analytics-suite/bi?tab=metrics', group: 'Analytics' },
+  { label: 'SQL Workspace', to: '/analytics-suite/bi?tab=sql', group: 'Analytics' },
+  { label: 'Dashboard Builder', to: '/analytics-suite/bi?tab=dashboards', group: 'Analytics' },
+  { label: 'Financial Statements (P&L / BS / CF)', to: '/analytics-suite/financials', group: 'Intelligence' },
+  { label: 'AI Analyst & Forecasting', to: '/analytics-suite/forecast-ai', group: 'Intelligence' },
 ]
 
 export default function AnalyticsLayout() {
-  const { me } = useAuth()
+  const { me, loading } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const isDark = theme === 'dark'
   const loc = useLocation()
-  const userName = me?.user.full_name || 'Partner'
+  const navigate = useNavigate()
+
+  const [collapsed, setCollapsed] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const [rightPanelOpen, setRightPanelOpen] = useState(false)
+  const [cmdOpen, setCmdOpen] = useState(false)
+  const [cmdQuery, setCmdQuery] = useState('')
+  const [orgOpen, setOrgOpen] = useState(false)
+  const [activeOrg, setActiveOrg] = useState(() => me?.memberships?.[0]?.business_name || 'Aqivo Analytics')
+  const searchRef = useRef<HTMLInputElement>(null)
+
+  const hasProductToken =
+    typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_aqivo-analytics'))
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault()
+        setCmdOpen(true)
+        setTimeout(() => searchRef.current?.focus(), 10)
+      } else if (e.key === 'Escape') {
+        setCmdOpen(false)
+        setOrgOpen(false)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  const filteredCommands = useMemo(() => {
+    const q = cmdQuery.trim().toLowerCase()
+    if (!q) return COMMAND_ITEMS
+    return COMMAND_ITEMS.filter((c) => c.label.toLowerCase().includes(q) || c.group.toLowerCase().includes(q))
+  }, [cmdQuery])
+
+  if (!loading && !me && !hasProductToken) {
+    return <Navigate to="/analytics-suite/auth" replace />
+  }
+
+  const userName = me?.user.full_name || 'Analyst'
   const userEmail = me?.user.email || 'workspace@aqivo.shop'
+  const initials = userName
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase()
 
-  return (
-    <div className="min-h-screen w-full bg-[#f8f9fb] dark:bg-[#0b1222] text-[#0f172a] dark:text-slate-100 flex flex-col transition-colors duration-200">
-        {/* Top Floating Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 px-5 py-4 sm:px-7 border-b border-slate-200/70 dark:border-white/10 bg-white/80 dark:bg-[#0e1629]/80 backdrop-blur-md">
-          <Link to="/" className="flex items-center gap-2 shrink-0" aria-label="Aqivo Home">
-            <AqivoLogo size="md" theme={isDark ? 'dark' : 'light'} />
-            <span className="hidden sm:inline-block rounded-full bg-[#0a74cc]/10 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-[#0a74cc] dark:text-[#7fb7ff]">
-              Analytics
+  const sidebarBody = (
+    <div className="flex h-full flex-col">
+      {/* Brand & Collapse */}
+      <div className="flex items-center justify-between px-3 py-3 border-b border-[#E7ECF2] dark:border-white/10">
+        <Link to="/analytics-suite" className="flex items-center gap-2 min-w-0">
+          <img src="/brand/aqivo-mark.png" alt="Aqivo Analytics" className="size-6 shrink-0 object-contain" />
+          {!collapsed && (
+            <span className="truncate text-[11px] font-bold tracking-[0.12em] text-[#172033] dark:text-white">
+              AQIVO ANALYTICS
             </span>
-          </Link>
+          )}
+        </Link>
+        <button
+          type="button"
+          onClick={() => setCollapsed((c) => !c)}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          className="hidden md:inline-flex rounded p-1 text-[#718096] hover:bg-slate-200/60 dark:hover:bg-white/10"
+        >
+          {collapsed ? <ChevronRightIcon className="size-4" /> : <ChevronLeftIcon className="size-4" />}
+        </button>
+      </div>
 
-          {/* Center Pill Nav */}
-          <nav
-            className="flex items-center gap-1 rounded-full bg-[#f1f3f5] dark:bg-white/5 p-1 border border-slate-200/70 dark:border-white/10"
-            aria-label="Aqivo Analytics Modules"
+      {/* Organization Switcher */}
+      {!collapsed && (
+        <div className="relative px-3 pt-3">
+          <button
+            type="button"
+            onClick={() => setOrgOpen((o) => !o)}
+            className="flex w-full items-center justify-between rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-white"
           >
-            {TOP_TABS.map((tab) => {
-              const active = tab.end ? loc.pathname === tab.to : loc.pathname.startsWith(tab.to)
-              return (
-                <NavLink
-                  key={tab.to}
-                  to={tab.to}
-                  end={tab.end}
-                  className={cn(
-                    'relative rounded-full px-4 py-1.5 text-xs font-semibold transition-colors',
-                    active ? 'text-white' : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
-                  )}
+            <span className="truncate">{activeOrg}</span>
+            <ChevronDownIcon className="size-3.5 text-[#718096] shrink-0" />
+          </button>
+          {orgOpen && (
+            <div className="absolute left-3 right-3 top-12 z-40 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-1 shadow-lg text-xs">
+              {(me?.memberships?.length ? me.memberships.map((m) => m.business_name) : ['Aqivo Analytics', 'Demo Warehouse']).map((name) => (
+                <button
+                  key={name}
+                  type="button"
+                  onClick={() => {
+                    setActiveOrg(name)
+                    setOrgOpen(false)
+                  }}
+                  className="block w-full text-left rounded px-2.5 py-1.5 hover:bg-[#F7F9FC] dark:hover:bg-white/5 text-[#172033] dark:text-slate-200"
                 >
-                  {active && (
-                    <motion.span
-                      layoutId="analytics-top-pill"
-                      transition={{ type: 'spring', stiffness: 320, damping: 28 }}
-                      className="absolute inset-0 rounded-full bg-[#111315] dark:bg-[#0a74cc]"
-                    />
-                  )}
-                  <span className="relative z-10">{tab.label}</span>
-                </NavLink>
-              )
-            })}
-          </nav>
+                  {name}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
 
-          {/* Right Utilities & User Pill */}
-          <div className="flex items-center gap-2.5">
-            <Link
-              to="/analytics-suite/ingestion"
-              aria-label="Search ingested records"
-              className="hidden sm:grid size-9 place-items-center rounded-full bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#0a74cc] transition"
-            >
-              <MagnifyingGlassIcon className="size-4" />
-            </Link>
-            <Link
-              to="/analytics-suite/organization"
-              aria-label="Audit & notifications"
-              className="hidden sm:grid size-9 place-items-center rounded-full bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-[#0a74cc] transition"
-            >
-              <BellIcon className="size-4" />
-            </Link>
-            <div className="flex items-center gap-2.5 rounded-full bg-white dark:bg-white/5 border border-slate-200 dark:border-white/10 pl-1.5 pr-3.5 py-1">
-              <span className="grid size-7 place-items-center rounded-full bg-[#0a74cc] text-xs font-bold text-white">
-                {userName.charAt(0).toUpperCase()}
-              </span>
-              <div className="hidden md:block text-left leading-tight">
-                <p className="text-xs font-bold text-slate-900 dark:text-white">{userName}</p>
-                <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate max-w-[140px]">{userEmail}</p>
-              </div>
+      {/* Navigation Groups */}
+      <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-5" aria-label="Analytics Navigation">
+        {SIDEBAR_GROUPS.map((grp) => (
+          <div key={grp.title}>
+            {!collapsed && (
+              <p className="px-2 mb-1 text-[10px] font-semibold tracking-wider text-[#718096]">
+                {grp.title}
+              </p>
+            )}
+            <div className="space-y-0.5">
+              {grp.items.map((item) => {
+                const currentFull = `${loc.pathname}${loc.search}`
+                const isActive = item.end
+                  ? loc.pathname === item.to
+                  : item.to.includes('?')
+                    ? currentFull === item.to
+                    : loc.pathname === item.to && !loc.search
+                return (
+                  <NavLink
+                    key={item.label}
+                    to={item.to}
+                    end={item.end}
+                    title={collapsed ? item.label : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={`flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium transition ${
+                      isActive
+                        ? 'bg-[#00BFFF]/12 text-[#0095D4] dark:text-[#02CCFE] font-semibold'
+                        : 'text-[#718096] dark:text-slate-300 hover:bg-slate-200/50 dark:hover:bg-white/5 hover:text-[#172033] dark:hover:text-white'
+                    }`}
+                  >
+                    <item.Icon className="size-4 shrink-0" />
+                    {!collapsed && <span className="truncate">{item.label}</span>}
+                  </NavLink>
+                )
+              })}
             </div>
           </div>
-        </header>
+        ))}
+      </nav>
 
-        {/* Body Shell: Narrow Left Icon Rail + Main Content */}
-        <div className="flex flex-1">
-          {/* Left Icon Rail */}
-          <aside className="hidden sm:flex w-16 flex-col items-center justify-between py-5 border-r border-slate-200/70 dark:border-white/10 bg-white/60 dark:bg-[#0e1629]/50">
-            {/* Theme Switcher Pill */}
+      {/* Bottom Profile & Back */}
+      <div className="border-t border-[#E7ECF2] dark:border-white/10 p-2.5 space-y-1">
+        {!collapsed && (
+          <div className="flex items-center gap-2.5 px-2 py-1.5">
+            <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#0095D4] text-white text-[10px] font-bold">
+              {initials}
+            </div>
+            <div className="min-w-0">
+              <p className="truncate text-xs font-semibold text-[#172033] dark:text-white">{userName}</p>
+              <p className="truncate text-[10px] text-[#718096]">{userEmail}</p>
+            </div>
+          </div>
+        )}
+        <Link
+          to={me ? '/dashboard' : '/'}
+          title={collapsed ? 'Back to Aqivo' : undefined}
+          className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
+        >
+          <ArrowLeftIcon className="size-4 shrink-0" />
+          {!collapsed && <span>Back to Aqivo</span>}
+        </Link>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="min-h-screen w-full bg-[#F7F9FC] dark:bg-[#0B1220] text-[#172033] dark:text-slate-100 flex">
+      {/* Left Collapsible Sidebar */}
+      <aside
+        className={`hidden md:flex shrink-0 flex-col bg-white dark:bg-[#101A2B] border-r border-[#E7ECF2] dark:border-white/10 transition-all duration-200 ${
+          collapsed ? 'w-16' : 'w-60'
+        }`}
+      >
+        {sidebarBody}
+      </aside>
+
+      {/* Mobile Drawer */}
+      {mobileOpen && (
+        <div className="fixed inset-0 z-50 md:hidden flex">
+          <div className="fixed inset-0 bg-slate-900/40" onClick={() => setMobileOpen(false)} />
+          <aside className="relative z-10 w-64 bg-white dark:bg-[#101A2B] h-full shadow-xl">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(false)}
+              className="absolute right-3 top-3 rounded p-1 text-[#718096]"
+              aria-label="Close navigation"
+            >
+              <XMarkIcon className="size-4" />
+            </button>
+            {sidebarBody}
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content + Optional Right Panel */}
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="sticky top-0 z-30 flex items-center justify-between gap-3 border-b border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-4 sm:px-6 py-2.5">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileOpen(true)}
+              className="md:hidden rounded p-1 text-[#718096]"
+              aria-label="Open navigation"
+            >
+              <Bars3Icon className="size-5" />
+            </button>
+            <span className="text-xs font-medium text-[#718096]">Aqivo Analytics</span>
+          </div>
+
+          <div className="flex items-center gap-2 relative">
+            <div className="relative">
+              <div className="flex items-center gap-2 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-2.5 py-1.5 w-44 sm:w-64">
+                <MagnifyingGlassIcon className="size-3.5 text-[#718096]" />
+                <input
+                  ref={searchRef}
+                  value={cmdQuery}
+                  onFocus={() => setCmdOpen(true)}
+                  onChange={(e) => {
+                    setCmdQuery(e.target.value)
+                    setCmdOpen(true)
+                  }}
+                  placeholder="Jump to view..."
+                  className="w-full bg-transparent text-xs focus:outline-none"
+                />
+                <kbd className="hidden sm:inline rounded border border-[#E7ECF2] dark:border-white/10 px-1 text-[10px] text-[#718096]">
+                  ⌘K
+                </kbd>
+              </div>
+              {cmdOpen && (
+                <div className="absolute right-0 top-10 z-40 w-80 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-1.5 shadow-xl text-xs">
+                  {filteredCommands.map((c) => (
+                    <button
+                      key={c.label}
+                      type="button"
+                      onClick={() => {
+                        setCmdOpen(false)
+                        navigate(c.to)
+                      }}
+                      className="flex w-full items-center justify-between rounded px-2.5 py-1.5 hover:bg-[#F7F9FC] dark:hover:bg-white/5 text-left"
+                    >
+                      <span className="font-medium">{c.label}</span>
+                      <span className="text-[10px] text-[#718096]">{c.group}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <NotificationCenter
+              items={[
+                { id: '1', title: 'Workspace Active', detail: 'Tenant isolation & semantic metrics online', severity: 'info' },
+                { id: '2', title: 'Pipeline Health', detail: 'Deduplication & schema checks enabled', severity: 'info' },
+              ]}
+            />
+
             <button
               type="button"
               onClick={toggleTheme}
               aria-label="Toggle theme"
-              className="flex flex-col items-center gap-1 rounded-full bg-[#f1f3f5] dark:bg-white/10 p-1.5 border border-slate-200/80 dark:border-white/10 cursor-pointer"
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 p-1.5 text-[#718096] hover:text-[#172033] dark:hover:text-white"
             >
-              <span
-                className={cn(
-                  'grid size-7 place-items-center rounded-full transition',
-                  !isDark ? 'bg-white text-[#0f172a] shadow-xs' : 'text-slate-400'
-                )}
-              >
-                <SunIcon className="size-4" />
-              </span>
-              <span
-                className={cn(
-                  'grid size-7 place-items-center rounded-full transition',
-                  isDark ? 'bg-[#0a74cc] text-white shadow-xs' : 'text-slate-400'
-                )}
-              >
-                <MoonIcon className="size-4" />
-              </span>
+              {isDark ? <SunIcon className="size-4" /> : <MoonIcon className="size-4" />}
             </button>
 
-            {/* Module Icons */}
-            <nav className="flex flex-col items-center gap-2.5" aria-label="Sidebar Icons">
-              {RAIL_ITEMS.map(({ to, label, Icon, end }) => {
-                const active = end ? loc.pathname === to : loc.pathname.startsWith(to)
-                return (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={end}
-                    title={label}
-                    aria-label={label}
-                    className={cn(
-                      'grid size-10 place-items-center rounded-full transition',
-                      active
-                        ? 'bg-[#111315] dark:bg-[#0a74cc] text-white shadow-sm'
-                        : 'text-slate-500 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-white/10'
-                    )}
-                  >
-                    <Icon className="size-5" />
-                  </NavLink>
-                )
-              })}
-            </nav>
+            <button
+              type="button"
+              onClick={() => setRightPanelOpen((o) => !o)}
+              aria-label="Toggle inspector"
+              className={`rounded-md border px-2.5 py-1.5 text-xs font-medium flex items-center gap-1 ${
+                rightPanelOpen
+                  ? 'border-[#0095D4] text-[#0095D4] bg-[#00BFFF]/10'
+                  : 'border-[#E7ECF2] dark:border-white/10 text-[#718096]'
+              }`}
+            >
+              <InformationCircleIcon className="size-3.5" />
+              <span className="hidden sm:inline">Context</span>
+            </button>
+          </div>
+        </header>
 
-            {/* Bottom Help & Exit to Dashboard */}
-            <div className="flex flex-col items-center gap-2">
-              <Link
-                to="/contact"
-                title="Support"
-                className="grid size-9 place-items-center rounded-full text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
-              >
-                <QuestionMarkCircleIcon className="size-5" />
-              </Link>
-              <Link
-                to="/dashboard"
-                title="Back to Business Dashboard"
-                className="grid size-9 place-items-center rounded-full text-slate-500 hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
-              >
-                <ArrowLeftOnRectangleIcon className="size-5" />
-              </Link>
-            </div>
-          </aside>
-
-          {/* Main Workspace */}
-          <main className="flex-1 p-4 sm:p-7 overflow-x-clip">
+        <div className="flex-1 flex min-h-0">
+          <main className="flex-1 p-5 sm:p-6 max-w-[1440px] w-full mx-auto">
             <Outlet />
           </main>
+
+          {/* Optional Contextual Right Panel */}
+          {rightPanelOpen && (
+            <aside className="hidden xl:flex w-72 shrink-0 flex-col border-l border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#172033] dark:text-white">Workspace Context</span>
+                <button type="button" onClick={() => setRightPanelOpen(false)} className="text-[#718096]">
+                  <XMarkIcon className="size-4" />
+                </button>
+              </div>
+              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-1.5">
+                <p className="font-semibold text-[#0095D4]">Governed Semantic Layer</p>
+                <p className="text-[11px] text-[#718096] leading-relaxed">
+                  All AI Analyst answers and executive KPIs resolve against approved metric definitions and tenant-scoped SQL queries.
+                </p>
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-[10px] font-semibold uppercase tracking-wider text-[#718096]">Quick Actions</p>
+                <Link to="/analytics-suite/ingestion" className="block rounded border border-[#E7ECF2] dark:border-white/10 px-3 py-2 hover:border-[#0095D4]">
+                  Connect Data Source &rarr;
+                </Link>
+                <Link to="/analytics-suite/bi?tab=sql" className="block rounded border border-[#E7ECF2] dark:border-white/10 px-3 py-2 hover:border-[#0095D4]">
+                  Open SQL Workspace &rarr;
+                </Link>
+                <Link to="/analytics-suite/bi?tab=dashboards" className="block rounded border border-[#E7ECF2] dark:border-white/10 px-3 py-2 hover:border-[#0095D4]">
+                  Build Custom Dashboard &rarr;
+                </Link>
+              </div>
+            </aside>
+          )}
         </div>
+      </div>
     </div>
   )
 }

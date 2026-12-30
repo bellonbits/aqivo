@@ -4,13 +4,14 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Any
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, Request, Response, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import TenantContext, require
 from app.core.db import get_db
+from app.repositories.flowpilot import FlowPilotUnitOfWork, get_flowpilot_uow
 from app.models.flowpilot import (
     FpAiExecutionLog,
     FpApproval,
@@ -19,11 +20,14 @@ from app.models.flowpilot import (
     FpCustomerCase,
     FpCustomerOrder,
     FpIntegrationConnection,
+    FpIntegrationSyncLog,
     FpInvoiceAttachment,
     FpInvoiceLineItem,
+    FpKnowledgeDocument,
     FpOutboxEvent,
     FpPurchaseOrder,
     FpRefundPolicy,
+    FpStoredDocument,
     FpSupplier,
     FpSupplierInvoice,
     FpWorkflowDefinition,
@@ -32,7 +36,21 @@ from app.models.flowpilot import (
 from app.models.platform import AuditLog, Plan, Subscription
 from app.models.identity import BusinessMember, User
 from app.services.audit import audit
-from app.services.flowpilot_ai import get_or_create_ai_config
+from app.services.flowpilot_ai import check_all_ai_providers, get_or_create_ai_config
+from app.services.flowpilot_analytics import compute_operational_analytics
+from app.services.flowpilot_billing import (
+    PLAN_CATALOG,
+    enforce_usage_entitlement,
+    get_or_create_subscription,
+    get_rolling_30d_billing_summary,
+    record_usage_meter,
+)
+from app.services.flowpilot_knowledge import compute_checksum, retrieve_grounding_context
+from app.services.flowpilot_outbox import (
+    dispatch_outbox_batch,
+    get_outbox_summary,
+    replay_outbox_event,
+)
 from app.services.flowpilot_customer import (
     decide_customer_case,
     ensure_default_refund_policy,
@@ -44,7 +62,7 @@ from app.services.flowpilot_invoice import (
     process_uploaded_invoice,
     validate_and_reconcile_invoice,
 )
-from app.services.vault import seal
+from app.services.vault import mask, seal
 
 router = APIRouter(prefix="/flowpilot", tags=["FlowPilot AI"])
 
@@ -66,10 +84,14 @@ class OrderIn(BaseModel):
 class PolicyIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     return_window_days: int = Field(default=30, ge=1, le=365)
-    max_auto_refund_amount: Decimal = Field(default=Decimal("100.00"), ge=Decimal("0"))
+    max_auto_refund_amount: Decimal = Field(default=Decimal("10000.00"), ge=Decimal("0"))
+    require_approval_above: Decimal = Field(default=Decimal("5000.00"), ge=Decimal("0"))
+    escalate_above: Decimal = Field(default=Decimal("25000.00"), ge=Decimal("0"))
+    escalation_role: str = Field(default="FINANCE_ADMIN", max_length=32)
     min_ai_confidence: Decimal = Field(default=Decimal("0.85"), ge=Decimal("0"), le=Decimal("1"))
     auto_resolve_enabled: bool = False
     allowed_categories: list[str] = Field(default_factory=lambda: ["REFUND_REQUEST", "DAMAGED_PRODUCT", "MISSING_ITEM", "LATE_DELIVERY"])
+    notes: str = Field(default="", max_length=1000)
 
 
 class CaseIn(BaseModel):
@@ -92,13 +114,37 @@ class SupplierIn(BaseModel):
     name: str = Field(min_length=2, max_length=160)
     tax_id: str = Field(default="", max_length=64)
     email: str = Field(default="", max_length=200)
-    currency: str = Field(default="USD", max_length=8)
+    currency: str = Field(default="KES", max_length=8)
+    payment_terms_days: int = Field(default=30, ge=0, le=365)
+    notes: str = Field(default="", max_length=1000)
+
+
+class SupplierVerifyIn(BaseModel):
+    verification_status: str = Field(pattern="^(VERIFIED|UNVERIFIED|FLAGGED)$")
+    notes: str = Field(default="", max_length=1000)
+
+
+class KnowledgeDocIn(BaseModel):
+    title: str = Field(min_length=2, max_length=180)
+    doc_type: str = Field(default="SOP", pattern="^(POLICY|SOP|CONTRACT|PRICE_LIST|FAQ|OTHER)$")
+    content_text: str = Field(min_length=2, max_length=50000)
+    source_uri: str = Field(default="", max_length=300)
+    is_verified: bool = False
+
+
+class GroundingInspectIn(BaseModel):
+    operation_type: str = Field(default="CUSTOMER_CASE", pattern="^(CUSTOMER_CASE|INVOICE_RECONCILIATION|GENERAL)$")
+    query_text: str = ""
+    supplier_name: str = ""
+    po_number: str = ""
+    customer_email: str = ""
+    order_number: str = ""
 
 
 class PurchaseOrderIn(BaseModel):
     po_number: str = Field(min_length=2, max_length=64)
     supplier_name: str = Field(min_length=2, max_length=160)
-    currency: str = Field(default="USD", max_length=8)
+    currency: str = Field(default="KES", max_length=8)
     total_amount: Decimal = Field(gt=Decimal("0"))
     tolerance_pct: Decimal = Field(default=Decimal("2.00"), ge=Decimal("0"), le=Decimal("50"))
 
@@ -157,8 +203,12 @@ class IntegrationIn(BaseModel):
 class AiConfigPut(BaseModel):
     provider: str = Field(pattern="^(OPENAI|ANTHROPIC|GROQ)$")
     model_name: str = Field(min_length=2, max_length=80)
+    fallback_provider: str | None = Field(default=None, pattern="^(OPENAI|ANTHROPIC|GROQ)$")
     prompt_version: str = Field(default="v1.0", max_length=24)
     auto_resolve_confidence: Decimal = Field(default=Decimal("0.85"), ge=Decimal("0"), le=Decimal("1"))
+    temperature: Decimal = Field(default=Decimal("0.10"), ge=Decimal("0"), le=Decimal("2"))
+    max_tokens: int = Field(default=1024, ge=128, le=8192)
+    task_routing: dict[str, Any] = Field(default_factory=dict)
     api_key: str | None = None
 
 
@@ -385,22 +435,30 @@ def list_policies(
     ensure_default_refund_policy(db, ctx.business_id)
     db.commit()
     rows = db.scalars(
-        select(FpRefundPolicy).where(
+        select(FpRefundPolicy)
+        .where(
             FpRefundPolicy.business_id == ctx.business_id,
             FpRefundPolicy.deleted_at.is_(None),
         )
+        .order_by(desc(FpRefundPolicy.version), desc(FpRefundPolicy.created_at))
     ).all()
     return {
         "items": [
             {
                 "id": str(p.id),
                 "name": p.name,
+                "version": p.version,
                 "return_window_days": p.return_window_days,
                 "max_auto_refund_amount": float(p.max_auto_refund_amount),
+                "require_approval_above": float(p.require_approval_above),
+                "escalate_above": float(p.escalate_above),
+                "escalation_role": p.escalation_role,
                 "min_ai_confidence": float(p.min_ai_confidence),
                 "auto_resolve_enabled": p.auto_resolve_enabled,
                 "allowed_categories": p.allowed_categories or [],
+                "notes": p.notes,
                 "is_active": p.is_active,
+                "created_at": p.created_at.isoformat() if p.created_at else None,
             }
             for p in rows
         ]
@@ -416,23 +474,55 @@ def upsert_policy(
     existing = db.scalars(
         select(FpRefundPolicy).where(FpRefundPolicy.business_id == ctx.business_id, FpRefundPolicy.deleted_at.is_(None))
     ).all()
+    next_version = max((p.version for p in existing), default=0) + 1
     for p in existing:
         p.is_active = False
     pol = FpRefundPolicy(
         business_id=ctx.business_id,
         name=body.name.strip(),
+        version=next_version,
         return_window_days=body.return_window_days,
         max_auto_refund_amount=body.max_auto_refund_amount,
+        require_approval_above=body.require_approval_above,
+        escalate_above=body.escalate_above,
+        escalation_role=body.escalation_role,
         min_ai_confidence=body.min_ai_confidence,
         auto_resolve_enabled=body.auto_resolve_enabled,
         allowed_categories=body.allowed_categories,
+        notes=body.notes.strip(),
+        created_by_id=ctx.user.id,
         is_active=True,
     )
     db.add(pol)
     db.flush()
-    audit(db, "flowpilot.policy.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="refund_policy", resource_id=pol.id)
+    audit(db, "flowpilot.policy.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="refund_policy", resource_id=pol.id, meta={"version": next_version})
     db.commit()
-    return {"id": str(pol.id), "name": pol.name, "auto_resolve_enabled": pol.auto_resolve_enabled}
+    return {"id": str(pol.id), "name": pol.name, "version": pol.version, "auto_resolve_enabled": pol.auto_resolve_enabled}
+
+
+@router.post("/customer-ops/policies/{policy_id}/activate")
+def activate_policy_version(
+    policy_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    target = db.scalar(
+        select(FpRefundPolicy).where(
+            FpRefundPolicy.id == policy_id,
+            FpRefundPolicy.business_id == ctx.business_id,
+            FpRefundPolicy.deleted_at.is_(None),
+        )
+    )
+    if target is None:
+        raise HTTPException(status_code=404, detail="Policy version not found")
+    others = db.scalars(
+        select(FpRefundPolicy).where(FpRefundPolicy.business_id == ctx.business_id, FpRefundPolicy.deleted_at.is_(None))
+    ).all()
+    for p in others:
+        p.is_active = p.id == target.id
+    audit(db, "flowpilot.policy.activate", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="refund_policy", resource_id=target.id, meta={"version": target.version})
+    db.commit()
+    return {"id": str(target.id), "version": target.version, "is_active": True}
 
 
 @router.get("/customer-ops/cases")
@@ -569,9 +659,26 @@ def list_suppliers(
     db: Session = Depends(get_db),
 ):
     rows = db.scalars(
-        select(FpSupplier).where(FpSupplier.business_id == ctx.business_id, FpSupplier.deleted_at.is_(None))
+        select(FpSupplier)
+        .where(FpSupplier.business_id == ctx.business_id, FpSupplier.deleted_at.is_(None))
+        .order_by(desc(FpSupplier.created_at))
     ).all()
-    return {"items": [{"id": str(s.id), "name": s.name, "tax_id": s.tax_id, "email": s.email, "currency": s.currency} for s in rows]}
+    return {
+        "items": [
+            {
+                "id": str(s.id),
+                "name": s.name,
+                "tax_id": s.tax_id,
+                "email": s.email,
+                "currency": s.currency,
+                "verification_status": s.verification_status,
+                "payment_terms_days": s.payment_terms_days,
+                "notes": s.notes,
+                "verified_at": s.verified_at.isoformat() if s.verified_at else None,
+            }
+            for s in rows
+        ]
+    }
 
 
 @router.post("/invoice-ops/suppliers", status_code=status.HTTP_201_CREATED)
@@ -586,10 +693,189 @@ def create_supplier(
         tax_id=body.tax_id.strip(),
         email=body.email.strip(),
         currency=body.currency.upper(),
+        payment_terms_days=body.payment_terms_days,
+        notes=body.notes.strip(),
+        verification_status="UNVERIFIED",
     )
     db.add(sup)
+    db.flush()
+    audit(db, "flowpilot.supplier.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="supplier", resource_id=sup.id)
     db.commit()
-    return {"id": str(sup.id), "name": sup.name}
+    return {"id": str(sup.id), "name": sup.name, "verification_status": sup.verification_status}
+
+
+@router.get("/invoice-ops/suppliers/{supplier_id}")
+def get_supplier_detail(
+    supplier_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    sup = db.scalar(
+        select(FpSupplier).where(
+            FpSupplier.id == supplier_id,
+            FpSupplier.business_id == ctx.business_id,
+            FpSupplier.deleted_at.is_(None),
+        )
+    )
+    if sup is None:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    pos = db.scalars(
+        select(FpPurchaseOrder).where(
+            FpPurchaseOrder.business_id == ctx.business_id,
+            FpPurchaseOrder.supplier_name.ilike(f"%{sup.name}%"),
+        )
+    ).all()
+    invs = db.scalars(
+        select(FpSupplierInvoice).where(
+            FpSupplierInvoice.business_id == ctx.business_id,
+            FpSupplierInvoice.supplier_name.ilike(f"%{sup.name}%"),
+        )
+    ).all()
+    return {
+        "supplier": {
+            "id": str(sup.id),
+            "name": sup.name,
+            "tax_id": sup.tax_id,
+            "email": sup.email,
+            "currency": sup.currency,
+            "verification_status": sup.verification_status,
+            "payment_terms_days": sup.payment_terms_days,
+            "notes": sup.notes,
+            "verified_at": sup.verified_at.isoformat() if sup.verified_at else None,
+        },
+        "purchase_orders": [{"id": str(p.id), "po_number": p.po_number, "total_amount": float(p.total_amount), "currency": p.currency, "status": p.status} for p in pos],
+        "invoices": [{"id": str(i.id), "invoice_number": i.invoice_number, "total_amount": float(i.total_amount), "status": i.status} for i in invs],
+    }
+
+
+@router.post("/invoice-ops/suppliers/{supplier_id}/verify")
+def verify_supplier(
+    supplier_id: uuid.UUID,
+    body: SupplierVerifyIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    sup = db.scalar(
+        select(FpSupplier).where(
+            FpSupplier.id == supplier_id,
+            FpSupplier.business_id == ctx.business_id,
+            FpSupplier.deleted_at.is_(None),
+        )
+    )
+    if sup is None:
+        raise HTTPException(status_code=404, detail="Supplier not found")
+    sup.verification_status = body.verification_status
+    sup.verified_at = datetime.now(timezone.utc) if body.verification_status == "VERIFIED" else None
+    sup.verified_by_id = ctx.user.id if body.verification_status == "VERIFIED" else None
+    if body.notes:
+        sup.notes = body.notes.strip()
+    audit(db, "flowpilot.supplier.verify", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="supplier", resource_id=sup.id, meta={"status": sup.verification_status})
+    db.commit()
+    return {"id": str(sup.id), "verification_status": sup.verification_status}
+
+
+@router.get("/knowledge/documents")
+def list_knowledge_documents(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(FpKnowledgeDocument)
+        .where(FpKnowledgeDocument.business_id == ctx.business_id, FpKnowledgeDocument.deleted_at.is_(None))
+        .order_by(desc(FpKnowledgeDocument.created_at))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(d.id),
+                "title": d.title,
+                "doc_type": d.doc_type,
+                "version": d.version,
+                "content_text": d.content_text,
+                "source_uri": d.source_uri,
+                "checksum": d.checksum,
+                "is_verified": d.is_verified,
+                "is_active": d.is_active,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            }
+            for d in rows
+        ]
+    }
+
+
+@router.post("/knowledge/documents", status_code=status.HTTP_201_CREATED)
+def create_knowledge_document(
+    body: KnowledgeDocIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    title = body.title.strip()
+    existing = db.scalars(
+        select(FpKnowledgeDocument).where(
+            FpKnowledgeDocument.business_id == ctx.business_id,
+            FpKnowledgeDocument.title == title,
+            FpKnowledgeDocument.deleted_at.is_(None),
+        )
+    ).all()
+    next_ver = max((d.version for d in existing), default=0) + 1
+    for d in existing:
+        d.is_active = False
+    doc = FpKnowledgeDocument(
+        business_id=ctx.business_id,
+        title=title,
+        doc_type=body.doc_type,
+        version=next_ver,
+        content_text=body.content_text.strip(),
+        source_uri=body.source_uri.strip(),
+        checksum=compute_checksum(body.content_text.strip()),
+        is_verified=body.is_verified,
+        is_active=True,
+        created_by_id=ctx.user.id,
+    )
+    db.add(doc)
+    db.flush()
+    audit(db, "flowpilot.knowledge.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="knowledge_doc", resource_id=doc.id, meta={"version": next_ver})
+    db.commit()
+    return {"id": str(doc.id), "title": doc.title, "version": doc.version, "checksum": doc.checksum, "is_verified": doc.is_verified}
+
+
+@router.post("/knowledge/documents/{doc_id}/verify")
+def verify_knowledge_document(
+    doc_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    doc = db.scalar(
+        select(FpKnowledgeDocument).where(
+            FpKnowledgeDocument.id == doc_id,
+            FpKnowledgeDocument.business_id == ctx.business_id,
+            FpKnowledgeDocument.deleted_at.is_(None),
+        )
+    )
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Knowledge document not found")
+    doc.is_verified = True
+    audit(db, "flowpilot.knowledge.verify", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="knowledge_doc", resource_id=doc.id)
+    db.commit()
+    return {"id": str(doc.id), "is_verified": True}
+
+
+@router.post("/knowledge/grounding/inspect")
+def inspect_knowledge_grounding(
+    body: GroundingInspectIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return retrieve_grounding_context(
+        db,
+        business_id=ctx.business_id,
+        operation_type=body.operation_type,
+        query_text=body.query_text,
+        supplier_name=body.supplier_name,
+        po_number=body.po_number,
+        customer_email=body.customer_email,
+        order_number=body.order_number,
+    )
 
 
 @router.get("/invoice-ops/purchase-orders")
@@ -846,21 +1132,10 @@ def decide_approval(
 
 @router.get("/workflows")
 def list_workflows(
-    ctx: TenantContext = Depends(require("finance:read")),
-    db: Session = Depends(get_db),
+    uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("finance:read")),
 ):
-    defs = db.scalars(
-        select(FpWorkflowDefinition).where(
-            FpWorkflowDefinition.business_id == ctx.business_id,
-            FpWorkflowDefinition.deleted_at.is_(None),
-        )
-    ).all()
-    execs = db.scalars(
-        select(FpWorkflowExecution)
-        .where(FpWorkflowExecution.business_id == ctx.business_id)
-        .order_by(desc(FpWorkflowExecution.created_at))
-        .limit(25)
-    ).all()
+    defs = uow.workflows.list()
+    execs = uow.executions.list(order_by=desc(FpWorkflowExecution.created_at), limit=25)
     return {
         "definitions": [
             {
@@ -890,33 +1165,24 @@ def list_workflows(
 @router.post("/workflows", status_code=status.HTTP_201_CREATED)
 def create_workflow(
     body: WorkflowIn,
-    ctx: TenantContext = Depends(require("org:write")),
-    db: Session = Depends(get_db),
+    uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("org:write")),
 ):
-    wf = FpWorkflowDefinition(
-        business_id=ctx.business_id,
+    wf = uow.workflows.add(
         name=body.name.strip(),
         trigger_type=body.trigger_type,
         conditions=body.conditions,
         actions=body.actions,
         requires_approval=body.requires_approval,
     )
-    db.add(wf)
-    db.commit()
+    uow.commit()
     return {"id": str(wf.id), "name": wf.name}
 
 
 @router.get("/integrations")
 def list_integrations(
-    ctx: TenantContext = Depends(require("org:read")),
-    db: Session = Depends(get_db),
+    uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("org:read")),
 ):
-    rows = db.scalars(
-        select(FpIntegrationConnection).where(
-            FpIntegrationConnection.business_id == ctx.business_id,
-            FpIntegrationConnection.deleted_at.is_(None),
-        )
-    ).all()
+    rows = uow.integrations.list()
     return {
         "items": [
             {
@@ -940,22 +1206,47 @@ def connect_integration(
     ctx: TenantContext = Depends(require("org:write")),
     db: Session = Depends(get_db),
 ):
+    from app.services.flowpilot_adapters import adapter_registry
+
     has_creds = any(bool(v) for v in body.credentials.values())
+    final_status = "AWAITING_CREDENTIALS"
+    last_error: str | None = None
+    if has_creds:
+        res = adapter_registry.get(body.provider).safe_verify(body.config or {}, body.credentials)
+        if res.status == "SYNCED":
+            final_status = "CONNECTED"
+        elif res.status == "AWAITING_CREDENTIALS":
+            final_status = "AWAITING_CREDENTIALS"
+        else:
+            final_status = "ERROR"
+            last_error = res.message
+
     conn = FpIntegrationConnection(
         business_id=ctx.business_id,
         name=body.name.strip(),
         provider=body.provider,
         category=body.category,
-        status="CONNECTED" if has_creds else "AWAITING_CREDENTIALS",
+        status=final_status,
         config=body.config,
         credentials_encrypted=seal(body.credentials) if has_creds else "",
         last_health_check_at=datetime.now(timezone.utc) if has_creds else None,
+        last_error=last_error,
     )
     db.add(conn)
     db.flush()
-    audit(db, "flowpilot.integration.connect", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_integration", resource_id=conn.id, meta={"provider": conn.provider})
+    db.add(
+        FpIntegrationSyncLog(
+            business_id=ctx.business_id,
+            integration_id=conn.id,
+            provider=conn.provider,
+            action="HEALTH_CHECK",
+            status="SUCCESS" if final_status == "CONNECTED" else final_status,
+            message=last_error or f"Initial status: {final_status}",
+        )
+    )
+    audit(db, "flowpilot.integration.connect", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_integration", resource_id=conn.id, meta={"provider": conn.provider, "status": final_status})
     db.commit()
-    return {"id": str(conn.id), "name": conn.name, "provider": conn.provider, "status": conn.status}
+    return {"id": str(conn.id), "name": conn.name, "provider": conn.provider, "status": conn.status, "last_error": conn.last_error}
 
 
 @router.get("/ai/config")
@@ -965,12 +1256,20 @@ def get_ai_config(
 ):
     cfg = get_or_create_ai_config(db, ctx.business_id)
     db.commit()
+    from app.services.vault import unseal
+
+    raw_key = unseal(cfg.api_key_encrypted).get("api_key", "")
     return {
         "provider": cfg.provider,
         "model_name": cfg.model_name,
+        "fallback_provider": cfg.fallback_provider,
         "prompt_version": cfg.prompt_version,
         "auto_resolve_confidence": float(cfg.auto_resolve_confidence),
+        "temperature": float(cfg.temperature),
+        "max_tokens": cfg.max_tokens,
+        "task_routing": cfg.task_routing or {},
         "has_api_key": bool(cfg.api_key_encrypted),
+        "key_hint": mask(raw_key) if raw_key else "",
     }
 
 
@@ -983,13 +1282,32 @@ def update_ai_config(
     cfg = get_or_create_ai_config(db, ctx.business_id)
     cfg.provider = body.provider
     cfg.model_name = body.model_name
+    cfg.fallback_provider = body.fallback_provider
     cfg.prompt_version = body.prompt_version
     cfg.auto_resolve_confidence = body.auto_resolve_confidence
+    cfg.temperature = body.temperature
+    cfg.max_tokens = body.max_tokens
+    cfg.task_routing = body.task_routing
     if body.api_key:
         cfg.api_key_encrypted = seal({"api_key": body.api_key})
     audit(db, "flowpilot.ai_config.update", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_ai_config", resource_id=cfg.id)
     db.commit()
-    return {"provider": cfg.provider, "model_name": cfg.model_name, "has_api_key": bool(cfg.api_key_encrypted)}
+    return {
+        "provider": cfg.provider,
+        "model_name": cfg.model_name,
+        "fallback_provider": cfg.fallback_provider,
+        "has_api_key": bool(cfg.api_key_encrypted),
+    }
+
+
+@router.post("/ai/health")
+def check_ai_provider_health(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    cfg = get_or_create_ai_config(db, ctx.business_id)
+    db.commit()
+    return check_all_ai_providers(cfg)
 
 
 @router.get("/ai/logs")
@@ -1015,6 +1333,7 @@ def list_ai_logs(
                 "cost_usd": float(l.cost_usd),
                 "confidence_score": float(l.confidence_score),
                 "validation_passed": l.validation_passed,
+                "grounding_sources": l.grounding_sources or {},
                 "created_at": l.created_at.isoformat() if l.created_at else None,
             }
             for l in rows
@@ -1211,53 +1530,81 @@ def get_flowpilot_billing(
     ctx: TenantContext = Depends(require("org:read")),
     db: Session = Depends(get_db),
 ):
-    cutoff = datetime.now(timezone.utc) - timedelta(days=30)
-    ai_logs = list(
-        db.scalars(
-            select(FpAiExecutionLog).where(
-                FpAiExecutionLog.business_id == ctx.business_id,
-                FpAiExecutionLog.created_at >= cutoff,
-            )
-        ).all()
+    summary = get_rolling_30d_billing_summary(db, ctx.business_id)
+    db.commit()
+    return summary
+
+
+class PlanChangeIn(BaseModel):
+    plan_tier: str = Field(pattern="^(Starter|Growth|Business|Enterprise)$")
+
+
+@router.post("/billing/plan")
+def change_flowpilot_plan(
+    body: PlanChangeIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    from app.models.flowpilot import FpBillingEvent
+
+    sub = get_or_create_subscription(db, ctx.business_id)
+    spec = PLAN_CATALOG[body.plan_tier]
+    prev_tier = sub.plan_tier
+    sub.plan_tier = body.plan_tier
+    sub.monthly_price = spec["monthly_price"]
+    sub.ai_actions_limit = spec["ai_actions_limit"]
+    sub.workflow_runs_limit = spec["workflow_runs_limit"]
+    sub.monthly_spend_cap = spec["monthly_spend_cap"]
+    db.add(
+        FpBillingEvent(
+            business_id=ctx.business_id,
+            event_type="PLAN_UPGRADED",
+            description=f"Plan changed from {prev_tier} to {body.plan_tier}",
+            amount=spec["monthly_price"],
+            currency="KES",
+            status="RECORDED",
+        )
     )
-    cases_count = db.scalar(
-        select(func.count()).select_from(FpCustomerCase).where(
-            FpCustomerCase.business_id == ctx.business_id,
-            FpCustomerCase.created_at >= cutoff,
-        )
-    ) or 0
-    invoices_count = db.scalar(
-        select(func.count()).select_from(FpSupplierInvoice).where(
-            FpSupplierInvoice.business_id == ctx.business_id,
-            FpSupplierInvoice.created_at >= cutoff,
-        )
-    ) or 0
-    workflows_count = db.scalar(
-        select(func.count()).select_from(FpWorkflowDefinition).where(
-            FpWorkflowDefinition.business_id == ctx.business_id,
-        )
-    ) or 0
-    integrations_count = db.scalar(
-        select(func.count()).select_from(FpIntegrationConnection).where(
-            FpIntegrationConnection.business_id == ctx.business_id,
-        )
-    ) or 0
+    audit(db, "flowpilot.billing.plan_change", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_subscription", resource_id=sub.id, meta={"from": prev_tier, "to": body.plan_tier})
+    db.commit()
+    return get_rolling_30d_billing_summary(db, ctx.business_id)
 
-    sub = db.scalar(select(Subscription).where(Subscription.business_id == ctx.business_id))
-    plan = db.get(Plan, sub.plan_id) if sub and sub.plan_id else None
 
+class UsageMeterIn(BaseModel):
+    action_id: str = Field(min_length=2, max_length=128)
+    action_type: str = Field(default="AI_CASE_CLASSIFY", max_length=40)
+    provider: str = Field(default="OPENAI", max_length=32)
+    model_name: str = Field(default="gpt-4o-mini", max_length=80)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    execution_status: str = Field(default="SUCCESS", max_length=24)
+
+
+@router.post("/billing/meter")
+def ingest_usage_meter(
+    body: UsageMeterIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    enforce_usage_entitlement(db, ctx.business_id, "workflow_runs" if body.action_type == "WORKFLOW_EXECUTE" else "ai_actions")
+    rec, is_dup = record_usage_meter(
+        db,
+        business_id=ctx.business_id,
+        action_id=body.action_id,
+        action_type=body.action_type,
+        provider=body.provider,
+        model_name=body.model_name,
+        input_tokens=body.input_tokens,
+        output_tokens=body.output_tokens,
+        execution_status=body.execution_status,
+    )
+    db.commit()
     return {
-        "plan_name": plan.name if plan else "Growth",
-        "subscription_status": sub.status if sub else "ACTIVE",
-        "usage": {
-            "ai_actions_30d": len(ai_logs),
-            "ai_actions_limit": 500,
-            "ai_cost_usd_30d": round(sum(float(l.cost_usd) for l in ai_logs), 4),
-            "cases_30d": int(cases_count),
-            "invoices_30d": int(invoices_count),
-            "workflows_count": int(workflows_count),
-            "integrations_count": int(integrations_count),
-        },
+        "id": str(rec.id),
+        "action_id": rec.action_id,
+        "duplicate_prevented": is_dup,
+        "cost_amount": float(rec.cost_amount),
+        "currency": rec.currency,
     }
 
 
@@ -1316,4 +1663,658 @@ def list_flowpilot_templates(
                 "description": "Prevent double-paying supplier invoices by cross-checking invoice number, supplier tax ID, and total amount.",
             },
         ]
+    }
+
+
+class WorkflowPatchIn(BaseModel):
+    is_active: bool | None = None
+    requires_approval: bool | None = None
+
+
+class WorkflowExecuteIn(BaseModel):
+    idempotency_key: str | None = Field(default=None, max_length=120)
+    entity_type: str = Field(default="MANUAL_TRIGGER", max_length=40)
+
+
+@router.patch("/workflows/{workflow_id}")
+def update_workflow(
+    workflow_id: uuid.UUID,
+    body: WorkflowPatchIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    for k, v in body.model_dump(exclude_unset=True).items():
+        setattr(wf, k, v)
+    audit(db, "flowpilot.workflow.update", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_workflow", resource_id=wf.id)
+    db.commit()
+    return {"id": str(wf.id), "is_active": wf.is_active, "requires_approval": wf.requires_approval}
+
+
+@router.post("/workflows/{workflow_id}/execute", status_code=status.HTTP_201_CREATED)
+def execute_workflow(
+    workflow_id: uuid.UUID,
+    body: WorkflowExecuteIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    if not wf.is_active:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Workflow is paused")
+
+    if body.idempotency_key:
+        existing = db.scalars(
+            select(FpWorkflowExecution)
+            .where(
+                FpWorkflowExecution.business_id == ctx.business_id,
+                FpWorkflowExecution.workflow_id == wf.id,
+            )
+            .order_by(desc(FpWorkflowExecution.created_at))
+            .limit(20)
+        ).all()
+        for ex in existing:
+            if any(isinstance(s, dict) and s.get("idempotency_key") == body.idempotency_key for s in (ex.steps_log or [])):
+                return {
+                    "id": str(ex.id),
+                    "status": ex.status,
+                    "idempotent_replay": True,
+                    "steps_log": ex.steps_log,
+                }
+
+    exec_status = "AWAITING_APPROVAL" if wf.requires_approval else "COMPLETED"
+    steps = [
+        {"step": "trigger_validated", "trigger": wf.trigger_type, "idempotency_key": body.idempotency_key},
+        {"step": "policy_gate", "requires_approval": wf.requires_approval, "status": exec_status},
+    ]
+    ex = FpWorkflowExecution(
+        business_id=ctx.business_id,
+        workflow_id=wf.id,
+        trigger_type=wf.trigger_type,
+        entity_type=body.entity_type,
+        entity_id=wf.id,
+        status=exec_status,
+        steps_log=steps,
+    )
+    db.add(ex)
+    db.flush()
+    record_usage_meter(
+        db,
+        business_id=ctx.business_id,
+        action_id=f"wf_exec:{body.idempotency_key or ex.id}",
+        action_type="WORKFLOW_EXECUTE",
+        workflow_id=wf.id,
+        entity_type=body.entity_type,
+        entity_id=ex.id,
+        provider="WORKFLOW_ENGINE",
+        model_name=wf.trigger_type,
+        execution_status=exec_status,
+    )
+    audit(db, "flowpilot.workflow.execute", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_workflow_execution", resource_id=ex.id)
+    db.commit()
+    return {"id": str(ex.id), "status": ex.status, "idempotent_replay": False, "steps_log": steps}
+
+
+@router.post("/integrations/{integration_id}/health")
+def check_integration_health(
+    integration_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    from app.services.flowpilot_adapters import adapter_registry
+    from app.services.vault import unseal
+
+    conn = db.scalar(
+        select(FpIntegrationConnection).where(
+            FpIntegrationConnection.id == integration_id,
+            FpIntegrationConnection.business_id == ctx.business_id,
+            FpIntegrationConnection.deleted_at.is_(None),
+        )
+    )
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    creds = unseal(conn.credentials_encrypted) if conn.credentials_encrypted else {}
+    t0 = datetime.now(timezone.utc)
+    res = adapter_registry.get(conn.provider).safe_verify(conn.config or {}, creds)
+    conn.last_health_check_at = datetime.now(timezone.utc)
+    if res.status == "SYNCED":
+        conn.status = "CONNECTED"
+        conn.last_error = None
+    elif res.status == "AWAITING_CREDENTIALS":
+        conn.status = "AWAITING_CREDENTIALS"
+        conn.last_error = res.message
+    else:
+        conn.status = "ERROR"
+        conn.last_error = res.message
+    db.add(
+        FpIntegrationSyncLog(
+            business_id=ctx.business_id,
+            integration_id=conn.id,
+            provider=conn.provider,
+            action="HEALTH_CHECK",
+            status="SUCCESS" if conn.status == "CONNECTED" else res.status,
+            message=res.message,
+        )
+    )
+    audit(db, "flowpilot.integration.health", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_integration", resource_id=conn.id, meta={"status": conn.status})
+    db.commit()
+    return {
+        "id": str(conn.id),
+        "provider": conn.provider,
+        "status": conn.status,
+        "healthy": conn.status == "CONNECTED",
+        "message": res.message,
+        "last_health_check_at": conn.last_health_check_at.isoformat(),
+    }
+
+
+class IntegrationReconnectIn(BaseModel):
+    config: dict[str, Any] = Field(default_factory=dict)
+    credentials: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/integrations/{integration_id}/reconnect")
+def reconnect_integration(
+    integration_id: uuid.UUID,
+    body: IntegrationReconnectIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    from app.services.flowpilot_adapters import adapter_registry
+
+    conn = db.scalar(
+        select(FpIntegrationConnection).where(
+            FpIntegrationConnection.id == integration_id,
+            FpIntegrationConnection.business_id == ctx.business_id,
+            FpIntegrationConnection.deleted_at.is_(None),
+        )
+    )
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    if body.config:
+        conn.config = {**(conn.config or {}), **body.config}
+    if any(bool(v) for v in body.credentials.values()):
+        conn.credentials_encrypted = seal(body.credentials)
+    from app.services.vault import unseal
+
+    creds = unseal(conn.credentials_encrypted) if conn.credentials_encrypted else {}
+    res = adapter_registry.get(conn.provider).safe_verify(conn.config or {}, creds)
+    conn.last_health_check_at = datetime.now(timezone.utc)
+    conn.status = "CONNECTED" if res.status == "SYNCED" else ("AWAITING_CREDENTIALS" if res.status == "AWAITING_CREDENTIALS" else "ERROR")
+    conn.last_error = None if conn.status == "CONNECTED" else res.message
+    db.add(
+        FpIntegrationSyncLog(
+            business_id=ctx.business_id,
+            integration_id=conn.id,
+            provider=conn.provider,
+            action="HEALTH_CHECK",
+            status="SUCCESS" if conn.status == "CONNECTED" else res.status,
+            message=res.message,
+        )
+    )
+    audit(db, "flowpilot.integration.reconnect", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_integration", resource_id=conn.id, meta={"status": conn.status})
+    db.commit()
+    return {"id": str(conn.id), "status": conn.status, "message": res.message}
+
+
+@router.get("/integrations/{integration_id}/history")
+def get_integration_history(
+    integration_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    conn = db.scalar(
+        select(FpIntegrationConnection).where(
+            FpIntegrationConnection.id == integration_id,
+            FpIntegrationConnection.business_id == ctx.business_id,
+            FpIntegrationConnection.deleted_at.is_(None),
+        )
+    )
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    logs = db.scalars(
+        select(FpIntegrationSyncLog)
+        .where(FpIntegrationSyncLog.business_id == ctx.business_id, FpIntegrationSyncLog.integration_id == conn.id)
+        .order_by(desc(FpIntegrationSyncLog.created_at))
+        .limit(30)
+    ).all()
+    return {
+        "integration": {
+            "id": str(conn.id),
+            "name": conn.name,
+            "provider": conn.provider,
+            "category": conn.category,
+            "status": conn.status,
+            "last_error": conn.last_error,
+            "last_health_check_at": conn.last_health_check_at.isoformat() if conn.last_health_check_at else None,
+            "last_sync_at": conn.last_sync_at.isoformat() if conn.last_sync_at else None,
+        },
+        "history": [
+            {
+                "id": str(l.id),
+                "action": l.action,
+                "status": l.status,
+                "records_synced": l.records_synced,
+                "message": l.message,
+                "created_at": l.created_at.isoformat() if l.created_at else None,
+            }
+            for l in logs
+        ],
+    }
+
+
+@router.post("/integrations/{integration_id}/webhook")
+async def receive_integration_webhook(
+    integration_id: uuid.UUID,
+    request: Request,
+    x_aqivo_signature: str = Header(default=""),
+    x_event_id: str = Header(default=""),
+    db: Session = Depends(get_db),
+):
+    from app.models.flowpilot import FpIdempotencyRecord
+    from app.services.flowpilot_adapters import verify_webhook_signature
+    from app.services.vault import unseal
+
+    conn = db.scalar(
+        select(FpIntegrationConnection).where(
+            FpIntegrationConnection.id == integration_id,
+            FpIntegrationConnection.deleted_at.is_(None),
+        )
+    )
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    raw_body = await request.body()
+    creds = unseal(conn.credentials_encrypted) if conn.credentials_encrypted else {}
+    secret = str(creds.get("webhook_secret") or creds.get("secret") or "")
+    if not verify_webhook_signature(secret, raw_body, x_aqivo_signature):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid webhook signature")
+
+    idem_key = x_event_id.strip() or compute_checksum(raw_body.decode("utf-8", errors="ignore"))
+    existing = db.scalar(
+        select(FpIdempotencyRecord).where(
+            FpIdempotencyRecord.business_id == conn.business_id,
+            FpIdempotencyRecord.idempotency_key == f"webhook:{conn.id}:{idem_key}",
+        )
+    )
+    if existing:
+        return {"status": "DUPLICATE_IGNORED", "event_id": idem_key}
+
+    db.add(
+        FpIdempotencyRecord(
+            business_id=conn.business_id,
+            idempotency_key=f"webhook:{conn.id}:{idem_key}",
+            endpoint=f"/integrations/{conn.id}/webhook",
+            response_payload={"status": "PROCESSED", "event_id": idem_key},
+        )
+    )
+    db.add(
+        FpIntegrationSyncLog(
+            business_id=conn.business_id,
+            integration_id=conn.id,
+            provider=conn.provider,
+            action="WEBHOOK",
+            status="SUCCESS",
+            records_synced=1,
+            message=f"Verified webhook event {idem_key}",
+        )
+    )
+    db.commit()
+    return {"status": "PROCESSED", "event_id": idem_key}
+
+
+@router.get("/storage/documents")
+def list_stored_documents(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    rows = db.scalars(
+        select(FpStoredDocument)
+        .where(FpStoredDocument.business_id == ctx.business_id, FpStoredDocument.deleted_at.is_(None))
+        .order_by(desc(FpStoredDocument.created_at))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(d.id),
+                "filename": d.filename,
+                "content_type": d.content_type,
+                "size_bytes": d.size_bytes,
+                "bucket": d.bucket,
+                "storage_key": d.storage_key,
+                "checksum": d.checksum,
+                "created_at": d.created_at.isoformat() if d.created_at else None,
+            }
+            for d in rows
+        ]
+    }
+
+
+@router.post("/storage/documents/upload", status_code=status.HTTP_201_CREATED)
+async def upload_stored_document(
+    file: UploadFile = File(...),
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    import base64
+    import hashlib
+
+    raw = await file.read()
+    checksum = hashlib.sha256(raw).hexdigest()
+    key = f"tenants/{ctx.business_id}/{uuid.uuid4()}/{file.filename or 'document.bin'}"
+    doc = FpStoredDocument(
+        business_id=ctx.business_id,
+        filename=file.filename or "document.bin",
+        content_type=file.content_type or "application/octet-stream",
+        size_bytes=len(raw),
+        bucket="aqivo-automate",
+        storage_key=key,
+        checksum=checksum,
+        payload_b64=base64.b64encode(raw).decode("ascii"),
+        uploaded_by_id=ctx.user.id,
+    )
+    db.add(doc)
+    db.flush()
+    audit(db, "flowpilot.storage.upload", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="stored_doc", resource_id=doc.id)
+    db.commit()
+    return {"id": str(doc.id), "filename": doc.filename, "storage_key": doc.storage_key, "checksum": doc.checksum, "size_bytes": doc.size_bytes}
+
+
+@router.get("/storage/documents/{doc_id}/signed-url")
+def get_signed_document_url(
+    doc_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    from app.services.flowpilot_adapters import sign_download_token
+
+    doc = db.scalar(
+        select(FpStoredDocument).where(
+            FpStoredDocument.id == doc_id,
+            FpStoredDocument.business_id == ctx.business_id,
+            FpStoredDocument.deleted_at.is_(None),
+        )
+    )
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    token = sign_download_token(str(doc.id), str(ctx.business_id), expires_in=300)
+    return {
+        "id": str(doc.id),
+        "signed_url": f"/api/v1/flowpilot/storage/documents/{doc.id}/download?token={token}",
+        "expires_in": 300,
+    }
+
+
+@router.get("/storage/documents/{doc_id}/download")
+def download_stored_document(
+    doc_id: uuid.UUID,
+    token: str = Query(...),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    import base64
+    from app.services.flowpilot_adapters import verify_download_token
+
+    if not verify_download_token(token, str(doc_id), str(ctx.business_id)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid or expired signed download URL")
+    doc = db.scalar(
+        select(FpStoredDocument).where(
+            FpStoredDocument.id == doc_id,
+            FpStoredDocument.business_id == ctx.business_id,
+            FpStoredDocument.deleted_at.is_(None),
+        )
+    )
+    if not doc:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Document not found")
+    payload = base64.b64decode(doc.payload_b64.encode("ascii")) if doc.payload_b64 else b""
+    return Response(
+        content=payload,
+        media_type=doc.content_type,
+        headers={"Content-Disposition": f'attachment; filename="{doc.filename}"'},
+    )
+
+
+@router.delete("/integrations/{integration_id}", status_code=status.HTTP_204_NO_CONTENT)
+def disconnect_integration(
+    integration_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    conn = db.scalar(
+        select(FpIntegrationConnection).where(
+            FpIntegrationConnection.id == integration_id,
+            FpIntegrationConnection.business_id == ctx.business_id,
+            FpIntegrationConnection.deleted_at.is_(None),
+        )
+    )
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    conn.deleted_at = datetime.now(timezone.utc)
+    conn.status = "DISCONNECTED"
+    audit(db, "flowpilot.integration.disconnect", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_integration", resource_id=conn.id)
+    db.commit()
+
+
+@router.get("/analytics")
+def get_flowpilot_analytics(
+    days: int = Query(default=30, ge=1, le=365),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_operational_analytics(db, business_id=ctx.business_id, days=days)
+
+
+@router.get("/analytics/export")
+def export_flowpilot_analytics(
+    days: int = Query(default=30, ge=1, le=365),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    data = compute_operational_analytics(db, business_id=ctx.business_id, days=days)
+    lines = ["metric,value,kind,source"]
+    for k, meta in data["metric_definitions"].items():
+        lines.append(f"{k},{data.get(k, 0)},{meta['kind']},{meta['source']}")
+    return Response(
+        content="\n".join(lines),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="aqivo-automate-analytics-{days}d.csv"'},
+    )
+
+
+@router.post("/integrations/{integration_id}/sync")
+def sync_integration(
+    integration_id: uuid.UUID,
+    uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("org:write")),
+):
+    from app.services.flowpilot_adapters import adapter_registry
+    from app.services.vault import unseal
+
+    conn = uow.integrations.get(integration_id)
+    if not conn:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Integration not found")
+    creds = unseal(conn.credentials_encrypted) if conn.credentials_encrypted else {}
+    result = adapter_registry.get(conn.provider).safe_sync(conn.config or {}, creds)
+    conn.last_health_check_at = datetime.now(timezone.utc)
+    if result.status == "AWAITING_CREDENTIALS":
+        conn.status = "AWAITING_CREDENTIALS"
+    elif result.status == "SYNCED":
+        conn.status = "CONNECTED"
+        conn.last_sync_at = datetime.now(timezone.utc)
+        conn.last_error = None
+    else:
+        conn.status = "ERROR"
+        conn.last_error = result.message
+    uow.db.add(
+        FpIntegrationSyncLog(
+            business_id=uow.business_id,
+            integration_id=conn.id,
+            provider=conn.provider,
+            action="SYNC",
+            status="SUCCESS" if result.status == "SYNCED" else result.status,
+            records_synced=result.records_synced,
+            message=result.message,
+        )
+    )
+    audit(
+        uow.db,
+        "flowpilot.integration.sync",
+        user_id=uow.user_id,
+        business_id=uow.business_id,
+        resource_type="fp_integration",
+        resource_id=conn.id,
+        meta={"provider": conn.provider, "status": result.status, "records": result.records_synced},
+    )
+    uow.commit()
+    return {
+        "id": str(conn.id),
+        "provider": result.provider,
+        "status": result.status,
+        "records_synced": result.records_synced,
+        "message": result.message,
+    }
+
+
+@router.get("/outbox")
+def list_outbox_events(
+    status_filter: str | None = Query(default=None, alias="status"),
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    return get_outbox_summary(db, business_id=ctx.business_id, status_filter=status_filter)
+
+
+@router.post("/outbox/dispatch")
+def dispatch_outbox_events(
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    res = dispatch_outbox_batch(db, business_id=ctx.business_id, limit=50)
+    audit(
+        db,
+        "flowpilot.outbox.dispatch",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="fp_outbox",
+        meta=res,
+    )
+    db.commit()
+    return res
+
+
+@router.post("/outbox/{event_id}/replay")
+def replay_failed_outbox_event(
+    event_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    ev = replay_outbox_event(db, business_id=ctx.business_id, event_id=event_id, user_id=ctx.user.id)
+    db.commit()
+    return {
+        "id": str(ev.id),
+        "status": ev.status,
+        "attempts": ev.attempts,
+        "last_error": ev.last_error,
+        "processed_at": ev.processed_at.isoformat() if ev.processed_at else None,
+    }
+
+
+class ApiKeyCreateIn(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
+@router.get("/api-keys")
+def list_flowpilot_api_keys(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    from app.models.enterprise_intel import AnalyticsApiKey
+
+    rows = db.scalars(
+        select(AnalyticsApiKey)
+        .where(AnalyticsApiKey.business_id == ctx.business_id, AnalyticsApiKey.is_active.is_(True))
+        .order_by(desc(AnalyticsApiKey.created_at))
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(k.id),
+                "name": k.name,
+                "key_prefix": k.prefix,
+                "scopes": k.scopes or [],
+                "created_at": k.created_at.isoformat() if k.created_at else None,
+            }
+            for k in rows
+        ]
+    }
+
+
+@router.post("/api-keys", status_code=status.HTTP_201_CREATED)
+def create_flowpilot_api_key(
+    body: ApiKeyCreateIn,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    import hashlib
+    import secrets
+    from app.models.enterprise_intel import AnalyticsApiKey
+
+    raw = f"aqv_fp_{secrets.token_urlsafe(24)}"
+    key_hash = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+    rec = AnalyticsApiKey(
+        business_id=ctx.business_id,
+        name=body.name.strip(),
+        prefix=raw[:14],
+        key_hash=key_hash,
+        scopes=["flowpilot:read", "flowpilot:write"],
+        created_by_id=ctx.user.id,
+    )
+    db.add(rec)
+    db.flush()
+    audit(db, "flowpilot.api_key.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="api_key", resource_id=rec.id)
+    db.commit()
+    return {"id": str(rec.id), "name": rec.name, "key_prefix": rec.prefix, "raw_key": raw}
+
+
+@router.delete("/api-keys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
+def revoke_flowpilot_api_key(
+    key_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    from app.models.enterprise_intel import AnalyticsApiKey
+
+    rec = db.scalar(select(AnalyticsApiKey).where(AnalyticsApiKey.id == key_id, AnalyticsApiKey.business_id == ctx.business_id))
+    if not rec:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "API key not found")
+    rec.is_active = False
+    audit(db, "flowpilot.api_key.revoke", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="api_key", resource_id=rec.id)
+    db.commit()
+
+
+@router.get("/health")
+def get_flowpilot_health(
+    uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("org:read")),
+):
+    from app.services.flowpilot_adapters import adapter_registry
+
+    pending_outbox = sum(1 for e in uow.outbox.list(limit=100) if e.status == "PENDING")
+    return {
+        "status": "ok",
+        "database": "connected",
+        "pending_outbox_events": pending_outbox,
+        "circuit_breakers": adapter_registry.health_snapshot(),
     }

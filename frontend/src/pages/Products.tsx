@@ -12,6 +12,9 @@ import {
   BuildingOffice2Icon,
   DocumentCheckIcon,
   SparklesIcon,
+  PhoneIcon,
+  SignalIcon,
+  MegaphoneIcon,
 } from '@heroicons/react/24/outline'
 import { SkyPageHero } from '@/components/layout/SkyHeader'
 
@@ -134,6 +137,12 @@ export default function Products() {
                 streamlined, automated online storefront.
               </p>
               <div className="flex flex-wrap lg:justify-end gap-3">
+                <Link
+                  to="/store/auth"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Login / Register
+                </Link>
                 <Link
                   to="/register"
                   className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
@@ -286,6 +295,12 @@ export default function Products() {
                 operations and understand business performance from one workspace.
               </p>
               <div className="flex flex-wrap lg:justify-end gap-3">
+                <Link
+                  to="/unitflow/auth"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Login / Register
+                </Link>
                 <a
                   href="http://143.198.30.249:8088/"
                   target="_blank"
@@ -435,6 +450,12 @@ export default function Products() {
               </p>
               <div className="flex flex-wrap lg:justify-end gap-3">
                 <Link
+                  to="/analytics-suite/auth"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Login / Register
+                </Link>
+                <Link
                   to="/products/aqivo-analytics"
                   className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
                 >
@@ -576,7 +597,7 @@ export default function Products() {
             <div>
               <div className="inline-flex items-center gap-2 rounded-full bg-[#0f172a] dark:bg-[#0a74cc] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white">
                 <span className="size-2 rounded-full bg-[#d2ff3a]" />
-                <span>Aqivo Product · FlowPilot AI</span>
+                <span>Aqivo Product · Aqivo Automate</span>
                 <span className="size-2 rounded-full bg-white/30" />
               </div>
               <h2 className="mt-4 text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.12] text-slate-900 dark:text-white">
@@ -593,6 +614,12 @@ export default function Products() {
               </p>
               <div className="flex flex-wrap lg:justify-end gap-3">
                 <Link
+                  to="/flowpilot/auth"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Login / Register
+                </Link>
+                <Link
                   to="/products/flowpilot-ai"
                   className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
                 >
@@ -602,7 +629,7 @@ export default function Products() {
                   to="/flowpilot"
                   className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
                 >
-                  <span>Launch FlowPilot AI</span>
+                  <span>Launch Aqivo Automate</span>
                   <span className="grid size-7 place-items-center rounded-full bg-[#0f172a] text-white">
                     <ArrowUpRightIcon className="size-3.5" />
                   </span>
@@ -710,6 +737,160 @@ export default function Products() {
                 field2Value="Role-Scoped Decisions"
                 field3Label="Auditability"
                 field3Value="Append-Only Logs"
+                tilt="right"
+              />
+            </motion.div>
+          </div>
+        </section>
+
+        {/* =========================================================================
+            PRODUCT 5 — AQIVO VOICE (3-COLUMN ASYMMETRIC PEEKING CARD SHOWCASE)
+            ========================================================================= */}
+        <section>
+          <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] items-end mb-10">
+            <div>
+              <div className="inline-flex items-center gap-2 rounded-full bg-[#0f172a] dark:bg-[#0a74cc] px-3.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.16em] text-white">
+                <span className="size-2 rounded-full bg-[#d2ff3a]" />
+                <span>Aqivo Product · Aqivo Voice</span>
+                <span className="size-2 rounded-full bg-white/30" />
+              </div>
+              <h2 className="mt-4 text-3xl sm:text-4xl font-medium tracking-[-0.03em] leading-[1.12] text-slate-900 dark:text-white">
+                Every Call. Understood.
+                <br />
+                Every Conversation. Intelligent.
+              </h2>
+            </div>
+
+            <div className="lg:text-right space-y-4">
+              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 leading-relaxed max-w-md lg:ml-auto">
+                Production-grade African Voice AI infrastructure with Africa&apos;s Talking telephony, Groq &amp; Hugging Face LLMs,
+                real-time barge-in, outbound campaigns, and live call metering.
+              </p>
+              <div className="flex flex-wrap lg:justify-end gap-3">
+                <Link
+                  to="/voice/auth"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Login / Register
+                </Link>
+                <Link
+                  to="/products/aqivo-voice"
+                  className="inline-flex items-center gap-2 rounded-full border border-slate-300 dark:border-white/20 px-4 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-slate-900 dark:text-white hover:bg-slate-100 dark:hover:bg-white/10 transition"
+                >
+                  Product Specs
+                </Link>
+                <Link
+                  to="/voice"
+                  className="inline-flex items-center gap-2.5 rounded-full bg-[#d2ff3a] hover:bg-[#dcff63] pl-5 pr-1.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.12em] text-[#0f172a] shadow-sm transition active:scale-95"
+                >
+                  <span>Launch Aqivo Voice</span>
+                  <span className="grid size-7 place-items-center rounded-full bg-[#0f172a] text-white">
+                    <ArrowUpRightIcon className="size-3.5" />
+                  </span>
+                </Link>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid gap-5 lg:grid-cols-3">
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-2xl rounded-tr-xl rounded-br-xl rounded-bl-[44px] bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <PhoneIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  African Telephony &amp; VXML
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Native Africa&apos;s Talking Voice XML and SIP/RTP bridge with instant human transfer and call recording.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={PhoneIcon}
+                badge="Telephony"
+                subBadge="Africa's Talking"
+                field1Label="Languages"
+                field1Value="EN · SW · Sheng · Pidgin"
+                field2Label="Escalation"
+                field2Value="Live <Dial> Transfer"
+                field3Label="Streaming"
+                field3Value="WebSocket + VXML"
+                tilt="left"
+              />
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.1 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-xl bg-[#03191e] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px] text-white"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-white text-[#03191e]">
+                  <SignalIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-white">
+                  Low-Latency Voice Engine
+                </h3>
+                <p className="mt-2 text-xs text-slate-300 leading-relaxed">
+                  Modular VAD, Whisper STT, Groq / Hugging Face LLMs, and ElevenLabs TTS with barge-in task cancellation.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={SignalIcon}
+                badge="Orchestration"
+                subBadge="Barge-In Ready"
+                field1Label="LLM Primary"
+                field1Value="Groq · Llama 3.3 70B"
+                field2Label="Model Gate"
+                field2Value="HF Commercial Check"
+                field3Label="Guardrails"
+                field3Value="Tool Approval Gate"
+                tilt="none"
+              />
+            </motion.div>
+
+            <motion.div
+              initial={{ opacity: 0, y: 24 }}
+              whileInView={{ opacity: 1, y: 0 }}
+              viewport={{ once: true, margin: '-50px' }}
+              transition={{ duration: 0.45, delay: 0.2 }}
+              whileHover={{ y: -6 }}
+              className="group relative overflow-hidden rounded-tl-xl rounded-tr-[44px] rounded-br-2xl rounded-bl-xl bg-[#dbe4e6] dark:bg-[#0e1629] pt-7 px-6 pb-0 flex flex-col justify-between min-h-[380px]"
+            >
+              <div>
+                <span className="grid size-9 place-items-center rounded-full bg-[#0a74cc] text-white">
+                  <MegaphoneIcon className="size-4.5" />
+                </span>
+                <h3 className="mt-5 text-lg font-bold text-slate-900 dark:text-white">
+                  Agent Studio &amp; Campaigns
+                </h3>
+                <p className="mt-2 text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
+                  Versioned agent snapshots, consent-gated outbound campaigns, transcripts, and dual-sided usage metering.
+                </p>
+              </div>
+
+              <PeekingPassCard
+                Icon={MegaphoneIcon}
+                badge="Studio"
+                subBadge="Multi-Tenant"
+                field1Label="Compliance"
+                field1Value="Consent & Opt-Out"
+                field2Label="Campaigns"
+                field2Value="Idempotent Dialing"
+                field3Label="Metering"
+                field3Value="Cost vs. Billable Min"
                 tilt="right"
               />
             </motion.div>
