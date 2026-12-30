@@ -232,6 +232,8 @@ def register_product_user(product_code: str, body: ProductRegisterIn, response: 
     )
     return {
         "access_token": token,
+        "token_type": "bearer",
+        "expires_in": get_settings().access_token_minutes * 60,
         "product_code": product_code,
         "verification_token": verify_tok,
         "account": {
@@ -277,6 +279,8 @@ def guest_product_login(product_code: str, response: Response, db: Session = Dep
     )
     return {
         "access_token": token,
+        "token_type": "bearer",
+        "expires_in": get_settings().access_token_minutes * 60,
         "product_code": product_code,
         "account": {
             "id": str(acct.id),
@@ -319,6 +323,8 @@ def login_product_user(product_code: str, body: ProductLoginIn, response: Respon
     )
     return {
         "access_token": token,
+        "token_type": "bearer",
+        "expires_in": get_settings().access_token_minutes * 60,
         "product_code": product_code,
         "account": {
             "id": str(acct.id),

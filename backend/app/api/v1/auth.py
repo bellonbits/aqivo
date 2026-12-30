@@ -294,15 +294,30 @@ def refresh(response: Response, bz_refresh: str | None = Cookie(default=None), d
 
 @router.post("/logout", status_code=204)
 def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    from datetime import datetime, timezone
+    from app.models.portfolio import ProductIdentityAccount, ProductSession
+
+    revoked_user_ids: set[uuid.UUID] = set()
+    revoked_acct_ids: set[uuid.UUID] = set()
+
     auth_h = request.headers.get("authorization", "")
     if auth_h.lower().startswith("bearer "):
         try:
             claims = decode_token(auth_h.split(" ", 1)[1], "access")
             uid = uuid.UUID(claims["sub"])
             user = db.get(User, uid)
-            if user and not user.deleted_at:
+            if user and not user.deleted_at and user.id not in revoked_user_ids:
                 user.token_version += 1
-                db.commit()
+                revoked_user_ids.add(user.id)
+            acct = db.get(ProductIdentityAccount, uid)
+            if acct and acct.id not in revoked_acct_ids:
+                acct.token_version += 1
+                revoked_acct_ids.add(acct.id)
+            sid = claims.get("sid")
+            if sid:
+                sess = db.get(ProductSession, uuid.UUID(str(sid)))
+                if sess and sess.revoked_at is None:
+                    sess.revoked_at = datetime.now(timezone.utc)
         except Exception:
             pass
 
@@ -312,11 +327,18 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
             claims = decode_token(refresh_tok, "refresh")
             uid = uuid.UUID(claims["sub"])
             user = db.get(User, uid)
-            if user and not user.deleted_at:
+            if user and not user.deleted_at and user.id not in revoked_user_ids:
                 user.token_version += 1
-                db.commit()
+                revoked_user_ids.add(user.id)
+            acct = db.get(ProductIdentityAccount, uid)
+            if acct and acct.id not in revoked_acct_ids:
+                acct.token_version += 1
+                revoked_acct_ids.add(acct.id)
         except Exception:
             pass
+
+    if revoked_user_ids or revoked_acct_ids:
+        db.commit()
 
     response.delete_cookie(COOKIE, path="/api/v1/auth")
     response.delete_cookie(COOKIE, path="/")
