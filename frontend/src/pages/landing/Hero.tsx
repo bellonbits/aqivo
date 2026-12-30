@@ -48,7 +48,7 @@ export function SiteNav(_props: { dark?: boolean }) {
         <div className="hidden items-center gap-2 md:flex">
           {me ? (
             <Link
-              to={me.user.platform_role && !me.memberships.length ? '/admin' : '/dashboard'}
+              to={me.user.platform_role && !me.memberships.length ? '/admin' : '/aqivo-store/dashboard'}
               className="btn-brand rounded-full px-6 py-2.5 text-sm font-bold"
             >
               Open dashboard

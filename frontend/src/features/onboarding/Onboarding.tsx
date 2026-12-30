@@ -50,7 +50,7 @@ export default function Onboarding() {
   useEffect(() => {
     if (started.current || !summary) return
     started.current = true
-    if (summary.business.onboarding_completed) nav('/dashboard', { replace: true })
+    if (summary.business.onboarding_completed) nav('/aqivo-store/dashboard', { replace: true })
     else setStep(4) // business already created; resume at services
   }, [summary, nav])
 
@@ -96,7 +96,7 @@ export default function Onboarding() {
     await api.post('/businesses/me/onboarding-complete')
     await refresh(); setPublished(true)
   })
-  const finishWithoutPublishing = () => run(async () => { await api.post('/businesses/me/onboarding-complete'); await refresh(); nav('/dashboard') })
+  const finishWithoutPublishing = () => run(async () => { await api.post('/businesses/me/onboarding-complete'); await refresh(); nav('/aqivo-store/dashboard') })
 
   if (loading || bizLoading) return <PageLoading />
 
@@ -283,7 +283,7 @@ function Done({ business }: { business?: Business }) {
         </div>
         <div className="mx-auto w-40 rounded-2xl border border-line bg-white p-3 text-center">{qr ? <img src={qr} alt="QR code for your business page" className="w-full" /> : <PageLoading />}<p className="mt-1 text-xs font-semibold">Scan to visit</p><a href="/api/v1/businesses/me/qr?fmt=svg" onClick={(e) => { e.preventDefault(); void api.blob('/businesses/me/qr?fmt=svg').then((b) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = `${business?.slug}-qr.svg`; a.click() }) }} className="text-xs font-bold underline">Download SVG</a></div>
       </div>
-      <div className="mt-8 flex flex-wrap justify-center gap-3"><Button size="lg" onClick={() => nav('/dashboard')}>Go to my dashboard</Button><a href={urls.profile} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center rounded-full border border-line-strong bg-white px-6 font-bold">View my website</a></div>
+      <div className="mt-8 flex flex-wrap justify-center gap-3"><Button size="lg" onClick={() => nav('/aqivo-store/dashboard')}>Go to my dashboard</Button><a href={urls.profile} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center rounded-full border border-line-strong bg-white px-6 font-bold">View my website</a></div>
       <p className="mt-6 text-xs text-muted">Your {summary?.plan.name} plan {summary?.subscription?.status === 'TRIAL' ? 'trial is running' : 'is active'}.</p>
       <Badge tone="lime">Business online</Badge>
     </section>

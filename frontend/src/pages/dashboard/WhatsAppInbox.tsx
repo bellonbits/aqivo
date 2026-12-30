@@ -46,7 +46,7 @@ export default function WhatsAppInbox() {
   if (list.error || !list.data) return <ErrorState message="Couldn't load your inbox." onRetry={() => void list.refetch()} />
   if (!list.data.connected) return (
     <div className="space-y-5"><PageHeader title="WhatsApp inbox" sub="Replies from customers appear here." />
-      <Card><EmptyState icon={<MessageCircle className="size-5" />} title="WhatsApp isn't connected" body="Connect your WhatsApp Business number to read customer replies and send order updates." action={<Link to="/dashboard/connections" className="font-bold underline">Open Connections</Link>} /></Card></div>
+      <Card><EmptyState icon={<MessageCircle className="size-5" />} title="WhatsApp isn't connected" body="Connect your WhatsApp Business number to read customer replies and send order updates." action={<Link to="/aqivo-store/dashboard/connections" className="font-bold underline">Open Connections</Link>} /></Card></div>
   )
   const items = list.data.items
   return (

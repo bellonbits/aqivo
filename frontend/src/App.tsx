@@ -112,6 +112,12 @@ const AdminDashboard = adm('AdminDashboard'), AdminBusinesses = adm('AdminBusine
 
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false, staleTime: 15_000 } } })
 
+function DashboardLegacyRedirect() {
+  const { pathname, search, hash } = useLocation()
+  const sub = pathname.replace(/^\/dashboard/, '')
+  return <Navigate to={`/aqivo-store/dashboard${sub}${search}${hash}`} replace />
+}
+
 function ScrollToTop() {
   const { pathname, hash } = useLocation()
   useEffect(() => {
@@ -173,7 +179,9 @@ export default function App() {
                 <Route path="/forgot-password" element={<ForgotPage />} />
                 <Route path="/reset-password" element={<ResetPage />} />
                 <Route path="/onboarding" element={<Onboarding />} />
-                <Route path="/dashboard" element={<DashboardLayout />}>
+                <Route path="/dashboard" element={<Navigate to="/aqivo-store/dashboard" replace />} />
+                <Route path="/dashboard/*" element={<DashboardLegacyRedirect />} />
+                <Route path="/aqivo-store/dashboard" element={<DashboardLayout />}>
                   <Route index element={<Home />} />
                   <Route path="business" element={<MyBusiness />} />
                   <Route path="website" element={<WebsitePage />} />

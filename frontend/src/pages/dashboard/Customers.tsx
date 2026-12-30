@@ -31,7 +31,7 @@ export default function Customers() {
     <div>
       <PageHeader title="Customers" sub={`${list.data?.total ?? 0} customers`} actions={summary?.role !== 'STAFF' && <Button onClick={() => setAdd(true)}><Plus className="size-4" /> Add customer</Button>} />
       {!!inactive.data?.count && has('marketing') && (
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-lime px-5 py-4 text-lime-ink"><p className="font-bold">{inactive.data.count} customers haven't visited in 45+ days.</p><LinkButton to="/dashboard/marketing" variant="dark" size="sm">Create reactivation campaign</LinkButton></div>)}
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-lime px-5 py-4 text-lime-ink"><p className="font-bold">{inactive.data.count} customers haven't visited in 45+ days.</p><LinkButton to="/aqivo-store/dashboard/marketing" variant="dark" size="sm">Create reactivation campaign</LinkButton></div>)}
       <div className="relative mb-4"><Search className="pointer-events-none absolute left-3.5 top-3.5 size-4 text-muted" /><Input aria-label="Search customers" placeholder="Search by name, phone or email" value={q} onChange={(e) => setQ(e.target.value)} className="pl-10" /></div>
       <Card>
         {!list.data?.items.length ? <EmptyState icon={<Users className="size-5" />} title={q ? 'No matches' : 'No customers yet'} body={q ? 'Try a different search.' : 'Customers appear when someone books online, or when you convert a lead or add them yourself.'} /> : (

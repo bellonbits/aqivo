@@ -29,7 +29,7 @@ export function resolveActiveToken(): string | null {
   if (p.startsWith('/analytics-suite')) return localStorage.getItem('aqivo_prod_token_aqivo-analytics')
   if (p.startsWith('/voice')) return localStorage.getItem('aqivo_prod_token_aqivo-voice')
   if (p.startsWith('/unitflow')) return localStorage.getItem('aqivo_prod_token_unitflow')
-  if (p.startsWith('/store')) return localStorage.getItem('aqivo_prod_token_aqivo-store')
+  if (p.startsWith('/store') || p.startsWith('/aqivo-store')) return localStorage.getItem('aqivo_prod_token_aqivo-store')
   return null
 }
 
@@ -40,7 +40,7 @@ export function clearActiveProductToken(): void {
   else if (p.startsWith('/analytics-suite')) localStorage.removeItem('aqivo_prod_token_aqivo-analytics')
   else if (p.startsWith('/voice')) localStorage.removeItem('aqivo_prod_token_aqivo-voice')
   else if (p.startsWith('/unitflow')) localStorage.removeItem('aqivo_prod_token_unitflow')
-  else if (p.startsWith('/store')) localStorage.removeItem('aqivo_prod_token_aqivo-store')
+  else if (p.startsWith('/store') || p.startsWith('/aqivo-store')) localStorage.removeItem('aqivo_prod_token_aqivo-store')
 }
 
 export class ApiError extends Error {

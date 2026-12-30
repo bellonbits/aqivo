@@ -31,7 +31,7 @@ export default function Home() {
       <div>
         <h1 className="text-2xl md:text-3xl">{greeting()}, {first}</h1>
         <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted">
-          {live ? <><StatusBadge status="PUBLISHED" /> Your website is live.</> : summary.plan.features.includes('website') ? <>Your website isn't published yet. <Link to="/dashboard/website" className="font-bold text-ink underline">Publish it</Link></> : <>Your free profile is live.</>}
+          {live ? <><StatusBadge status="PUBLISHED" /> Your website is live.</> : summary.plan.features.includes('website') ? <>Your website isn't published yet. <Link to="/aqivo-store/dashboard/website" className="font-bold text-ink underline">Publish it</Link></> : <>Your free profile is live.</>}
           <a href={summary.urls.profile} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-ink underline">{summary.urls.short} <ExternalLink className="size-3" /></a>
         </p>
       </div>
@@ -48,7 +48,7 @@ export default function Home() {
         {!s.has_data && <div className="mt-3"><NotEnoughData hint="Share your business link on WhatsApp and Instagram — real numbers appear here as customers visit, message and book." /></div>}
       </section>
 
-      {has('ai') && <section aria-label="Growth plan"><PlanPanel limit={3} compact /><p className="mt-2 text-right text-xs"><Link to="/dashboard/ai" className="font-bold underline">See the full plan</Link></p></section>}
+      {has('ai') && <section aria-label="Growth plan"><PlanPanel limit={3} compact /><p className="mt-2 text-right text-xs"><Link to="/aqivo-store/dashboard/ai" className="font-bold underline">See the full plan</Link></p></section>}
 
       <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
         <Card>
@@ -71,7 +71,7 @@ export default function Home() {
       </div>
 
       <Card>
-        <CardHeader title="Share your business" sub="Your link, WhatsApp link and review link" action={<LinkButton to="/dashboard/settings#share" variant="secondary" size="sm">QR code</LinkButton>} />
+        <CardHeader title="Share your business" sub="Your link, WhatsApp link and review link" action={<LinkButton to="/aqivo-store/dashboard/settings#share" variant="secondary" size="sm">QR code</LinkButton>} />
         <div className="grid gap-4 p-5 md:grid-cols-3">
           <CopyField label="Business link" value={summary.urls.profile} onCopied={() => toast.ok('Link copied')} />
           {summary.urls.whatsapp && <CopyField label="WhatsApp link" value={summary.urls.whatsapp} onCopied={() => toast.ok('Link copied')} />}

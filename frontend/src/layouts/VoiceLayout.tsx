@@ -184,7 +184,7 @@ export default function VoiceLayout() {
         {isLoggedIn ? (
           <>
             <Link
-              to="/dashboard/settings"
+              to="/aqivo-store/dashboard/settings"
               className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition"
             >
               <UserCircle className="size-3.5 shrink-0" />
@@ -273,7 +273,7 @@ export default function VoiceLayout() {
                     <p className="text-[11px] text-[#718096] truncate">{me?.user.email || 'Signed in'}</p>
                   </div>
                   <Link
-                    to="/dashboard/settings"
+                    to="/aqivo-store/dashboard/settings"
                     onClick={() => setProfileOpen(false)}
                     className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
                   >

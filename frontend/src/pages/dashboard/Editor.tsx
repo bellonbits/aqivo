@@ -306,7 +306,7 @@ export default function Editor() {
           <TextField label="Order button text" maxLength={40} value={(s.order_button_label as string) ?? ''} placeholder="Order on WhatsApp" onChange={(e) => setSetting('order_button_label', e.target.value)} />
           <p className="pt-2 text-xs font-bold uppercase tracking-wide text-muted">Search & sharing</p>
           <SeoTab site={w} onSaved={() => void qc.invalidateQueries({ queryKey: ['website'] })} />
-          <p className="text-xs text-muted">Opening hours, booking rules and your business link are in <a className="font-bold underline" href="/dashboard/business">My business</a>.</p>
+          <p className="text-xs text-muted">Opening hours, booking rules and your business link are in <a className="font-bold underline" href="/aqivo-store/dashboard/business">My business</a>.</p>
         </>}
       </div>
     </div>

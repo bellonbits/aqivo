@@ -100,7 +100,7 @@ export default function AdminLayout() {
   useEffect(() => {
     document.title = 'Aqivo Admin — Platform Administration'
     if (!loading && !me) nav('/login', { replace: true, state: { from: loc.pathname } })
-    else if (!loading && me && !me.user.platform_role) nav('/dashboard', { replace: true })
+    else if (!loading && me && !me.user.platform_role) nav('/aqivo-store/dashboard', { replace: true })
   }, [loading, me, nav, loc.pathname])
 
   useEffect(() => {
@@ -241,7 +241,7 @@ export default function AdminLayout() {
               <span>Create Store</span>
             </Link>
             <Link
-              to="/dashboard"
+              to="/aqivo-store/dashboard"
               className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-3.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition"
             >
               <span>Merchant View</span>

@@ -4,7 +4,7 @@ import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 
 const PRODUCT_META: Record<string, { name: string; tagline: string; appPath: string }> = {
-  'aqivo-store': { name: 'Aqivo Store', tagline: 'E-commerce & Digital Storefront Platform', appPath: '/dashboard' },
+  'aqivo-store': { name: 'Aqivo Store', tagline: 'E-commerce & Digital Storefront Platform', appPath: '/aqivo-store/dashboard' },
   unitflow: { name: 'Unitflow', tagline: 'Property & Rental Management Platform', appPath: 'http://143.198.30.249:8088/' },
   'aqivo-analytics': { name: 'Aqivo Analytics', tagline: 'Financial & Commercial Intelligence', appPath: '/analytics-suite' },
   'flowpilot-ai': { name: 'Aqivo Automate', tagline: 'Governed Business Workflow Automation', appPath: '/flowpilot' },

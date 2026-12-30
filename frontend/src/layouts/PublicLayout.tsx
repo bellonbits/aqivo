@@ -90,7 +90,7 @@ export function PublicNavbar() {
 
           {me ? (
             <Link
-              to={me.user.platform_role && !me.memberships.length ? '/admin' : '/dashboard'}
+              to={me.user.platform_role && !me.memberships.length ? '/admin' : '/aqivo-store/dashboard'}
               className="btn-brand inline-flex items-center gap-1.5 rounded-full px-5 py-2 text-xs sm:text-sm font-semibold shadow-sm transition hover:scale-[1.02] active:scale-95"
             >
               <span>Dashboard</span>

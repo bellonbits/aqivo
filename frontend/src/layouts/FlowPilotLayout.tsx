@@ -497,7 +497,7 @@ export default function FlowPilotLayout() {
         {isLoggedIn ? (
           <>
             <Link
-              to="/dashboard/settings"
+              to="/aqivo-store/dashboard/settings"
               className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
             >
               <UserCircleIcon className="size-4 shrink-0 text-slate-400" />
@@ -819,7 +819,7 @@ export default function FlowPilotLayout() {
                     </p>
                   </div>
                   <Link
-                    to="/dashboard/settings"
+                    to="/aqivo-store/dashboard/settings"
                     onClick={() => setProfileOpen(false)}
                     className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition"
                   >

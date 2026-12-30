@@ -24,7 +24,7 @@ export function SkyNavbar() {
   const ctaHref = me
     ? me.user.platform_role && !me.memberships.length
       ? '/admin'
-      : '/dashboard'
+      : '/aqivo-store/dashboard'
     : '/contact'
 
   return (

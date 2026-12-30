@@ -418,7 +418,7 @@ function TeamCard() {
 
 function DomainsCard() {
   return (
-    <Card><CardHeader title="Domains" action={<LinkButton to="/dashboard/seo?tab=domains" variant="secondary" size="sm">Manage domains</LinkButton>} />
+    <Card><CardHeader title="Domains" action={<LinkButton to="/aqivo-store/dashboard/seo?tab=domains" variant="secondary" size="sm">Manage domains</LinkButton>} />
       <p className="p-5 text-sm text-muted">Connect your own domain, set your main address, and check your search readiness in <b>Domain &amp; SEO</b>.</p></Card>
   )
 }

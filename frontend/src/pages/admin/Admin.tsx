@@ -2201,7 +2201,7 @@ export function AdminBusinessDetail() {
 
   const imp = useMutation({
     mutationFn: () => api.post<{ access_token: string }>(`/admin/businesses/${id}/impersonate`),
-    onSuccess: async (r) => { await startImpersonation(r.access_token); nav('/dashboard') },
+    onSuccess: async (r) => { await startImpersonation(r.access_token); nav('/aqivo-store/dashboard') },
     onError: (e) => toast.err(e instanceof Error ? e.message : 'Failed')
   })
 

@@ -71,7 +71,7 @@ export default function StoreSettings() {
                 {anyCard && card.filter((x) => x.connected).length > 1 && <Field label="Provider to use"><Select value={s.online_gateway ?? q.data.online_gateway ?? ''} onChange={(e) => set({ online_gateway: e.target.value })}>{card.filter((x) => x.connected).map((x) => <option key={x.key} value={x.key}>{x.label}</option>)}</Select></Field>}
                 <Toggle label="M-Pesa prompt (STK push)" hint={g('daraja')?.connected ? (cur === 'KES' ? 'The customer gets a PIN prompt on their phone.' : 'Only available for stores priced in KES.') : 'Connect your Daraja account first — hidden from customers until then.'} checked={!!s.payments.mpesa_stk} onChange={(v) => set({ payments: { ...s.payments, mpesa_stk: v } })} />
                 <div className="flex flex-wrap items-center gap-1.5">{q.data.gateways.map((x) => <Badge key={x.key} tone={x.connected ? 'ok' : 'neutral'}>{x.label.split(' (')[0]} · {x.connected ? 'connected' : 'not connected'}</Badge>)}
-                  <Link to="/dashboard/connections" className="ml-1 text-xs font-bold underline">Manage connections</Link></div>
+                  <Link to="/aqivo-store/dashboard/connections" className="ml-1 text-xs font-bold underline">Manage connections</Link></div>
                 <p className="text-xs text-muted">Not available yet: {q.data.online_providers.map((p) => p.name).join(', ')}.</p></>) })()}
           </div>
           <div className="space-y-2 rounded-xl bg-white/60 p-3 ring-1 ring-line"><p className="text-sm font-bold">WhatsApp order updates</p>

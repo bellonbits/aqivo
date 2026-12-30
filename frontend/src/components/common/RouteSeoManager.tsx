@@ -97,7 +97,7 @@ const ROUTE_SEO: Record<string, SeoMeta> = {
   },
 }
 
-const PRIVATE_PREFIXES = ['/dashboard', '/admin', '/analytics-suite', '/login', '/register', '/reset-password', '/onboarding', '/verify-']
+const PRIVATE_PREFIXES = ['/aqivo-store/dashboard', '/admin', '/analytics-suite', '/login', '/register', '/reset-password', '/onboarding', '/verify-']
 
 function upsertMeta(attr: 'name' | 'property', key: string, content: string) {
   let el = document.head.querySelector(`meta[${attr}="${key}"]`) as HTMLMetaElement | null

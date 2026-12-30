@@ -151,7 +151,7 @@ export function UpgradePrompt({ feature, title, body }: { feature?: string; titl
       <div className="mx-auto mb-4 grid size-12 place-items-center rounded-full bg-lime text-lime-ink"><Lock className="size-5" /></div>
       <h2 className="text-xl">{title ?? 'This is part of a paid plan'}</h2>
       <p className="mx-auto mt-2 max-w-md text-sm text-muted">{body ?? `Upgrade to unlock ${feature ? feature.replace(/_/g, ' ') : 'this feature'}. Your data stays safe either way.`}</p>
-      <div className="mt-5"><LinkButton to="/dashboard/settings#plan" variant="primary"><Sparkles className="size-4" /> See plans</LinkButton></div>
+      <div className="mt-5"><LinkButton to="/aqivo-store/dashboard/settings#plan" variant="primary"><Sparkles className="size-4" /> See plans</LinkButton></div>
     </Card>
   )
 }

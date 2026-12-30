@@ -14,27 +14,27 @@ import { fmtDate } from '@/lib/format'
 
 interface NavItem { to: string; key: string; icon: LucideIcon; feature?: string; ownerOnly?: boolean; staffHidden?: boolean; end?: boolean }
 const NAV: NavItem[] = [
-  { to: '/dashboard', key: 'nav.dashboard', icon: Home, end: true },
-  { to: '/dashboard/business', key: 'nav.business', icon: Building2, staffHidden: true },
-  { to: '/dashboard/website', key: 'nav.website', icon: Globe, feature: 'website', staffHidden: true },
-  { to: '/dashboard/orders', key: 'nav.orders', icon: ShoppingBag },
-  { to: '/dashboard/products', key: 'nav.products', icon: Package },
-  { to: '/dashboard/services', key: 'nav.services', icon: Scissors },
-  { to: '/dashboard/customers', key: 'nav.customers', icon: Users, feature: 'customers' },
-  { to: '/dashboard/leads', key: 'nav.leads', icon: Inbox, feature: 'leads', staffHidden: true },
-  { to: '/dashboard/bookings', key: 'nav.bookings', icon: CalendarDays, feature: 'bookings' },
-  { to: '/dashboard/reviews', key: 'nav.reviews', icon: Star, feature: 'reviews' },
-  { to: '/dashboard/payments', key: 'nav.payments', icon: CreditCard, feature: 'customers', staffHidden: true },
-  { to: '/dashboard/marketing', key: 'nav.marketing', icon: Megaphone, feature: 'marketing', staffHidden: true },
-  { to: '/dashboard/analytics', key: 'nav.analytics', icon: BarChart3, feature: 'analytics', staffHidden: true },
-  { to: '/dashboard/ai', key: 'nav.ai', icon: Sparkles, feature: 'ai', staffHidden: true },
-  { to: '/dashboard/seo', key: 'nav.seo', icon: Search, staffHidden: true },
-  { to: '/dashboard/connections', key: 'nav.connections', icon: Plug, staffHidden: true },
-  { to: '/dashboard/whatsapp', key: 'nav.whatsapp', icon: MessageCircle, feature: 'leads', staffHidden: true },
-  { to: '/dashboard/store', key: 'nav.store', icon: Truck, staffHidden: true },
-  { to: '/dashboard/settings', key: 'nav.settings', icon: Settings, staffHidden: true },
+  { to: '/aqivo-store/dashboard', key: 'nav.dashboard', icon: Home, end: true },
+  { to: '/aqivo-store/dashboard/business', key: 'nav.business', icon: Building2, staffHidden: true },
+  { to: '/aqivo-store/dashboard/website', key: 'nav.website', icon: Globe, feature: 'website', staffHidden: true },
+  { to: '/aqivo-store/dashboard/orders', key: 'nav.orders', icon: ShoppingBag },
+  { to: '/aqivo-store/dashboard/products', key: 'nav.products', icon: Package },
+  { to: '/aqivo-store/dashboard/services', key: 'nav.services', icon: Scissors },
+  { to: '/aqivo-store/dashboard/customers', key: 'nav.customers', icon: Users, feature: 'customers' },
+  { to: '/aqivo-store/dashboard/leads', key: 'nav.leads', icon: Inbox, feature: 'leads', staffHidden: true },
+  { to: '/aqivo-store/dashboard/bookings', key: 'nav.bookings', icon: CalendarDays, feature: 'bookings' },
+  { to: '/aqivo-store/dashboard/reviews', key: 'nav.reviews', icon: Star, feature: 'reviews' },
+  { to: '/aqivo-store/dashboard/payments', key: 'nav.payments', icon: CreditCard, feature: 'customers', staffHidden: true },
+  { to: '/aqivo-store/dashboard/marketing', key: 'nav.marketing', icon: Megaphone, feature: 'marketing', staffHidden: true },
+  { to: '/aqivo-store/dashboard/analytics', key: 'nav.analytics', icon: BarChart3, feature: 'analytics', staffHidden: true },
+  { to: '/aqivo-store/dashboard/ai', key: 'nav.ai', icon: Sparkles, feature: 'ai', staffHidden: true },
+  { to: '/aqivo-store/dashboard/seo', key: 'nav.seo', icon: Search, staffHidden: true },
+  { to: '/aqivo-store/dashboard/connections', key: 'nav.connections', icon: Plug, staffHidden: true },
+  { to: '/aqivo-store/dashboard/whatsapp', key: 'nav.whatsapp', icon: MessageCircle, feature: 'leads', staffHidden: true },
+  { to: '/aqivo-store/dashboard/store', key: 'nav.store', icon: Truck, staffHidden: true },
+  { to: '/aqivo-store/dashboard/settings', key: 'nav.settings', icon: Settings, staffHidden: true },
 ]
-const TAB_KEYS = ['/dashboard', '/dashboard/bookings', '/dashboard/leads', '/dashboard/customers']
+const TAB_KEYS = ['/aqivo-store/dashboard', '/aqivo-store/dashboard/bookings', '/aqivo-store/dashboard/leads', '/aqivo-store/dashboard/customers']
 
 export default function DashboardLayout() {
   const { me, loading, logout, stopImpersonation } = useAuth()
@@ -47,25 +47,25 @@ export default function DashboardLayout() {
   useEffect(() => {
     setMore(false)
     const titles: Record<string, string> = {
-      '/dashboard': 'Dashboard',
-      '/dashboard/business': 'My Business',
-      '/dashboard/website': 'Website & Storefront',
-      '/dashboard/orders': 'Orders',
-      '/dashboard/products': 'Products',
-      '/dashboard/services': 'Services',
-      '/dashboard/customers': 'Customers',
-      '/dashboard/leads': 'Leads',
-      '/dashboard/bookings': 'Bookings',
-      '/dashboard/reviews': 'Reviews',
-      '/dashboard/payments': 'Payments',
-      '/dashboard/marketing': 'Marketing',
-      '/dashboard/analytics': 'Analytics',
-      '/dashboard/ai': 'Aqivo AI',
-      '/dashboard/seo': 'SEO & Domains',
-      '/dashboard/connections': 'Connections',
-      '/dashboard/whatsapp': 'WhatsApp',
-      '/dashboard/store': 'Store & Delivery',
-      '/dashboard/settings': 'Settings',
+      '/aqivo-store/dashboard': 'Dashboard',
+      '/aqivo-store/dashboard/business': 'My Business',
+      '/aqivo-store/dashboard/website': 'Website & Storefront',
+      '/aqivo-store/dashboard/orders': 'Orders',
+      '/aqivo-store/dashboard/products': 'Products',
+      '/aqivo-store/dashboard/services': 'Services',
+      '/aqivo-store/dashboard/customers': 'Customers',
+      '/aqivo-store/dashboard/leads': 'Leads',
+      '/aqivo-store/dashboard/bookings': 'Bookings',
+      '/aqivo-store/dashboard/reviews': 'Reviews',
+      '/aqivo-store/dashboard/payments': 'Payments',
+      '/aqivo-store/dashboard/marketing': 'Marketing',
+      '/aqivo-store/dashboard/analytics': 'Analytics',
+      '/aqivo-store/dashboard/ai': 'Aqivo AI',
+      '/aqivo-store/dashboard/seo': 'SEO & Domains',
+      '/aqivo-store/dashboard/connections': 'Connections',
+      '/aqivo-store/dashboard/whatsapp': 'WhatsApp',
+      '/aqivo-store/dashboard/store': 'Store & Delivery',
+      '/aqivo-store/dashboard/settings': 'Settings',
     }
     const current = titles[loc.pathname]
     document.title = current ? `Aqivo — ${current}` : 'Aqivo — Dashboard'
@@ -100,7 +100,7 @@ export default function DashboardLayout() {
   return (
     <div className="min-h-dvh md:flex">
       <aside className="glass sticky top-0 hidden h-dvh w-64 shrink-0 flex-col rounded-none border-y-0 border-l-0 p-4 md:flex">
-        <Link to="/dashboard" className="mb-6 px-2 pt-1"><Logo /></Link>
+        <Link to="/aqivo-store/dashboard" className="mb-6 px-2 pt-1"><Logo /></Link>
         <nav className="flex-1 space-y-0.5 overflow-y-auto" aria-label="Main">{items.map((i) => link(i))}</nav>
         <div className="mt-4 rounded-2xl bg-white/70 p-3 ring-1 ring-white">
           <p className="truncate text-sm font-bold text-ink">{b.name}</p>
@@ -127,10 +127,10 @@ export default function DashboardLayout() {
         <PhoneVerificationPromptBanner onOpenVerify={() => setVerifyModalOpen(true)} />
         {b.status === 'SUSPENDED' && <div className="bg-red-600 px-4 py-2 text-sm font-semibold text-white">This business is suspended. Contact Aqivo support.</div>}
         <header className="sticky top-0 z-30 flex items-center justify-between glass rounded-none border-x-0 border-t-0 px-4 py-3 md:hidden">
-          <Link to="/dashboard" className="min-w-0"><p className="truncate text-base font-extrabold">{b.name}</p><p className="text-xs text-muted">{summary.plan.name} plan</p></Link>
+          <Link to="/aqivo-store/dashboard" className="min-w-0"><p className="truncate text-base font-extrabold">{b.name}</p><p className="text-xs text-muted">{summary.plan.name} plan</p></Link>
           <a href={summary.urls.profile} target="_blank" rel="noreferrer" aria-label="View your public page" className="grid size-10 place-items-center rounded-full bg-white ring-1 ring-line"><ExternalLink className="size-4" /></a>
         </header>
-        <main className={cn('mx-auto w-full flex-1 min-w-0 max-w-full overflow-x-hidden', loc.pathname === '/dashboard/website' ? 'max-w-none p-0 pb-20 md:pb-0' : 'max-w-6xl px-4 pb-28 pt-5 md:px-8 md:pb-12 md:pt-8')}><motion.div key={loc.pathname} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="min-w-0 max-w-full"><Outlet /></motion.div></main>
+        <main className={cn('mx-auto w-full flex-1 min-w-0 max-w-full overflow-x-hidden', loc.pathname === '/aqivo-store/dashboard/website' ? 'max-w-none p-0 pb-20 md:pb-0' : 'max-w-6xl px-4 pb-28 pt-5 md:px-8 md:pb-12 md:pt-8')}><motion.div key={loc.pathname} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }} className="min-w-0 max-w-full"><Outlet /></motion.div></main>
       </div>
 
       {/* Mobile: purpose-built bottom navigation, not a shrunken sidebar */}
@@ -316,5 +316,5 @@ function SubscriptionBanner({ sub }: { sub: import('@/types').SubscriptionInfo |
   else if (sub.status === 'EXPIRED' || sub.status === 'CANCELLED') { msg = `Your plan has ended. Your data is safe until ${fmtDate(sub.data_retained_until)}, and your free profile stays live.`; tone = 'bg-ink-3 text-white' }
   else if (sub.cancel_at_period_end) msg = `Your plan ends ${fmtDate(sub.current_period_end)}. Your data is kept.`
   if (!msg) return null
-  return <div className={cn('flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm font-semibold', tone)}><span>{msg}</span><Link to="/dashboard/settings#plan" className="underline underline-offset-2">Manage plan</Link></div>
+  return <div className={cn('flex flex-wrap items-center justify-between gap-2 px-4 py-2 text-sm font-semibold', tone)}><span>{msg}</span><Link to="/aqivo-store/dashboard/settings#plan" className="underline underline-offset-2">Manage plan</Link></div>
 }

@@ -56,7 +56,7 @@ export function LoginPage() {
   const [showPassword, setShowPassword] = useState(false)
   const { error, busy, submit } = useSubmit(async () => {
     await login(identifier.trim(), password)
-    nav((loc.state as { from?: string } | null)?.from ?? '/dashboard', { replace: true })
+    nav((loc.state as { from?: string } | null)?.from ?? '/aqivo-store/dashboard', { replace: true })
   })
   return (
     <AuthShell
@@ -531,7 +531,7 @@ export function ForgotPage() {
     }
     setPhoneSuccess(true)
     setTimeout(() => {
-      nav('/dashboard', { replace: true })
+      nav('/aqivo-store/dashboard', { replace: true })
     }, 2000)
   })
 
@@ -865,7 +865,7 @@ export function VerifyPhonePage() {
     <AuthShell
       title="Verify your mobile phone"
       sub="We use OpenSMS to secure your account and send instant order alerts."
-      footer={<Link className="font-bold text-[#5B21F5] hover:underline" to="/dashboard">Skip to dashboard</Link>}
+      footer={<Link className="font-bold text-[#5B21F5] hover:underline" to="/aqivo-store/dashboard">Skip to dashboard</Link>}
     >
       {step === 'input' && (
         <form onSubmit={handleSendCode} className="space-y-4">
@@ -950,7 +950,7 @@ export function VerifyPhonePage() {
           <p className="text-sm text-muted">
             Your phone number <span className="font-semibold text-ink">{phone}</span> is now confirmed and connected.
           </p>
-          <Button size="lg" className="w-full bg-[#5B21F5] hover:bg-[#4a18d1] text-white" onClick={() => nav('/dashboard')}>
+          <Button size="lg" className="w-full bg-[#5B21F5] hover:bg-[#4a18d1] text-white" onClick={() => nav('/aqivo-store/dashboard')}>
             Continue to Dashboard
           </Button>
         </div>
@@ -1009,7 +1009,7 @@ export function VerifyEmailPage() {
     <AuthShell
       title="Verify your email"
       sub="Confirm your email address to access all features."
-      footer={<Link className="font-bold text-[#5B21F5] hover:underline" to="/dashboard">Back to dashboard</Link>}
+      footer={<Link className="font-bold text-[#5B21F5] hover:underline" to="/aqivo-store/dashboard">Back to dashboard</Link>}
     >
       <div className="space-y-4 py-4 text-center">
         {status === 'success' && (
@@ -1019,7 +1019,7 @@ export function VerifyEmailPage() {
             </div>
             <h3 className="text-xl font-bold text-ink">Email Confirmed!</h3>
             <p className="text-sm text-muted">Your email address has been successfully verified.</p>
-            <Button size="lg" className="w-full bg-[#5B21F5] hover:bg-[#4a18d1] text-white" onClick={() => nav('/dashboard')}>
+            <Button size="lg" className="w-full bg-[#5B21F5] hover:bg-[#4a18d1] text-white" onClick={() => nav('/aqivo-store/dashboard')}>
               Go to Dashboard
             </Button>
           </>

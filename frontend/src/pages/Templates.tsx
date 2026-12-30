@@ -15,7 +15,7 @@ function TemplateCard({ t }: { t: Template }) {
   const [mode, setMode] = useState<'desktop' | 'mobile'>('desktop')
   const nav = useNavigate()
   const { me } = useAuth()
-  const use = () => nav(me?.memberships.length ? `/dashboard/website?template=${t.key}` : `/register?template=${t.key}`)
+  const use = () => nav(me?.memberships.length ? `/aqivo-store/dashboard/website?template=${t.key}` : `/register?template=${t.key}`)
   return (
     <article id={t.key} className="scroll-mt-24 overflow-hidden rounded-[24px] glass">
       <div className="grid lg:grid-cols-[1.4fr_1fr]">

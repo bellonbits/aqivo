@@ -242,7 +242,7 @@ export default function AnalyticsLayout() {
       <div className="border-t border-[#E7ECF2] dark:border-white/10 p-2.5 space-y-1">
         {!collapsed && (
           <Link
-            to="/dashboard/settings"
+            to="/aqivo-store/dashboard/settings"
             title="Profile Settings"
             className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
           >
@@ -256,7 +256,7 @@ export default function AnalyticsLayout() {
           </Link>
         )}
         <Link
-          to="/dashboard/settings"
+          to="/aqivo-store/dashboard/settings"
           title={collapsed ? 'Profile Settings' : undefined}
           className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
         >
