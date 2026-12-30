@@ -18,6 +18,8 @@ import {
   Bars3Icon,
   XMarkIcon,
   InformationCircleIcon,
+  ArrowRightOnRectangleIcon,
+  UserCircleIcon,
 } from '@heroicons/react/24/outline'
 import {
   Compass,
@@ -83,7 +85,7 @@ const COMMAND_ITEMS = [
 ]
 
 export default function AnalyticsLayout() {
-  const { me, loading } = useAuth()
+  const { me, loading, logout } = useAuth()
   const { theme, toggleTheme } = useTheme()
   const isDark = theme === 'dark'
   const loc = useLocation()
@@ -239,7 +241,11 @@ export default function AnalyticsLayout() {
       {/* Bottom Profile & Back */}
       <div className="border-t border-[#E7ECF2] dark:border-white/10 p-2.5 space-y-1">
         {!collapsed && (
-          <div className="flex items-center gap-2.5 px-2 py-1.5">
+          <Link
+            to="/dashboard/settings"
+            title="Profile Settings"
+            className="flex items-center gap-2.5 rounded-md px-2 py-1.5 hover:bg-slate-200/50 dark:hover:bg-white/5 transition"
+          >
             <div className="flex size-7 shrink-0 items-center justify-center rounded-full bg-[#0095D4] text-white text-[10px] font-bold">
               {initials}
             </div>
@@ -247,8 +253,16 @@ export default function AnalyticsLayout() {
               <p className="truncate text-xs font-semibold text-[#172033] dark:text-white">{userName}</p>
               <p className="truncate text-[10px] text-[#718096]">{userEmail}</p>
             </div>
-          </div>
+          </Link>
         )}
+        <Link
+          to="/dashboard/settings"
+          title={collapsed ? 'Profile Settings' : undefined}
+          className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
+        >
+          <UserCircleIcon className="size-4 shrink-0" />
+          {!collapsed && <span>Profile Settings</span>}
+        </Link>
         <Link
           to={me ? '/dashboard' : '/'}
           title={collapsed ? 'Back to Aqivo' : undefined}
@@ -257,6 +271,21 @@ export default function AnalyticsLayout() {
           <ArrowLeftIcon className="size-4 shrink-0" />
           {!collapsed && <span>Back to Aqivo</span>}
         </Link>
+        {(me || hasProductToken) && (
+          <button
+            type="button"
+            onClick={async () => {
+              await logout()
+              localStorage.removeItem('aqivo_prod_token_aqivo-analytics')
+              navigate('/analytics-suite/auth')
+            }}
+            title={collapsed ? 'Log out' : undefined}
+            className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+          >
+            <ArrowRightOnRectangleIcon className="size-4 shrink-0" />
+            {!collapsed && <span>Log out</span>}
+          </button>
+        )}
       </div>
     </div>
   )

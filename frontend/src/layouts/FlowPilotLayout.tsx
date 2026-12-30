@@ -25,6 +25,8 @@ import {
   MoonIcon,
   Bars3Icon,
   XMarkIcon,
+  ArrowRightOnRectangleIcon,
+  UserCircleIcon,
 } from '@heroicons/react/24/outline'
 import { useTheme } from '@/context/ThemeContext'
 import { useAuth } from '@/features/auth/AuthContext'
@@ -153,11 +155,12 @@ function getBreadcrumb(pathname: string): string {
 
 export default function FlowPilotLayout() {
   const { theme, toggleTheme } = useTheme()
-  const { me, loading } = useAuth()
+  const { me, loading, logout } = useAuth()
   const loc = useLocation()
   const navigate = useNavigate()
   const isDark = theme === 'dark'
   const hasProductToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_flowpilot-ai'))
+  const isLoggedIn = Boolean(me || hasProductToken)
 
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
@@ -167,8 +170,16 @@ export default function FlowPilotLayout() {
   const [searchOpen, setSearchOpen] = useState(false)
   const [notifOpen, setNotifOpen] = useState(false)
   const [helpOpen, setHelpOpen] = useState(false)
+  const [profileOpen, setProfileOpen] = useState(false)
   const [notifications, setNotifications] = useState<NotificationItem[]>(INITIAL_NOTIFICATIONS)
   const [webMcpReady] = useState(() => isWebMCPAvailable())
+
+  const handleLogout = async () => {
+    setProfileOpen(false)
+    await logout()
+    localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
+    navigate('/flowpilot/auth')
+  }
 
   const searchInputRef = useRef<HTMLInputElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -206,6 +217,7 @@ export default function FlowPilotLayout() {
         setWorkspaceOpen(false)
         setNotifOpen(false)
         setHelpOpen(false)
+        setProfileOpen(false)
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -219,6 +231,7 @@ export default function FlowPilotLayout() {
         setSearchOpen(false)
         setNotifOpen(false)
         setHelpOpen(false)
+        setProfileOpen(false)
       }
     }
     document.addEventListener('mousedown', onClick)
@@ -481,17 +494,37 @@ export default function FlowPilotLayout() {
           <ArrowLeftIcon className="size-4 shrink-0 text-slate-400" />
           <span className="truncate">Back to Aqivo</span>
         </Link>
-        <button
-          type="button"
-          onClick={() => {
-            localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
-            navigate('/flowpilot/auth')
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d7afc] px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-[#1668db] transition"
-        >
-          <ArrowLeftIcon className="size-4 shrink-0 text-white/90" />
-          <span className="truncate">Login / Register</span>
-        </button>
+        {isLoggedIn ? (
+          <>
+            <Link
+              to="/dashboard/settings"
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
+            >
+              <UserCircleIcon className="size-4 shrink-0 text-slate-400" />
+              <span className="truncate">Profile Settings</span>
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 px-3 py-2 text-xs font-semibold text-rose-700 dark:text-rose-300 shadow-2xs hover:bg-rose-100 dark:hover:bg-rose-500/20 transition"
+            >
+              <ArrowRightOnRectangleIcon className="size-4 shrink-0" />
+              <span className="truncate">Log out</span>
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
+              navigate('/flowpilot/auth')
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d7afc] px-3 py-2 text-xs font-semibold text-white shadow-2xs hover:bg-[#1668db] transition"
+          >
+            <ArrowLeftIcon className="size-4 shrink-0 text-white/90" />
+            <span className="truncate">Login / Register</span>
+          </button>
+        )}
       </div>
     </div>
   )
@@ -759,12 +792,73 @@ export default function FlowPilotLayout() {
               )}
             </div>
 
-            {/* User Avatar */}
-            <div
-              title={me?.user.full_name || me?.user.email || 'Operator'}
-              className="flex size-8 items-center justify-center rounded-full bg-slate-900 dark:bg-[#1d7afc] text-white text-[11px] font-bold select-none"
-            >
-              {initials}
+            {/* User Avatar & Profile Menu */}
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileOpen((o) => !o)
+                  setNotifOpen(false)
+                  setHelpOpen(false)
+                }}
+                aria-label="Profile settings menu"
+                title={me?.user.full_name || me?.user.email || 'Profile settings'}
+                className="flex size-8 items-center justify-center rounded-full bg-slate-900 dark:bg-[#1d7afc] text-white text-[11px] font-bold select-none ring-2 ring-transparent hover:ring-[#1d7afc]/30 transition"
+              >
+                {initials}
+              </button>
+
+              {profileOpen && (
+                <div className="absolute right-0 top-11 z-40 w-64 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#11192e] p-2 shadow-2xl text-xs">
+                  <div className="px-2.5 py-2 border-b border-slate-100 dark:border-white/10 mb-1.5">
+                    <p className="font-semibold text-slate-900 dark:text-white truncate">
+                      {me?.user.full_name || 'Aqivo Operator'}
+                    </p>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      {me?.user.email || 'Authenticated session'}
+                    </p>
+                  </div>
+                  <Link
+                    to="/dashboard/settings"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition"
+                  >
+                    <UserCircleIcon className="size-4 text-slate-400" />
+                    <span>Profile Settings</span>
+                  </Link>
+                  <Link
+                    to="/flowpilot/settings"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5 transition"
+                  >
+                    <Cog6ToothIcon className="size-4 text-slate-400" />
+                    <span>System Settings</span>
+                  </Link>
+                  <div className="my-1 border-t border-slate-100 dark:border-white/10" />
+                  {isLoggedIn ? (
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10 transition"
+                    >
+                      <ArrowRightOnRectangleIcon className="size-4" />
+                      <span>Log out</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setProfileOpen(false)
+                        navigate('/flowpilot/auth')
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 font-semibold text-[#1d7afc] hover:bg-blue-50 dark:hover:bg-white/5 transition"
+                    >
+                      <ArrowLeftIcon className="size-4" />
+                      <span>Login / Register</span>
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         </header>

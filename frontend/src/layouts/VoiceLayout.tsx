@@ -10,6 +10,7 @@ import {
   FileText,
   Hash,
   LayoutDashboard,
+  LogOut,
   Megaphone,
   Menu,
   MessageSquareText,
@@ -23,6 +24,7 @@ import {
   Settings,
   ShieldCheck,
   Sun,
+  UserCircle,
   Users,
   X,
 } from 'lucide-react'
@@ -67,13 +69,22 @@ const NAV_GROUPS = [
 
 export default function VoiceLayout() {
   const { theme, toggleTheme } = useTheme()
-  const { me, loading } = useAuth()
+  const { me, loading, logout } = useAuth()
   const loc = useLocation()
   const navigate = useNavigate()
+  const [profileOpen, setProfileOpen] = useState(false)
   const [collapsed, setCollapsed] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
   const isDark = theme === 'dark'
   const hasProductToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_aqivo-voice'))
+  const isLoggedIn = Boolean(me || hasProductToken)
+
+  const handleLogout = async () => {
+    setProfileOpen(false)
+    await logout()
+    localStorage.removeItem('aqivo_prod_token_aqivo-voice')
+    navigate('/voice/auth')
+  }
 
   if (loading && !hasProductToken) {
     return (
@@ -170,17 +181,37 @@ export default function VoiceLayout() {
           <ArrowLeft className="size-3.5 shrink-0" />
           {(!collapsed || isMobile) && <span className="truncate">Back to Aqivo</span>}
         </Link>
-        <button
-          type="button"
-          onClick={() => {
-            localStorage.removeItem('aqivo_prod_token_aqivo-voice')
-            navigate('/voice/auth')
-          }}
-          className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0095D4] hover:bg-[#0082ba] px-2.5 py-1.5 text-xs font-semibold text-white transition"
-        >
-          <ArrowLeft className="size-3.5 shrink-0" />
-          {(!collapsed || isMobile) && <span className="truncate">Login / Register</span>}
-        </button>
+        {isLoggedIn ? (
+          <>
+            <Link
+              to="/dashboard/settings"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition"
+            >
+              <UserCircle className="size-3.5 shrink-0" />
+              {(!collapsed || isMobile) && <span className="truncate">Profile Settings</span>}
+            </Link>
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-rose-200 dark:border-rose-500/30 bg-rose-50/70 dark:bg-rose-500/10 px-2.5 py-1.5 text-xs font-semibold text-rose-700 dark:text-rose-300 hover:bg-rose-100 dark:hover:bg-rose-500/20 transition"
+            >
+              <LogOut className="size-3.5 shrink-0" />
+              {(!collapsed || isMobile) && <span className="truncate">Log out</span>}
+            </button>
+          </>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              localStorage.removeItem('aqivo_prod_token_aqivo-voice')
+              navigate('/voice/auth')
+            }}
+            className="flex w-full items-center justify-center gap-2 rounded-lg bg-[#0095D4] hover:bg-[#0082ba] px-2.5 py-1.5 text-xs font-semibold text-white transition"
+          >
+            <ArrowLeft className="size-3.5 shrink-0" />
+            {(!collapsed || isMobile) && <span className="truncate">Login / Register</span>}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -226,9 +257,50 @@ export default function VoiceLayout() {
             >
               + New Voice Agent
             </Link>
-            <span className="hidden sm:inline font-semibold text-[#172033] dark:text-slate-200 pl-1">
-              {me?.user.full_name || me?.user.email || 'Operator'}
-            </span>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setProfileOpen((o) => !o)}
+                className="flex items-center gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1 font-semibold text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition"
+              >
+                <UserCircle className="size-4 text-[#0095D4]" />
+                <span className="hidden sm:inline">{me?.user.full_name || me?.user.email || 'Operator'}</span>
+              </button>
+              {profileOpen && (
+                <div className="absolute right-0 top-10 z-40 w-56 rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-1.5 shadow-xl text-xs">
+                  <div className="px-2.5 py-1.5 border-b border-[#E7ECF2] dark:border-white/10 mb-1">
+                    <p className="font-semibold text-[#172033] dark:text-white truncate">{me?.user.full_name || 'Operator'}</p>
+                    <p className="text-[11px] text-[#718096] truncate">{me?.user.email || 'Signed in'}</p>
+                  </div>
+                  <Link
+                    to="/dashboard/settings"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
+                  >
+                    <UserCircle className="size-3.5 text-[#718096]" />
+                    <span>Profile Settings</span>
+                  </Link>
+                  <Link
+                    to="/voice/settings"
+                    onClick={() => setProfileOpen(false)}
+                    className="flex items-center gap-2 rounded-lg px-2.5 py-1.5 hover:bg-slate-100 dark:hover:bg-white/5"
+                  >
+                    <Settings className="size-3.5 text-[#718096]" />
+                    <span>Voice Settings</span>
+                  </Link>
+                  {isLoggedIn && (
+                    <button
+                      type="button"
+                      onClick={() => void handleLogout()}
+                      className="mt-1 flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-500/10"
+                    >
+                      <LogOut className="size-3.5" />
+                      <span>Log out</span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         </header>
         <main className="flex-1 p-4 md:p-6 max-w-7xl w-full mx-auto">
