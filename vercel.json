@@ -69,6 +69,58 @@
       "destination": "/index.html"
     },
     {
+      "source": "/products/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/aqivo-store",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/aqivo-store/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/flowpilot",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/flowpilot/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/analytics-suite",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/analytics-suite/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/voice",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/voice/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/unitflow",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/unitflow/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/store/:path*",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/tools",
+      "destination": "/index.html"
+    },
+    {
       "source": "/industries",
       "destination": "/index.html"
     },
