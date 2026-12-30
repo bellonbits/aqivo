@@ -76,7 +76,7 @@ def get_auth(request: Request, authorization: str | None = Header(default=None),
             except ValueError:
                 ps = None
             now = datetime.now(timezone.utc)
-            if not ps or ps.revoked_at is not None:
+            if not ps or ps.revoked:
                 raise _unauthorized("Product session has been revoked")
             exp = ps.expires_at.replace(tzinfo=timezone.utc) if ps.expires_at.tzinfo is None else ps.expires_at
             if exp < now:

@@ -316,8 +316,8 @@ def logout(request: Request, response: Response, db: Session = Depends(get_db)):
             sid = claims.get("sid")
             if sid:
                 sess = db.get(ProductSession, uuid.UUID(str(sid)))
-                if sess and sess.revoked_at is None:
-                    sess.revoked_at = datetime.now(timezone.utc)
+                if sess and not sess.revoked:
+                    sess.revoked = True
         except Exception:
             pass
 

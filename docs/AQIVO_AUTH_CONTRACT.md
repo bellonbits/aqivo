@@ -46,7 +46,7 @@ Applies to `/register`, `/login`, and `/guest` for all commercial products (`flo
 2. Looks up `User` by `claims["sub"]`.
 3. If `sub` is a `ProductIdentityAccount.id`:
    - Verifies `acct.is_active` and `claims.get("tv") == acct.token_version`.
-   - If `sid` is present in claims, verifies `ProductSession` exists, `revoked_at is None`, and `expires_at > now()`.
+   - If `sid` is present in claims, verifies `ProductSession` exists, `not ps.revoked`, and `expires_at > now()`.
    - Resolves or provisions the linked `User` and active `Business` + `BusinessMember`.
 4. Returns `AuthState(user=user, claims=claims)` where `auth.user.id` is logged on every request (`user_id`).
 
@@ -55,7 +55,7 @@ Applies to `/register`, `/login`, and `/guest` for all commercial products (`flo
 ## 3. Refresh & Logout (`POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`)
 
 - **Refresh**: Reads `bz_refresh` HttpOnly cookie, validates `typ == "refresh"`, checks `user.is_active`, `user.deleted_at is None`, and `claims["tv"] == user.token_version`. Issues a fresh `access_token` (`token_type: "bearer"`).
-- **Logout**: Increments `user.token_version` and (for product tokens) increments `ProductIdentityAccount.token_version`, sets `ProductSession.revoked_at = now()`, and clears `bz_refresh` cookies. Both the access token and refresh cookie are immediately invalidated (`401`).
+- **Logout**: Increments `user.token_version` and (for product tokens) increments `ProductIdentityAccount.token_version`, sets `ProductSession.revoked = True`, and clears `bz_refresh` cookies. Both the access token and refresh cookie are immediately invalidated (`401`).
 
 ---
 

@@ -128,3 +128,43 @@ def test_flowpilot_ai_10_case_auth_lifecycle(client, db, make_owner, caplog):
         and getattr(rec, "user_id", None) is not None
         for rec in request_records
     )
+
+    # 11. Legacy/unlinked ProductIdentityAccount (User has different id than acct.id) exercises get_auth fallback & ProductSession.revoked
+    from app.core.security import create_access_token, hash_password
+    from app.models.portfolio import ProductIdentityAccount, ProductSession
+    legacy_owner = make_owner("legacy_fp@aqivo.shop", "Legacy FP", "Legacy Org")
+    legacy_acct = ProductIdentityAccount(
+        product_code="flowpilot-ai",
+        email="legacy_fp@aqivo.shop",
+        password_hash=hash_password("StrongPassword!2026"),
+        full_name="Legacy FP",
+        organization_name="Legacy Org",
+        role="OWNER",
+        email_verified=True,
+    )
+    db.add(legacy_acct)
+    db.flush()
+    legacy_sess = ProductSession(
+        product_code="flowpilot-ai",
+        account_id=legacy_acct.id,
+        expires_at=datetime.now(timezone.utc) + timedelta(days=7),
+    )
+    db.add(legacy_sess)
+    db.commit()
+    legacy_tok = create_access_token(
+        str(legacy_acct.id),
+        token_version=legacy_acct.token_version,
+        extra={"aud": "flowpilot-ai", "sid": str(legacy_sess.id), "role": legacy_acct.role},
+    )
+    assert client.get(
+        "/api/v1/flowpilot/overview",
+        headers={"Authorization": f"Bearer {legacy_tok}"},
+    ).status_code == 200
+    assert client.post(
+        "/api/v1/auth/logout",
+        headers={"Authorization": f"Bearer {legacy_tok}"},
+    ).status_code == 204
+    assert client.get(
+        "/api/v1/flowpilot/overview",
+        headers={"Authorization": f"Bearer {legacy_tok}"},
+    ).status_code == 401
