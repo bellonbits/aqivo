@@ -264,7 +264,7 @@ export default function AnalyticsLayout() {
           {!collapsed && <span>Profile Settings</span>}
         </Link>
         <Link
-          to={me ? '/dashboard' : '/'}
+          to="/"
           title={collapsed ? 'Back to Aqivo' : undefined}
           className="flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-xs font-medium text-[#718096] hover:bg-slate-200/50 dark:hover:bg-white/5"
         >

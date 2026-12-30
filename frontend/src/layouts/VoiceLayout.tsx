@@ -175,7 +175,7 @@ export default function VoiceLayout() {
           {(!collapsed || isMobile) && <span className="truncate">{isDark ? 'Light mode' : 'Dark mode'}</span>}
         </button>
         <Link
-          to={me ? '/dashboard' : '/'}
+          to="/"
           className="flex w-full items-center justify-center gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5 transition"
         >
           <ArrowLeft className="size-3.5 shrink-0" />

@@ -488,7 +488,7 @@ export default function FlowPilotLayout() {
           <span className="truncate">{isDark ? 'Light mode' : 'Dark mode'}</span>
         </button>
         <Link
-          to={me ? '/dashboard' : '/'}
+          to="/"
           className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 shadow-2xs hover:bg-slate-50 dark:hover:bg-white/5 transition"
         >
           <ArrowLeftIcon className="size-4 shrink-0 text-slate-400" />
