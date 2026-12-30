@@ -13,3 +13,4 @@ from app.models.flowpilot import *  # noqa: F401,F403
 from app.models.voice import *  # noqa: F401,F403
 from app.models.portfolio import *  # noqa: F401,F403
 from app.models.analytics_bi import *  # noqa: F401,F403
+from app.models.iam import *  # noqa: F401,F403

@@ -95,6 +95,7 @@ const VoiceTeamPage = page(() => import('@/pages/voice/VoiceTeamPage'))
 const VoiceBillingPage = page(() => import('@/pages/voice/VoiceBillingPage'))
 const VoiceAuditLogsPage = page(() => import('@/pages/voice/VoiceAuditLogsPage'))
 const VoicePlatformPage = page(() => import('@/pages/voice/VoicePlatformPage'))
+const IamSecurityCenterPage = page(() => import('@/pages/admin/IamSecurityCenterPage'))
 const VoiceLiveMonitorPage = page(() => import('@/pages/voice/VoiceLiveMonitorPage'))
 const VoiceTransfersPage = page(() => import('@/pages/voice/VoiceTransfersPage'))
 const VoiceCallLogsPage = page(() => import('@/pages/voice/VoiceCallLogsPage'))
@@ -259,6 +260,7 @@ export default function App() {
                   <Route path="notifications" element={<AdminNotifications />} />
                   <Route path="analytics" element={<AdminAnalytics />} />
                   <Route path="staff" element={<AdminStaff />} />
+                  <Route path="iam" element={<IamSecurityCenterPage />} />
                   <Route path="health" element={<AdminHealth />} />
                   <Route path="settings" element={<AdminSettings />} />
                   <Route path="plans" element={<AdminPlans />} />

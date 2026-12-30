@@ -77,6 +77,7 @@ const NAV_SECTIONS: NavSection[] = [
     title: 'Security & System',
     items: [
       { to: '/admin/staff', label: 'Staff & Security', icon: ShieldCheck },
+      { to: '/admin/iam', label: 'IAM & Sessions', icon: ShieldCheck },
       { to: '/admin/health', label: 'System Health', icon: Activity },
       { to: '/admin/settings', label: 'Platform Settings', icon: Settings },
       { to: '/admin/audit', label: 'Audit Log', icon: FileClock },

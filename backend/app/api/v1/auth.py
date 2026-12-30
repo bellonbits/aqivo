@@ -267,6 +267,11 @@ def login(body: LoginIn, request: Request, response: Response, db: Session = Dep
             db.commit()
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Incorrect email, phone number, or password")
     user.failed_logins, user.locked_until, user.last_login_at = 0, None, now
+    try:
+        from app.services.iam import create_iam_session
+        create_iam_session(db, user, request=request)
+    except Exception:
+        pass
     audit(db, "auth.login", user_id=user.id, request=request)
     db.commit()
     _set_refresh(response, user)
