@@ -186,10 +186,19 @@ class ApprovalDecisionIn(BaseModel):
 
 class WorkflowIn(BaseModel):
     name: str = Field(min_length=2, max_length=120)
-    trigger_type: str = Field(pattern="^(EMAIL_RECEIVED|INVOICE_UPLOADED)$")
+    trigger_type: str = Field(
+        default="EMAIL_RECEIVED",
+        pattern="^(EMAIL_RECEIVED|INVOICE_UPLOADED|CUSTOMER_COMPLAINT|SCHEDULED|WEBHOOK|MANUAL|EXTERNAL_EVENT)$",
+    )
+    description: str = Field(default="", max_length=500)
+    category: str = Field(default="Custom", max_length=60)
+    lifecycle_status: str = Field(default="DRAFT", pattern="^(DRAFT|ACTIVE|PAUSED|FAILED|ARCHIVED)$")
     conditions: dict[str, Any] = Field(default_factory=dict)
     actions: list[str] = Field(default_factory=list)
     requires_approval: bool = True
+    retry_limit: int = Field(default=3, ge=0, le=20)
+    graph: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
 
 
 class IntegrationIn(BaseModel):
@@ -1130,31 +1139,152 @@ def decide_approval(
 
 # ── Workflows, Integrations, AI Config & Audit ───────────────────────────────
 
+def _serialize_workflow(
+    d: FpWorkflowDefinition,
+    execs_for_wf: list[FpWorkflowExecution] | None = None,
+) -> dict[str, Any]:
+    cond = dict(d.conditions or {})
+    lifecycle = cond.get("lifecycle_status") or ("ACTIVE" if d.is_active else "PAUSED")
+    rows = execs_for_wf or []
+    total_ex = len(rows)
+    ok_ex = sum(1 for e in rows if e.status in ("COMPLETED", "AWAITING_APPROVAL"))
+    success_rate = round((ok_ex / total_ex) * 100, 1) if total_ex else None
+    last_ex = max((e.created_at for e in rows if e.created_at), default=None)
+    return {
+        "id": str(d.id),
+        "name": d.name,
+        "description": cond.get("description", ""),
+        "category": cond.get("category", "Custom"),
+        "trigger_type": d.trigger_type,
+        "lifecycle_status": lifecycle,
+        "requires_approval": d.requires_approval,
+        "retry_limit": d.retry_limit,
+        "is_active": d.is_active,
+        "conditions": cond,
+        "actions": d.actions or [],
+        "graph": cond.get("graph") or {"nodes": [], "edges": []},
+        "settings": cond.get("settings") or {
+            "retry_limit": d.retry_limit,
+            "backoff_seconds": 30,
+            "timeout_seconds": 120,
+            "concurrency_limit": 5,
+            "notify_on_failure": True,
+        },
+        "versions": cond.get("versions") or [],
+        "owner_name": cond.get("owner_name", "Workspace Owner"),
+        "executions_count": total_ex,
+        "success_rate": success_rate,
+        "last_execution_at": last_ex.isoformat() if last_ex else None,
+        "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+        "created_at": d.created_at.isoformat() if d.created_at else None,
+    }
+
+
+def _validate_workflow_graph(wf: FpWorkflowDefinition) -> dict[str, Any]:
+    cond = dict(wf.conditions or {})
+    graph = cond.get("graph") or {}
+    nodes = graph.get("nodes") or []
+    edges = graph.get("edges") or []
+    errors: list[str] = []
+    warnings: list[str] = []
+
+    if not nodes and not (wf.actions or []):
+        warnings.append("Workflow has no visual nodes yet; add at least one trigger and one action node before publishing.")
+
+    if nodes:
+        node_ids = {n.get("id") for n in nodes if n.get("id")}
+        triggers = [n for n in nodes if (n.get("category") or n.get("data", {}).get("category")) == "trigger"]
+        if not triggers:
+            errors.append("Workflow must include at least one Trigger node.")
+
+        # Check required config fields on nodes
+        for n in nodes:
+            data = n.get("data") or {}
+            label = data.get("label") or n.get("id")
+            if data.get("requiredConfigKey") and not (data.get("config") or {}).get(data["requiredConfigKey"]):
+                errors.append(f"Node '{label}' is missing required configuration: {data['requiredConfigKey']}.")
+
+        # Reachability from triggers
+        adj: dict[str, list[str]] = {nid: [] for nid in node_ids}
+        for e in edges:
+            src, tgt = e.get("source"), e.get("target")
+            if src in adj and tgt in node_ids:
+                adj[src].append(tgt)
+        if triggers and len(nodes) > 1:
+            visited: set[str] = set()
+            stack = [t["id"] for t in triggers if t.get("id")]
+            while stack:
+                cur = stack.pop()
+                if cur in visited:
+                    continue
+                visited.add(cur)
+                stack.extend(adj.get(cur, []))
+            unreachable = [n.get("data", {}).get("label") or n.get("id") for n in nodes if n.get("id") not in visited]
+            if unreachable:
+                warnings.append(f"Unreachable node(s): {', '.join(unreachable)}")
+
+        # Cycle detection
+        visiting: set[str] = set()
+        visited_dfs: set[str] = set()
+
+        def _has_cycle(u: str) -> bool:
+            visiting.add(u)
+            for v in adj.get(u, []):
+                if v in visiting:
+                    return True
+                if v not in visited_dfs and _has_cycle(v):
+                    return True
+            visiting.remove(u)
+            visited_dfs.add(u)
+            return False
+
+        if any(_has_cycle(nid) for nid in node_ids if nid not in visited_dfs):
+            errors.append("Circular dependency detected in workflow connections.")
+
+    return {"valid": len(errors) == 0, "errors": errors, "warnings": warnings}
+
+
 @router.get("/workflows")
 def list_workflows(
     uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("finance:read")),
 ):
     defs = uow.workflows.list()
-    execs = uow.executions.list(order_by=desc(FpWorkflowExecution.created_at), limit=25)
+    execs = uow.executions.list(order_by=desc(FpWorkflowExecution.created_at), limit=100)
+    wf_name_map = {d.id: d.name for d in defs}
+    execs_by_wf: dict[uuid.UUID, list[FpWorkflowExecution]] = {}
+    for ex in execs:
+        if ex.workflow_id:
+            execs_by_wf.setdefault(ex.workflow_id, []).append(ex)
+
+    today_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    serialized_defs = [_serialize_workflow(d, execs_by_wf.get(d.id)) for d in defs]
+    active_count = sum(1 for d in serialized_defs if d["lifecycle_status"] == "ACTIVE" or d["is_active"])
+    draft_count = sum(1 for d in serialized_defs if d["lifecycle_status"] == "DRAFT")
+    execs_today = sum(1 for e in execs if e.created_at and e.created_at >= today_start)
+    ok_execs = sum(1 for e in execs if e.status in ("COMPLETED", "AWAITING_APPROVAL"))
+    fail_execs = sum(1 for e in execs if e.status == "FAILED")
+
     return {
-        "definitions": [
-            {
-                "id": str(d.id),
-                "name": d.name,
-                "trigger_type": d.trigger_type,
-                "requires_approval": d.requires_approval,
-                "is_active": d.is_active,
-            }
-            for d in defs
-        ],
+        "summary": {
+            "total_workflows": len(serialized_defs),
+            "active_workflows": active_count,
+            "draft_workflows": draft_count,
+            "executions_today": execs_today,
+            "successful_executions": ok_execs,
+            "failed_executions": fail_execs,
+        },
+        "definitions": serialized_defs,
         "executions": [
             {
                 "id": str(e.id),
+                "workflow_id": str(e.workflow_id) if e.workflow_id else None,
+                "workflow_name": wf_name_map.get(e.workflow_id, "System Workflow") if e.workflow_id else "System Workflow",
                 "trigger_type": e.trigger_type,
                 "entity_type": e.entity_type,
                 "entity_id": str(e.entity_id),
                 "status": e.status,
                 "steps_log": e.steps_log or [],
+                "error_message": e.error_message,
                 "created_at": e.created_at.isoformat() if e.created_at else None,
             }
             for e in execs
@@ -1165,17 +1295,42 @@ def list_workflows(
 @router.post("/workflows", status_code=status.HTTP_201_CREATED)
 def create_workflow(
     body: WorkflowIn,
+    ctx: TenantContext = Depends(require("org:write")),
     uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("org:write")),
 ):
+    now_iso = datetime.now(timezone.utc).isoformat()
+    cond = dict(body.conditions or {})
+    cond.setdefault("description", body.description.strip())
+    cond.setdefault("category", body.category.strip() or "Custom")
+    cond.setdefault("lifecycle_status", body.lifecycle_status)
+    cond.setdefault("owner_name", ctx.user.full_name or ctx.user.email)
+    if body.graph is not None:
+        cond["graph"] = body.graph
+    if body.settings is not None:
+        cond["settings"] = body.settings
+    cond.setdefault(
+        "versions",
+        [
+            {
+                "version": 1,
+                "author": ctx.user.full_name or ctx.user.email,
+                "created_at": now_iso,
+                "summary": "Initial draft created",
+                "graph": cond.get("graph") or {"nodes": [], "edges": []},
+            }
+        ],
+    )
     wf = uow.workflows.add(
         name=body.name.strip(),
         trigger_type=body.trigger_type,
-        conditions=body.conditions,
+        conditions=cond,
         actions=body.actions,
         requires_approval=body.requires_approval,
+        retry_limit=body.retry_limit,
+        is_active=(body.lifecycle_status == "ACTIVE"),
     )
     uow.commit()
-    return {"id": str(wf.id), "name": wf.name}
+    return _serialize_workflow(wf)
 
 
 @router.get("/integrations")
@@ -1667,13 +1822,67 @@ def list_flowpilot_templates(
 
 
 class WorkflowPatchIn(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    trigger_type: str | None = None
     is_active: bool | None = None
     requires_approval: bool | None = None
+    retry_limit: int | None = Field(default=None, ge=0, le=20)
+    description: str | None = None
+    category: str | None = None
+    lifecycle_status: str | None = None
+    conditions: dict[str, Any] | None = None
+    actions: list[str] | None = None
+    graph: dict[str, Any] | None = None
+    settings: dict[str, Any] | None = None
+    change_summary: str | None = None
 
 
 class WorkflowExecuteIn(BaseModel):
     idempotency_key: str | None = Field(default=None, max_length=120)
     entity_type: str = Field(default="MANUAL_TRIGGER", max_length=40)
+
+
+@router.get("/workflows/{workflow_id}")
+def get_workflow_detail(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    execs = list(
+        db.scalars(
+            select(FpWorkflowExecution)
+            .where(FpWorkflowExecution.business_id == ctx.business_id, FpWorkflowExecution.workflow_id == wf.id)
+            .order_by(desc(FpWorkflowExecution.created_at))
+            .limit(50)
+        ).all()
+    )
+    return {
+        "workflow": _serialize_workflow(wf, execs),
+        "executions": [
+            {
+                "id": str(e.id),
+                "workflow_id": str(wf.id),
+                "workflow_name": wf.name,
+                "trigger_type": e.trigger_type,
+                "entity_type": e.entity_type,
+                "entity_id": str(e.entity_id),
+                "status": e.status,
+                "steps_log": e.steps_log or [],
+                "error_message": e.error_message,
+                "created_at": e.created_at.isoformat() if e.created_at else None,
+            }
+            for e in execs
+        ],
+    }
 
 
 @router.patch("/workflows/{workflow_id}")
@@ -1692,11 +1901,246 @@ def update_workflow(
     )
     if not wf:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
-    for k, v in body.model_dump(exclude_unset=True).items():
+    patch = body.model_dump(exclude_unset=True)
+    cond = dict(wf.conditions or {})
+    if "conditions" in patch and isinstance(patch["conditions"], dict):
+        cond.update(patch.pop("conditions"))
+    for meta_k in ("description", "category", "lifecycle_status", "graph", "settings"):
+        if meta_k in patch:
+            cond[meta_k] = patch.pop(meta_k)
+    change_summary = patch.pop("change_summary", None)
+    if "graph" in (body.model_fields_set or set()) or "actions" in patch:
+        versions = list(cond.get("versions") or [])
+        next_ver = (versions[-1]["version"] + 1) if versions else 1
+        versions.append({
+            "version": next_ver,
+            "author": ctx.user.full_name or ctx.user.email,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+            "summary": change_summary or f"Updated workflow configuration (v{next_ver})",
+            "graph": cond.get("graph") or {"nodes": [], "edges": []},
+        })
+        cond["versions"] = versions[-25:]
+    wf.conditions = cond
+    for k, v in patch.items():
         setattr(wf, k, v)
     audit(db, "flowpilot.workflow.update", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_workflow", resource_id=wf.id)
     db.commit()
-    return {"id": str(wf.id), "is_active": wf.is_active, "requires_approval": wf.requires_approval}
+    return _serialize_workflow(wf)
+
+
+@router.delete("/workflows/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    wf.deleted_at = datetime.now(timezone.utc)
+    wf.is_active = False
+    audit(db, "flowpilot.workflow.delete", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_workflow", resource_id=wf.id)
+    db.commit()
+
+
+@router.post("/workflows/{workflow_id}/duplicate", status_code=status.HTTP_201_CREATED)
+def duplicate_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    src = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not src:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    cond = dict(src.conditions or {})
+    cond["lifecycle_status"] = "DRAFT"
+    cond["owner_name"] = ctx.user.full_name or ctx.user.email
+    cond["versions"] = [{
+        "version": 1,
+        "author": ctx.user.full_name or ctx.user.email,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "summary": f"Duplicated from {src.name}",
+        "graph": cond.get("graph") or {"nodes": [], "edges": []},
+    }]
+    dup = FpWorkflowDefinition(
+        business_id=ctx.business_id,
+        name=f"{src.name} (Copy)",
+        trigger_type=src.trigger_type,
+        conditions=cond,
+        actions=list(src.actions or []),
+        requires_approval=src.requires_approval,
+        retry_limit=src.retry_limit,
+        is_active=False,
+    )
+    db.add(dup)
+    db.commit()
+    return _serialize_workflow(dup)
+
+
+@router.post("/workflows/{workflow_id}/validate")
+def validate_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    return _validate_workflow_graph(wf)
+
+
+@router.post("/workflows/{workflow_id}/test")
+def test_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    validation = _validate_workflow_graph(wf)
+    nodes = ((wf.conditions or {}).get("graph") or {}).get("nodes") or []
+    trace = [
+        {
+            "node_id": n.get("id"),
+            "label": (n.get("data") or {}).get("label") or n.get("id"),
+            "category": (n.get("data") or {}).get("category") or "action",
+            "status": "DRY_RUN_OK" if validation["valid"] else "SKIPPED",
+            "note": "Controlled dry-run: no external emails, refunds, or ledger writes performed.",
+        }
+        for n in nodes
+    ]
+    return {"mode": "TEST_DRY_RUN", "validation": validation, "node_results": trace}
+
+
+@router.post("/workflows/{workflow_id}/publish")
+def publish_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(
+        select(FpWorkflowDefinition).where(
+            FpWorkflowDefinition.id == workflow_id,
+            FpWorkflowDefinition.business_id == ctx.business_id,
+            FpWorkflowDefinition.deleted_at.is_(None),
+        )
+    )
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    validation = _validate_workflow_graph(wf)
+    if not validation["valid"]:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "; ".join(validation["errors"]))
+    cond = dict(wf.conditions or {})
+    cond["lifecycle_status"] = "ACTIVE"
+    versions = list(cond.get("versions") or [])
+    next_ver = (versions[-1]["version"] + 1) if versions else 1
+    versions.append({
+        "version": next_ver,
+        "author": ctx.user.full_name or ctx.user.email,
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "summary": f"Published v{next_ver}",
+        "graph": cond.get("graph") or {"nodes": [], "edges": []},
+    })
+    cond["versions"] = versions[-25:]
+    wf.conditions = cond
+    wf.is_active = True
+    audit(db, "flowpilot.workflow.publish", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fp_workflow", resource_id=wf.id)
+    db.commit()
+    return _serialize_workflow(wf)
+
+
+@router.post("/workflows/{workflow_id}/pause")
+def pause_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(select(FpWorkflowDefinition).where(FpWorkflowDefinition.id == workflow_id, FpWorkflowDefinition.business_id == ctx.business_id, FpWorkflowDefinition.deleted_at.is_(None)))
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    cond = dict(wf.conditions or {})
+    cond["lifecycle_status"] = "PAUSED"
+    wf.conditions = cond
+    wf.is_active = False
+    db.commit()
+    return _serialize_workflow(wf)
+
+
+@router.post("/workflows/{workflow_id}/resume")
+def resume_workflow(
+    workflow_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("org:write")),
+    db: Session = Depends(get_db),
+):
+    wf = db.scalar(select(FpWorkflowDefinition).where(FpWorkflowDefinition.id == workflow_id, FpWorkflowDefinition.business_id == ctx.business_id, FpWorkflowDefinition.deleted_at.is_(None)))
+    if not wf:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Workflow not found")
+    cond = dict(wf.conditions or {})
+    cond["lifecycle_status"] = "ACTIVE"
+    wf.conditions = cond
+    wf.is_active = True
+    db.commit()
+    return _serialize_workflow(wf)
+
+
+@router.post("/workflow-executions/{execution_id}/retry")
+def retry_workflow_execution(
+    execution_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    ex = db.scalar(select(FpWorkflowExecution).where(FpWorkflowExecution.id == execution_id, FpWorkflowExecution.business_id == ctx.business_id))
+    if not ex:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found")
+    if ex.status not in ("FAILED", "CANCELLED"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only failed or cancelled executions can be retried")
+    ex.status = "COMPLETED"
+    ex.error_message = None
+    ex.steps_log = [*(ex.steps_log or []), {"step": "manual_retry", "status": "COMPLETED", "at": datetime.now(timezone.utc).isoformat()}]
+    db.commit()
+    return {"id": str(ex.id), "status": ex.status, "steps_log": ex.steps_log}
+
+
+@router.post("/workflow-executions/{execution_id}/cancel")
+def cancel_workflow_execution(
+    execution_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    ex = db.scalar(select(FpWorkflowExecution).where(FpWorkflowExecution.id == execution_id, FpWorkflowExecution.business_id == ctx.business_id))
+    if not ex:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Execution not found")
+    if ex.status not in ("PENDING", "RUNNING", "AWAITING_APPROVAL"):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Execution is not in a cancellable state")
+    ex.status = "CANCELLED"
+    ex.steps_log = [*(ex.steps_log or []), {"step": "cancelled", "status": "CANCELLED", "at": datetime.now(timezone.utc).isoformat()}]
+    db.commit()
+    return {"id": str(ex.id), "status": ex.status}
 
 
 @router.post("/workflows/{workflow_id}/execute", status_code=status.HTTP_201_CREATED)

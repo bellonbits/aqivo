@@ -1,497 +1,449 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import {
-  BoltIcon,
-  LinkIcon,
-  CalculatorIcon,
-  PlusIcon,
-  TrashIcon,
-  LockClosedIcon,
-} from '@heroicons/react/24/outline'
+import { ArrowLeftIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
+import { WorkflowBuilder, WorkflowValidationPanel } from '@/components/flowpilot/WorkflowBuilder'
+import {
+  ExecutionTimeline,
+  WorkflowCreateDialog,
+  WorkflowEmptyState,
+  WorkflowExecutionTable,
+  WorkflowLoadingState,
+  WorkflowLogs,
+  WorkflowPageHeader,
+  WorkflowStatusBadge,
+  WorkflowSummaryCards,
+  WorkflowTable,
+  WorkflowVersionHistory,
+} from '@/components/flowpilot/WorkflowManagementComponents'
+import type {
+  WorkflowDefinitionItem,
+  WorkflowExecutionItem,
+  WorkflowGraph,
+} from '@/components/flowpilot/workflowTypes'
 
-interface QuoteLine {
-  id: string
-  name: string
-  qty: number
-  unitPrice: number
-  vatPct: number
-}
+type DetailTab = 'overview' | 'builder' | 'executions' | 'logs' | 'versions' | 'settings'
 
 export default function AutomationsIntegrationsPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [wfForm, setWfForm] = useState({ name: '', trigger_type: 'EMAIL_RECEIVED', requires_approval: true })
-  const [intForm, setIntForm] = useState({ name: '', provider: 'GMAIL', category: 'INBOX', token: '' })
-  const [discountPct, setDiscountPct] = useState(10)
-  const [lines, setLines] = useState<QuoteLine[]>([
-    { id: '1', name: 'Onboarding & Workflow Setup', qty: 1, unitPrice: 1200, vatPct: 16 },
-    { id: '2', name: 'Document OCR & Reconciliation Pack', qty: 4, unitPrice: 250, vatPct: 16 },
-  ])
 
-  const wfQ = useQuery({ queryKey: ['fp-workflows'], queryFn: () => api.get<any>('/flowpilot/workflows') })
-  const intQ = useQuery({ queryKey: ['fp-integrations'], queryFn: () => api.get<{ items: any[] }>('/flowpilot/integrations') })
+  const [search, setSearch] = useState('')
+  const [statusFilter, setStatusFilter] = useState('')
+  const [sortBy, setSortBy] = useState('updated')
+  const [selectedIds, setSelectedIds] = useState<string[]>([])
+  const [createOpen, setCreateOpen] = useState(false)
+  const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null)
+  const [detailTab, setDetailTab] = useState<DetailTab>('builder')
+  const [draftGraph, setDraftGraph] = useState<WorkflowGraph | null>(null)
+  const [validationResult, setValidationResult] = useState<{ valid: boolean; errors: string[]; warnings: string[] } | null>(null)
+  const [testResult, setTestResult] = useState<{ mode: string; node_results: Array<{ node_id: string; label: string; status: string; note: string }> } | null>(null)
+  const [inspectedExecution, setInspectedExecution] = useState<WorkflowExecutionItem | null>(null)
 
-  const addWf = useMutation({
-    mutationFn: () => api.post('/flowpilot/workflows', wfForm),
-    onSuccess: () => {
-      toast.ok('Workflow created')
-      setWfForm({ name: '', trigger_type: 'EMAIL_RECEIVED', requires_approval: true })
-      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+  const wfQ = useQuery({
+    queryKey: ['fp-workflows'],
+    queryFn: () =>
+      api.get<{
+        summary?: {
+          total_workflows: number
+          active_workflows: number
+          draft_workflows: number
+          executions_today: number
+          successful_executions: number
+          failed_executions: number
+        }
+        definitions: WorkflowDefinitionItem[]
+        executions: WorkflowExecutionItem[]
+      }>('/flowpilot/workflows'),
+  })
+
+  const detailQ = useQuery({
+    queryKey: ['fp-workflow-detail', activeWorkflowId],
+    enabled: Boolean(activeWorkflowId),
+    queryFn: () =>
+      api.get<{ workflow: WorkflowDefinitionItem; executions: WorkflowExecutionItem[] }>(
+        `/flowpilot/workflows/${activeWorkflowId}`
+      ),
+  })
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+    if (activeWorkflowId) void qc.invalidateQueries({ queryKey: ['fp-workflow-detail', activeWorkflowId] })
+  }
+
+  const createMut = useMutation({
+    mutationFn: async (payload: {
+      name: string
+      description: string
+      category: string
+      trigger_type: string
+      requires_approval: boolean
+      graph?: WorkflowGraph
+      duplicateFromId?: string
+    }) => {
+      if (payload.duplicateFromId) {
+        return api.post<WorkflowDefinitionItem>(`/flowpilot/workflows/${payload.duplicateFromId}/duplicate`, {})
+      }
+      return api.post<WorkflowDefinitionItem>('/flowpilot/workflows', {
+        name: payload.name,
+        description: payload.description,
+        category: payload.category,
+        trigger_type: payload.trigger_type,
+        lifecycle_status: 'DRAFT',
+        requires_approval: payload.requires_approval,
+        graph: payload.graph,
+      })
+    },
+    onSuccess: (created) => {
+      toast.ok('Draft workflow created')
+      setCreateOpen(false)
+      invalidateAll()
+      if (created?.id) {
+        setActiveWorkflowId(created.id)
+        setDraftGraph(created.graph || { nodes: [], edges: [] })
+        setDetailTab('builder')
+      }
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const addInt = useMutation({
-    mutationFn: () =>
-      api.post('/flowpilot/integrations', {
-        name: intForm.name,
-        provider: intForm.provider,
-        category: intForm.category,
-        credentials: intForm.token ? { token: intForm.token } : {},
-      }),
+  const saveMut = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
+      api.patch<WorkflowDefinitionItem>(`/flowpilot/workflows/${id}`, payload),
     onSuccess: () => {
-      toast.ok('Integration saved')
-      setIntForm({ name: '', provider: 'GMAIL', category: 'INBOX', token: '' })
-      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+      toast.ok('Workflow saved')
+      invalidateAll()
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const execWf = useMutation({
+  const validateMut = useMutation({
     mutationFn: (id: string) =>
-      api.post<any>(`/flowpilot/workflows/${id}/execute`, {
+      api.post<{ valid: boolean; errors: string[]; warnings: string[] }>(`/flowpilot/workflows/${id}/validate`, {}),
+    onSuccess: (res) => setValidationResult(res),
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const testMut = useMutation({
+    mutationFn: (id: string) =>
+      api.post<{ mode: string; validation: { valid: boolean; errors: string[]; warnings: string[] }; node_results: Array<{ node_id: string; label: string; status: string; note: string }> }>(
+        `/flowpilot/workflows/${id}/test`,
+        {}
+      ),
+    onSuccess: (res) => {
+      setValidationResult(res.validation)
+      setTestResult({ mode: res.mode, node_results: res.node_results })
+      toast.ok('Dry-run test completed')
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const publishMut = useMutation({
+    mutationFn: (id: string) => api.post<WorkflowDefinitionItem>(`/flowpilot/workflows/${id}/publish`, {}),
+    onSuccess: () => {
+      toast.ok('Workflow published')
+      invalidateAll()
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const runMut = useMutation({
+    mutationFn: (id: string) =>
+      api.post<{ id: string; status: string }>(`/flowpilot/workflows/${id}/execute`, {
         idempotency_key: `manual-${id}-${Math.floor(Date.now() / 5000)}`,
       }),
     onSuccess: (res) => {
-      toast.ok(`Workflow executed (${res.status})`)
-      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+      toast.ok(`Execution ${res.status}`)
+      invalidateAll()
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const toggleWf = useMutation({
-    mutationFn: (w: any) => api.patch(`/flowpilot/workflows/${w.id}`, { is_active: !w.is_active }),
+  const dupMut = useMutation({
+    mutationFn: (id: string) => api.post(`/flowpilot/workflows/${id}/duplicate`, {}),
     onSuccess: () => {
-      toast.ok('Workflow status updated')
-      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+      toast.ok('Workflow duplicated as Draft')
+      invalidateAll()
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const healthInt = useMutation({
-    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/health`, {}),
-    onSuccess: (res) => {
-      toast.ok(`${res.provider}: ${res.status}`)
-      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
-    },
-    onError: (e: Error) => toast.err(e.message),
-  })
-
-  const syncInt = useMutation({
-    mutationFn: (id: string) => api.post<any>(`/flowpilot/integrations/${id}/sync`, {}),
-    onSuccess: (res) => {
-      toast.ok(res.message || `${res.provider}: ${res.status}`)
-      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
-    },
-    onError: (e: Error) => toast.err(e.message),
-  })
-
-  const delInt = useMutation({
-    mutationFn: (id: string) => api.del(`/flowpilot/integrations/${id}`),
+  const delMut = useMutation({
+    mutationFn: (id: string) => api.del(`/flowpilot/workflows/${id}`),
     onSuccess: () => {
-      toast.ok('Integration disconnected')
-      void qc.invalidateQueries({ queryKey: ['fp-integrations'] })
+      toast.ok('Workflow deleted')
+      invalidateAll()
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  // Deterministic quote math (calculated in code, never by LLM)
-  const quoteSummary = useMemo(() => {
-    const subtotal = lines.reduce((acc, l) => acc + l.qty * l.unitPrice, 0)
-    const discount = subtotal * (Math.max(0, Math.min(100, discountPct)) / 100)
-    const net = subtotal - discount
-    const vat = lines.reduce((acc, l) => {
-      const lineNet = l.qty * l.unitPrice * (1 - Math.max(0, Math.min(100, discountPct)) / 100)
-      return acc + lineNet * (l.vatPct / 100)
-    }, 0)
-    return { subtotal, discount, net, vat, total: net + vat }
-  }, [lines, discountPct])
+  const retryExecMut = useMutation({
+    mutationFn: (id: string) => api.post(`/flowpilot/workflow-executions/${id}/retry`, {}),
+    onSuccess: () => {
+      toast.ok('Execution retried')
+      invalidateAll()
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
 
-  return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-          Workflows, Quotes &amp; Connectors
-        </h1>
-        <p className="text-xs text-slate-500 dark:text-slate-400">
-          AI suggests the items; deterministic code does the maths. Connect inbox, commerce, and ERP systems.
-        </p>
-      </div>
+  const cancelExecMut = useMutation({
+    mutationFn: (id: string) => api.post(`/flowpilot/workflow-executions/${id}/cancel`, {}),
+    onSuccess: () => {
+      toast.ok('Execution cancelled')
+      invalidateAll()
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
 
-      {/* Deterministic Quote Builder ("AI suggests the items. Code does the maths.") */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-8 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <CalculatorIcon className="size-4 text-[#1d7afc]" />
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Deterministic Quote Calculator</h2>
-            </div>
+  const definitions = useMemo(() => wfQ.data?.definitions || [], [wfQ.data])
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const rows = definitions.filter((w) => {
+      if (statusFilter && w.lifecycle_status.toUpperCase() !== statusFilter.toUpperCase()) return false
+      if (q && !w.name.toLowerCase().includes(q) && !(w.description || '').toLowerCase().includes(q)) return false
+      return true
+    })
+    return [...rows].sort((a, b) => {
+      if (sortBy === 'name') return a.name.localeCompare(b.name)
+      if (sortBy === 'executions') return b.executions_count - a.executions_count
+      return (b.updated_at || '').localeCompare(a.updated_at || '')
+    })
+  }, [definitions, search, statusFilter, sortBy])
+
+  const openWorkflow = (w: WorkflowDefinitionItem) => {
+    setActiveWorkflowId(w.id)
+    setDraftGraph(w.graph || { nodes: [], edges: [] })
+    setValidationResult(null)
+    setTestResult(null)
+    setInspectedExecution(null)
+    setDetailTab('builder')
+  }
+
+  const activeWf = detailQ.data?.workflow
+  const activeExecs = detailQ.data?.executions || []
+  const currentGraph = draftGraph || activeWf?.graph || { nodes: [], edges: [] }
+
+  if (activeWorkflowId && activeWf) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() =>
-                setLines((prev) => [
-                  ...prev,
-                  { id: String(Date.now()), name: 'Custom Service Line', qty: 1, unitPrice: 100, vatPct: 16 },
-                ])
-              }
-              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-white/10 px-2.5 py-1 text-[11px] font-medium hover:bg-slate-50 dark:hover:bg-white/5"
+              onClick={() => {
+                setActiveWorkflowId(null)
+                setDraftGraph(null)
+              }}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium hover:border-[#0095D4]"
             >
-              <PlusIcon className="size-3" />
-              Add item
+              <ArrowLeftIcon className="size-3.5" /> Workflows
             </button>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead>
-                <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] font-medium text-slate-400">
-                  <th className="py-2">Item</th>
-                  <th className="py-2 w-20">Qty</th>
-                  <th className="py-2 w-28">Unit Price</th>
-                  <th className="py-2 w-20">VAT %</th>
-                  <th className="py-2 text-right">Amount</th>
-                  <th className="py-2 w-8" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                {lines.map((line) => (
-                  <tr key={line.id}>
-                    <td className="py-2 pr-2">
-                      <input
-                        value={line.name}
-                        onChange={(e) =>
-                          setLines((prev) => prev.map((x) => (x.id === line.id ? { ...x, name: e.target.value } : x)))
-                        }
-                        className="w-full rounded-lg border border-slate-200/80 dark:border-white/10 bg-transparent px-2.5 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-2 pr-2">
-                      <input
-                        type="number"
-                        min={1}
-                        value={line.qty}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((x) => (x.id === line.id ? { ...x, qty: Number(e.target.value) || 0 } : x))
-                          )
-                        }
-                        className="w-full rounded-lg border border-slate-200/80 dark:border-white/10 bg-transparent px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-2 pr-2">
-                      <input
-                        type="number"
-                        min={0}
-                        step="0.01"
-                        value={line.unitPrice}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((x) => (x.id === line.id ? { ...x, unitPrice: Number(e.target.value) || 0 } : x))
-                          )
-                        }
-                        className="w-full rounded-lg border border-slate-200/80 dark:border-white/10 bg-transparent px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-2 pr-2">
-                      <input
-                        type="number"
-                        min={0}
-                        max={100}
-                        value={line.vatPct}
-                        onChange={(e) =>
-                          setLines((prev) =>
-                            prev.map((x) => (x.id === line.id ? { ...x, vatPct: Number(e.target.value) || 0 } : x))
-                          )
-                        }
-                        className="w-full rounded-lg border border-slate-200/80 dark:border-white/10 bg-transparent px-2 py-1 text-xs"
-                      />
-                    </td>
-                    <td className="py-2 text-right font-semibold text-slate-900 dark:text-white">
-                      KSh {(line.qty * line.unitPrice).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                    </td>
-                    <td className="py-2 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setLines((prev) => prev.filter((x) => x.id !== line.id))}
-                        className="text-slate-400 hover:text-rose-500 p-1"
-                        aria-label="Remove line"
-                      >
-                        <TrashIcon className="size-3.5" />
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-
-          <div className="flex items-center gap-3 pt-1 text-xs">
-            <label className="text-slate-500">Discount (%):</label>
-            <input
-              type="number"
-              min={0}
-              max={100}
-              value={discountPct}
-              onChange={(e) => setDiscountPct(Number(e.target.value) || 0)}
-              className="w-20 rounded-lg border border-slate-200 dark:border-white/10 bg-transparent px-2.5 py-1 text-xs"
-            />
-          </div>
-        </div>
-
-        {/* Summary Card */}
-        <div className="lg:col-span-4 rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 flex flex-col justify-between space-y-4">
-          <div className="space-y-3 text-xs">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Summary</h3>
-            <div className="space-y-2 border-b border-slate-100 dark:border-white/10 pb-3">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Subtotal</span>
-                <span className="font-medium">KSh {quoteSummary.subtotal.toFixed(2)}</span>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-semibold text-[#172033] dark:text-white">{activeWf.name}</h1>
+                <WorkflowStatusBadge status={activeWf.lifecycle_status} />
               </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Discount ({discountPct}%)</span>
-                <span className="font-medium text-emerald-600">-KSh {quoteSummary.discount.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Net</span>
-                <span className="font-medium">KSh {quoteSummary.net.toFixed(2)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">VAT</span>
-                <span className="font-medium">KSh {quoteSummary.vat.toFixed(2)}</span>
-              </div>
-            </div>
-            <div className="flex justify-between items-baseline pt-1">
-              <span className="text-sm font-semibold text-slate-900 dark:text-white">Total</span>
-              <span className="text-xl font-bold text-slate-900 dark:text-white">KSh {quoteSummary.total.toFixed(2)}</span>
+              <p className="text-xs text-[#718096]">{activeWf.category} · Trigger: {activeWf.trigger_type}</p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-2 text-[11px] text-slate-500">
-            <LockClosedIcon className="size-3.5 shrink-0" />
-            <span>Calculated in code from your price list</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Workflows & Integrations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <BoltIcon className="size-4 text-[#1d7afc]" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Workflow Definitions &amp; Visual Pipeline</h2>
-          </div>
-
-          {/* Visual Node Pipeline */}
-          <div className="grid grid-cols-5 gap-1.5 text-center text-[10px]">
-            {[
-              { label: 'Trigger', sub: wfForm.trigger_type },
-              { label: 'Condition', sub: 'Policy Gate' },
-              { label: 'Approval', sub: wfForm.requires_approval ? 'Human' : 'Auto' },
-              { label: 'Action', sub: 'Dispatch' },
-              { label: 'End', sub: 'Audit Log' },
-            ].map((node, idx) => (
-              <div
-                key={node.label}
-                className={`rounded-lg border px-1.5 py-2 ${
-                  idx === 2 && wfForm.requires_approval
-                    ? 'border-[#1d7afc] bg-[#1d7afc]/10 text-[#1d7afc]'
-                    : 'border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 text-slate-700 dark:text-slate-200'
+          <div className="flex items-center gap-1.5 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-0.5 text-xs">
+            {(['overview', 'builder', 'executions', 'logs', 'versions', 'settings'] as DetailTab[]).map((t) => (
+              <button
+                key={t}
+                type="button"
+                onClick={() => setDetailTab(t)}
+                className={`rounded-md px-3 py-1 capitalize font-medium transition ${
+                  detailTab === t ? 'bg-white dark:bg-white/10 text-[#0095D4] font-semibold' : 'text-[#718096]'
                 }`}
               >
-                <p className="font-semibold">{node.label}</p>
-                <p className="text-[9px] text-slate-400 truncate">{node.sub}</p>
-              </div>
-            ))}
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              addWf.mutate()
-            }}
-            className="flex flex-wrap gap-2"
-          >
-            <input
-              placeholder="Workflow name"
-              value={wfForm.name}
-              onChange={(e) => setWfForm({ ...wfForm, name: e.target.value })}
-              className="flex-1 rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-1.5 text-xs"
-              required
-            />
-            <select
-              value={wfForm.trigger_type}
-              onChange={(e) => setWfForm({ ...wfForm, trigger_type: e.target.value })}
-              className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-3 py-1.5 text-xs"
-            >
-              <option value="EMAIL_RECEIVED">Email Received</option>
-              <option value="INVOICE_UPLOADED">Invoice Uploaded</option>
-            </select>
-            <button type="submit" className="rounded-xl bg-[#1d7afc] text-white px-4 py-1.5 text-xs font-semibold">
-              Add
-            </button>
-          </form>
-
-          <div className="space-y-2 text-xs">
-            {(wfQ.data?.definitions || []).map((w: any) => (
-              <div key={w.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  {w.name} <span className="text-slate-400 font-normal">({w.trigger_type})</span>
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => toggleWf.mutate(w)}
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      w.is_active ? 'bg-emerald-500/15 text-emerald-600' : 'bg-slate-200 dark:bg-white/10 text-slate-500'
-                    }`}
-                  >
-                    {w.is_active ? 'ACTIVE' : 'PAUSED'}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!w.is_active || execWf.isPending}
-                    onClick={() => execWf.mutate(w.id)}
-                    className="rounded-lg bg-[#1d7afc] text-white px-2.5 py-1 text-[10px] font-semibold disabled:opacity-40"
-                  >
-                    Run
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="pt-2 border-t border-slate-100 dark:border-white/10">
-            <h3 className="text-xs font-semibold text-slate-500 mb-2">
-              Recent Executions ({wfQ.data?.executions?.length ?? 0})
-            </h3>
-            <div className="space-y-1.5 text-[11px] max-h-44 overflow-y-auto">
-              {(wfQ.data?.executions || []).map((ex: any) => (
-                <div key={ex.id} className="flex justify-between rounded-lg bg-slate-50 dark:bg-white/5 px-3 py-1.5">
-                  <span>
-                    {ex.trigger_type} &rarr; {ex.entity_type}
-                  </span>
-                  <span className="font-semibold text-[#1d7afc]">{ex.status}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 space-y-4">
-          <div className="flex items-center gap-2">
-            <LinkIcon className="size-4 text-[#1d7afc]" />
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Connect Integration</h2>
-          </div>
-
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              addInt.mutate()
-            }}
-            className="space-y-2.5"
-          >
-            <input
-              placeholder="Connection label (e.g. Support Gmail)"
-              value={intForm.name}
-              onChange={(e) => setIntForm({ ...intForm, name: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs"
-              required
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <select
-                value={intForm.provider}
-                onChange={(e) => setIntForm({ ...intForm, provider: e.target.value })}
-                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-3 py-2 text-xs"
-              >
-                <option value="GMAIL">Gmail API</option>
-                <option value="OUTLOOK">Microsoft Graph</option>
-                <option value="IMAP">IMAP</option>
-                <option value="SHOPIFY">Shopify</option>
-                <option value="WOOCOMMERCE">WooCommerce</option>
-                <option value="ACCOUNTING">Accounting System</option>
-                <option value="S3">S3 Object Storage</option>
-              </select>
-              <select
-                value={intForm.category}
-                onChange={(e) => setIntForm({ ...intForm, category: e.target.value })}
-                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-3 py-2 text-xs"
-              >
-                <option value="INBOX">Inbox</option>
-                <option value="COMMERCE">Commerce</option>
-                <option value="ACCOUNTING">Accounting</option>
-                <option value="STORAGE">Storage</option>
-              </select>
-            </div>
-            <input
-              type="password"
-              placeholder="API Key / OAuth Token (optional; encrypted at rest)"
-              value={intForm.token}
-              onChange={(e) => setIntForm({ ...intForm, token: e.target.value })}
-              className="w-full rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2 text-xs"
-            />
-            <button
-              type="submit"
-              className="w-full rounded-xl bg-slate-900 dark:bg-[#1d7afc] text-white py-2 text-xs font-semibold"
-            >
-              Save Connection
-            </button>
-          </form>
-
-          <div className="space-y-2 text-xs">
-            {(intQ.data?.items || []).map((i) => (
-              <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-slate-50 dark:bg-white/5 px-3.5 py-2.5">
-                <span className="font-semibold text-slate-800 dark:text-slate-100">
-                  {i.name} <span className="text-slate-400 font-normal">({i.provider})</span>
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                      i.status === 'CONNECTED'
-                        ? 'bg-emerald-500/15 text-emerald-600'
-                        : 'bg-amber-500/15 text-amber-600'
-                    }`}
-                  >
-                    {i.status}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => healthInt.mutate(i.id)}
-                    className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium hover:border-[#1d7afc]"
-                  >
-                    Test
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => syncInt.mutate(i.id)}
-                    className="rounded-lg bg-[#1d7afc] text-white px-2 py-0.5 text-[10px] font-medium"
-                  >
-                    Sync
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => delInt.mutate(i.id)}
-                    className="rounded-lg border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[10px] font-medium text-rose-500"
-                  >
-                    Remove
-                  </button>
-                </div>
-              </div>
+                {t}
+              </button>
             ))}
           </div>
         </div>
+
+        {detailTab === 'overview' && (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-1.5">
+              <p className="text-[#718096]">Status &amp; Approval</p>
+              <p className="font-semibold text-[#172033] dark:text-white">{activeWf.lifecycle_status}</p>
+              <p className="text-[#718096]">{activeWf.requires_approval ? 'Human approval required' : 'Auto-execute enabled'}</p>
+            </div>
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-1.5">
+              <p className="text-[#718096]">Execution Summary</p>
+              <p className="font-semibold text-[#172033] dark:text-white">{activeWf.executions_count} total runs</p>
+              <p className="text-[#718096]">Success rate: {activeWf.success_rate !== null ? `${activeWf.success_rate}%` : '—'}</p>
+            </div>
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-1.5">
+              <p className="text-[#718096]">Owner &amp; Modified</p>
+              <p className="font-semibold text-[#172033] dark:text-white">{activeWf.owner_name}</p>
+              <p className="text-[#718096]">{activeWf.updated_at ? new Date(activeWf.updated_at).toLocaleString() : '—'}</p>
+            </div>
+          </div>
+        )}
+
+        {detailTab === 'builder' && (
+          <div className="space-y-3">
+            <WorkflowBuilder
+              workflowName={activeWf.name}
+              graph={currentGraph}
+              saving={saveMut.isPending}
+              canEdit={true}
+              canPublish={true}
+              onChange={setDraftGraph}
+              onSave={() => saveMut.mutate({ id: activeWf.id, payload: { graph: currentGraph } })}
+              onValidate={async () => {
+                await saveMut.mutateAsync({ id: activeWf.id, payload: { graph: currentGraph } })
+                validateMut.mutate(activeWf.id)
+              }}
+              onTest={async () => {
+                await saveMut.mutateAsync({ id: activeWf.id, payload: { graph: currentGraph } })
+                testMut.mutate(activeWf.id)
+              }}
+              onPublish={async () => {
+                await saveMut.mutateAsync({ id: activeWf.id, payload: { graph: currentGraph } })
+                publishMut.mutate(activeWf.id)
+              }}
+            />
+            <WorkflowValidationPanel validation={validationResult} testResult={testResult} />
+          </div>
+        )}
+
+        {detailTab === 'executions' && (
+          <div className="space-y-3">
+            <WorkflowExecutionTable
+              executions={activeExecs}
+              onInspect={setInspectedExecution}
+              onRetry={(id) => retryExecMut.mutate(id)}
+              onCancel={(id) => cancelExecMut.mutate(id)}
+            />
+            <ExecutionTimeline execution={inspectedExecution} onClose={() => setInspectedExecution(null)} />
+          </div>
+        )}
+
+        {detailTab === 'logs' && <WorkflowLogs executions={activeExecs} />}
+
+        {detailTab === 'versions' && (
+          <WorkflowVersionHistory
+            versions={activeWf.versions || []}
+            onRestore={(v) => {
+              setDraftGraph(v.graph)
+              saveMut.mutate({ id: activeWf.id, payload: { graph: v.graph, change_summary: `Restored v${v.version}` } })
+              setDetailTab('builder')
+            }}
+          />
+        )}
+
+        {detailTab === 'settings' && (
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 max-w-xl text-xs">
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-white">Reliability &amp; Governance Settings</h3>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[#718096] mb-1">Retry Limit</label>
+                <input
+                  type="number"
+                  defaultValue={activeWf.settings?.retry_limit ?? activeWf.retry_limit}
+                  onBlur={(e) => saveMut.mutate({ id: activeWf.id, payload: { retry_limit: Number(e.target.value) } })}
+                  className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+              <div>
+                <label className="block text-[#718096] mb-1">Timeout (seconds)</label>
+                <input
+                  type="number"
+                  defaultValue={activeWf.settings?.timeout_seconds ?? 120}
+                  onBlur={(e) =>
+                    saveMut.mutate({
+                      id: activeWf.id,
+                      payload: { settings: { ...activeWf.settings, timeout_seconds: Number(e.target.value) } },
+                    })
+                  }
+                  className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                />
+              </div>
+            </div>
+            <label className="inline-flex items-center gap-2">
+              <input
+                type="checkbox"
+                checked={activeWf.requires_approval}
+                onChange={(e) => saveMut.mutate({ id: activeWf.id, payload: { requires_approval: e.target.checked } })}
+              />
+              Require human approval gate before outbound/financial execution
+            </label>
+          </div>
+        )}
       </div>
+    )
+  }
+
+  return (
+    <div className="space-y-5">
+      <WorkflowPageHeader
+        search={search}
+        statusFilter={statusFilter}
+        sortBy={sortBy}
+        isFetching={wfQ.isFetching}
+        onSearch={setSearch}
+        onStatus={setStatusFilter}
+        onSort={setSortBy}
+        onRefresh={() => void wfQ.refetch()}
+        onCreate={() => setCreateOpen(true)}
+      />
+
+      <WorkflowSummaryCards summary={wfQ.data?.summary} onFilterStatus={setStatusFilter} />
+
+      {wfQ.isLoading ? (
+        <WorkflowLoadingState />
+      ) : filtered.length === 0 ? (
+        <WorkflowEmptyState onCreate={() => setCreateOpen(true)} />
+      ) : (
+        <WorkflowTable
+          items={filtered}
+          selectedIds={selectedIds}
+          onToggleSelect={(id) =>
+            setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+          }
+          onToggleSelectAll={() =>
+            setSelectedIds((prev) => (prev.length === filtered.length ? [] : filtered.map((w) => w.id)))
+          }
+          onOpen={openWorkflow}
+          onRun={(id) => runMut.mutate(id)}
+          onToggleActive={(w) =>
+            saveMut.mutate({
+              id: w.id,
+              payload: { is_active: !w.is_active, lifecycle_status: !w.is_active ? 'ACTIVE' : 'PAUSED' },
+            })
+          }
+          onDuplicate={(id) => dupMut.mutate(id)}
+          onArchive={(id) => saveMut.mutate({ id, payload: { is_active: false, lifecycle_status: 'ARCHIVED' } })}
+          onDelete={(w) => {
+            if (window.confirm(`Delete workflow "${w.name}"?`)) delMut.mutate(w.id)
+          }}
+          onBulkStatus={(active) => {
+            selectedIds.forEach((id) =>
+              saveMut.mutate({ id, payload: { is_active: active, lifecycle_status: active ? 'ACTIVE' : 'PAUSED' } })
+            )
+            setSelectedIds([])
+          }}
+        />
+      )}
+
+      <WorkflowExecutionTable
+        executions={wfQ.data?.executions || []}
+        onInspect={setInspectedExecution}
+        onRetry={(id) => retryExecMut.mutate(id)}
+        onCancel={(id) => cancelExecMut.mutate(id)}
+      />
+      <ExecutionTimeline execution={inspectedExecution} onClose={() => setInspectedExecution(null)} />
+
+      <WorkflowCreateDialog
+        open={createOpen}
+        existingWorkflows={definitions}
+        onClose={() => setCreateOpen(false)}
+        onSubmit={(payload) => createMut.mutate(payload)}
+      />
     </div>
   )
 }
