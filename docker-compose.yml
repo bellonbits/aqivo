@@ -100,13 +100,22 @@ services:
       timeout: 5s
       retries: 5
 
-  # Redis cache container with LRU eviction and memory bounds
+  # Redis cache container with LRU eviction, memory bounds, and internal-only access
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru", "--save", "60", "1", "--loglevel", "warning"]
-    ports:
-      - "6379:6379"
+    command:
+      [
+        "redis-server",
+        "--maxmemory", "256mb",
+        "--maxmemory-policy", "allkeys-lru",
+        "--save", "60", "1",
+        "--loglevel", "warning",
+        "--rename-command", "SLAVEOF", "",
+        "--rename-command", "REPLICAOF", ""
+      ]
+    expose:
+      - "6379"
     volumes:
       - redis_data:/data
     healthcheck:
