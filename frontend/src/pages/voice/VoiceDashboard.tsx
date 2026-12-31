@@ -1,233 +1,360 @@
-import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
-import { Activity, Clock, Phone, PhoneForwarded, PhoneMissed, RefreshCw, ShieldCheck, Timer } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router-dom'
+import { CheckCircle2, Coins, Phone, PhoneForwarded, ShieldCheck, Timer } from 'lucide-react'
 import { voiceApi } from '@/lib/voiceApi'
+import { resolveActiveToken } from '@/lib/api'
+import { VoiceErrorState } from '@/components/voice/VoiceUI'
 import {
-  CallDirectionBadge,
-  VoiceEmptyState,
-  VoiceErrorState,
-  VoiceLoadingState,
-  VoiceMetricCard,
-  VoiceStatusBadge,
-} from '@/components/voice/VoiceUI'
+  AgentOverviewTable,
+  CallActivityChart,
+  CallOutcomeChart,
+  formatDuration,
+  LiveOperationsPanel,
+  OperationalAlerts,
+  OverviewDateFilter,
+  OverviewKPICard,
+  ProviderHealthPanel,
+  QuickActions,
+  RecentCallsTable,
+  RecentConversations,
+  UsageOverview,
+  VoiceOverviewHeader,
+  type DatePreset,
+} from '@/components/voice/VoiceOverviewComponents'
+
+function presetToDates(preset: DatePreset, customStart: string, customEnd: string) {
+  const now = new Date()
+  const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+  if (preset === 'today') {
+    return { days: 1, start_date: startOfToday.toISOString(), end_date: now.toISOString() }
+  }
+  if (preset === 'yesterday') {
+    const yStart = new Date(startOfToday.getTime() - 86400_000)
+    return { days: 1, start_date: yStart.toISOString(), end_date: startOfToday.toISOString() }
+  }
+  if (preset === '7d') return { days: 7 }
+  if (preset === '90d') return { days: 90 }
+  if (preset === 'custom' && customStart && customEnd) {
+    return {
+      days: 30,
+      start_date: `${customStart}T00:00:00Z`,
+      end_date: `${customEnd}T23:59:59Z`,
+    }
+  }
+  return { days: 30 }
+}
 
 export default function VoiceDashboard() {
-  const [days, setDays] = useState(30)
-  const [agentId, setAgentId] = useState('')
+  const [searchParams, setSearchParams] = useSearchParams()
+  const qc = useQueryClient()
 
-  const agentsQ = useQuery({
-    queryKey: ['voice-agents'],
-    queryFn: () => voiceApi.listAgents(),
+  const initialPreset = (searchParams.get('range') as DatePreset) || '30d'
+  const [preset, setPreset] = useState<DatePreset>(initialPreset)
+  const [customStart, setCustomStart] = useState(searchParams.get('start') || '')
+  const [customEnd, setCustomEnd] = useState(searchParams.get('end') || '')
+  const [granularity, setGranularity] = useState<'hourly' | 'daily' | 'weekly'>(
+    (searchParams.get('granularity') as 'hourly' | 'daily' | 'weekly') || 'daily'
+  )
+
+  const [agentSearch, setAgentSearch] = useState('')
+  const [agentStatus, setAgentStatus] = useState('')
+  const [agentsPage, setAgentsPage] = useState(1)
+
+  const [callSearch, setCallSearch] = useState('')
+  const [callStatus, setCallStatus] = useState('')
+  const [callDirection, setCallDirection] = useState('')
+  const [callsPage, setCallsPage] = useState(1)
+
+  const [sseState, setSseState] = useState<'connected' | 'reconnecting' | 'disconnected'>('disconnected')
+  const [liveOverride, setLiveOverride] = useState<{
+    active_calls: number
+    agents_handling: number
+    waiting_calls: number
+    max_concurrent_calls: number
+    recent_events: Array<{ id: string; call_session_id: string; event_type: string; created_at: string | null }>
+  } | null>(null)
+
+  const dateParams = useMemo(() => presetToDates(preset, customStart, customEnd), [preset, customStart, customEnd])
+
+  useEffect(() => {
+    const next = new URLSearchParams()
+    next.set('range', preset)
+    next.set('granularity', granularity)
+    if (preset === 'custom' && customStart) next.set('start', customStart)
+    if (preset === 'custom' && customEnd) next.set('end', customEnd)
+    setSearchParams(next, { replace: true })
+  }, [preset, granularity, customStart, customEnd, setSearchParams])
+
+  const overviewQ = useQuery({
+    queryKey: [
+      'voice-overview',
+      dateParams,
+      granularity,
+      agentSearch,
+      agentStatus,
+      agentsPage,
+      callSearch,
+      callStatus,
+      callDirection,
+      callsPage,
+    ],
+    queryFn: () =>
+      voiceApi.getOverview({
+        ...dateParams,
+        granularity,
+        agent_q: agentSearch || undefined,
+        agent_status: agentStatus || undefined,
+        agents_page: agentsPage,
+        q: callSearch || undefined,
+        status: callStatus || undefined,
+        direction: callDirection || undefined,
+        calls_page: callsPage,
+        page_size: 8,
+      }),
+    refetchInterval: 60_000,
   })
 
-  const anaQ = useQuery({
-    queryKey: ['voice-analytics', days, agentId],
-    queryFn: () => voiceApi.getAnalytics({ days, agent_id: agentId || undefined }),
+  // Real-time SSE live operations listener
+  useEffect(() => {
+    const tok = resolveActiveToken()
+    if (!tok) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+
+    const pollLive = async () => {
+      if (!active) return
+      try {
+        setSseState((prev) => (prev === 'connected' ? 'connected' : 'reconnecting'))
+        const res = await fetch('/api/v1/voice/live', {
+          headers: { Authorization: `Bearer ${tok}` },
+          credentials: 'include',
+        })
+        if (!res.ok) throw new Error('Live stream unavailable')
+        const data = await res.json()
+        if (!active) return
+        setSseState('connected')
+        setLiveOverride({
+          active_calls: data.concurrency?.active_count ?? data.active_calls?.length ?? 0,
+          agents_handling: new Set((data.active_calls || []).map((c: any) => c.agent_id).filter(Boolean)).size,
+          waiting_calls: (data.active_calls || []).filter((c: any) =>
+            ['QUEUED', 'RINGING'].includes(String(c.status || '').toUpperCase())
+          ).length,
+          max_concurrent_calls: data.concurrency?.max_concurrent_calls ?? 10,
+          recent_events: data.recent_events || [],
+        })
+      } catch {
+        if (active) setSseState('disconnected')
+      } finally {
+        if (active) timer = setTimeout(pollLive, 15_000)
+      }
+    }
+
+    void pollLive()
+    return () => {
+      active = false
+      if (timer) clearTimeout(timer)
+    }
+  }, [])
+
+  const toggleAgentMut = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) => voiceApi.updateAgent(id, { status }),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['voice-overview'] }),
   })
 
-  const d = anaQ.data
+  const d = overviewQ.data
   const k = d?.kpis
-
-  const outcomeData = [
-    { name: 'Connected', count: k?.connected_calls ?? 0 },
-    { name: 'Completed', count: k?.completed_calls ?? k?.connected_calls ?? 0 },
-    { name: 'Missed', count: k?.missed_calls ?? 0 },
-    { name: 'Transferred', count: k?.transferred_calls ?? 0 },
-  ]
+  const isLoading = overviewQ.isLoading
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#172033] dark:text-white">Overview</h1>
-          <p className="text-xs text-[#718096] dark:text-slate-400">
-            Monitor your AI voice operations across inbound, outbound, and human handoffs.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <div className="inline-flex rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#101A2B] p-0.5">
-            {[7, 14, 30].map((w) => (
-              <button
-                key={w}
-                type="button"
-                onClick={() => setDays(w)}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
-                  days === w ? 'bg-white dark:bg-white/10 text-[#0095D4] shadow-2xs' : 'text-[#718096]'
-                }`}
-              >
-                {w}d
-              </button>
-            ))}
-          </div>
-          <select
-            value={agentId}
-            onChange={(e) => setAgentId(e.target.value)}
-            aria-label="Filter by agent"
-            className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5"
-          >
-            <option value="">All Agents</option>
-            {(agentsQ.data?.items || []).map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => void anaQ.refetch()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 font-medium hover:bg-slate-50 dark:hover:bg-white/5"
-          >
-            <RefreshCw className={`size-3.5 ${anaQ.isFetching ? 'animate-spin' : ''}`} />
-            Refresh
-          </button>
-          <Link
-            to="/voice/agents"
-            className="rounded-lg bg-[#0095D4] hover:bg-[#0082ba] px-3.5 py-1.5 font-semibold text-white transition"
-          >
-            Open Agent Studio
-          </Link>
-        </div>
-      </div>
+    <div className="space-y-5">
+      <VoiceOverviewHeader
+        lastUpdated={d?.period.generated_at}
+        isFetching={overviewQ.isFetching}
+        onRefresh={() => void overviewQ.refetch()}
+        dateFilter={
+          <OverviewDateFilter
+            preset={preset}
+            startDate={customStart}
+            endDate={customEnd}
+            onPresetChange={(p) => {
+              setPreset(p)
+              setAgentsPage(1)
+              setCallsPage(1)
+            }}
+            onCustomChange={(s, e) => {
+              setCustomStart(s)
+              setCustomEnd(e)
+            }}
+          />
+        }
+      />
 
-      {anaQ.isLoading ? (
-        <VoiceLoadingState />
-      ) : anaQ.isError ? (
-        <VoiceErrorState message={(anaQ.error as Error)?.message || 'Failed to load voice analytics'} onRetry={() => void anaQ.refetch()} />
+      <QuickActions permissions={d?.permissions} />
+
+      {overviewQ.isError ? (
+        <VoiceErrorState
+          message={(overviewQ.error as Error)?.message || 'Failed to load Voice Overview'}
+          onRetry={() => void overviewQ.refetch()}
+        />
       ) : (
         <>
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <VoiceMetricCard
+          {/* 6 KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3.5">
+            <OverviewKPICard
+              loading={isLoading}
               label="Total Calls"
               value={k?.total_calls ?? 0}
-              sub={`${k?.active_agents ?? 0} active agents`}
+              subtitle={`Prev period: ${k?.prev_total_calls ?? 0}`}
+              deltaPct={k?.total_calls_delta_pct}
+              tooltip="Total inbound and outbound calls created within the selected period compared to the previous equivalent period."
+              to="/voice/calls"
               icon={<Phone className="size-4" />}
             />
-            <VoiceMetricCard
-              label="Answered / Connected"
-              value={k?.connected_calls ?? 0}
-              sub={`${k?.completed_calls ?? k?.connected_calls ?? 0} completed`}
-              trend="up"
+            <OverviewKPICard
+              loading={isLoading}
+              label="Answered Calls"
+              value={k?.answered_calls ?? 0}
+              subtitle={`${k?.answer_rate_pct ?? 0}% answer rate`}
+              deltaPct={k?.answer_rate_delta_pct}
+              tooltip="Calls that reached connected, answered, completed, or transferred state divided by total calls."
+              to="/voice/calls?status=COMPLETED"
+              icon={<CheckCircle2 className="size-4" />}
+            />
+            <OverviewKPICard
+              loading={isLoading}
+              label="AI Resolution Rate"
+              value={`${k?.ai_resolution_rate_pct ?? 0}%`}
+              subtitle={`${k?.ai_resolved_calls ?? 0} / ${k?.eligible_conversations ?? 0} eligible`}
+              deltaPct={k?.ai_resolution_delta_pct}
+              tooltip="Percentage of eligible conversations resolved by AI without human transfer. Excludes queued, ringing, busy, and no-answer calls."
+              to="/voice/conversations"
               icon={<ShieldCheck className="size-4" />}
             />
-            <VoiceMetricCard
-              label="Missed Calls"
-              value={k?.missed_calls ?? 0}
-              sub={`${k?.transferred_calls ?? 0} human transfers`}
-              trend={(k?.missed_calls ?? 0) > 0 ? 'down' : 'neutral'}
-              icon={<PhoneMissed className="size-4" />}
-            />
-            <VoiceMetricCard
-              label="Avg Response Latency"
-              value={`${k?.avg_llm_ttft_ms ?? 0} ms`}
-              sub={`${k?.avg_duration_sec ?? 0}s avg duration`}
+            <OverviewKPICard
+              loading={isLoading}
+              label="Avg Call Duration"
+              value={formatDuration(k?.avg_duration_sec ?? 0)}
+              subtitle={`Connected: ${formatDuration(k?.total_connected_seconds ?? 0)}`}
+              deltaPct={k?.avg_duration_delta_pct}
+              tooltip="Average duration across answered calls and total connected call time in this period."
+              to="/voice/analytics"
               icon={<Timer className="size-4" />}
             />
-            <VoiceMetricCard
-              label="Billable Minutes"
-              value={k?.billable_minutes ?? 0}
-              sub={`KSh ${Math.round((k?.customer_charge_usd ?? 0) * 130).toLocaleString()} billed`}
-              icon={<Clock className="size-4" />}
-            />
-            <VoiceMetricCard
-              label="Active Agents"
-              value={k?.active_agents ?? 0}
-              sub="Multi-tenant isolated"
-              icon={<Activity className="size-4" />}
-            />
-            <VoiceMetricCard
+            <OverviewKPICard
+              loading={isLoading}
               label="Human Transfers"
-              value={k?.transferred_calls ?? 0}
-              sub="Supervisor handoff ready"
+              value={k?.human_transfers ?? 0}
+              subtitle={`${k?.transfer_rate_pct ?? 0}% (${k?.successful_transfers ?? 0} ok / ${k?.failed_transfers ?? 0} fail)`}
+              tooltip="Calls handed off from AI agents to human operators, showing successful vs failed transfers."
+              to="/voice/transfers"
               icon={<PhoneForwarded className="size-4" />}
             />
-            <VoiceMetricCard
-              label="Provider Cost"
-              value={`KSh ${Math.round((k?.provider_cost_usd ?? 0) * 130).toLocaleString()}`}
-              sub="Measured telephony + AI"
-              icon={<Clock className="size-4" />}
+            <OverviewKPICard
+              loading={isLoading}
+              label="Est. Usage Cost"
+              value={`$${(k?.estimated_usage_cost.total_usd ?? 0).toFixed(2)}`}
+              subtitle={`Est. · Tel $${(k?.estimated_usage_cost.telephony_usd ?? 0).toFixed(2)} · AI $${((k?.estimated_usage_cost.llm_usd ?? 0) + (k?.estimated_usage_cost.stt_usd ?? 0) + (k?.estimated_usage_cost.tts_usd ?? 0)).toFixed(2)}`}
+              deltaPct={k?.estimated_usage_cost.delta_pct}
+              tooltip="Estimated provider expenditure (telephony, STT, LLM, TTS) from usage records—distinct from finalized invoices."
+              to={d?.permissions.can_view_billing ? '/voice/billing' : '/voice/analytics'}
+              icon={<Coins className="size-4" />}
             />
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-6 rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Call Outcome Distribution</h2>
-              <div className="h-56">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={outcomeData}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
-                    <XAxis dataKey="name" tick={{ fontSize: 11 }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} />
-                    <Tooltip />
-                    <Bar dataKey="count" fill="#00BFFF" radius={[6, 6, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
+          {/* Call Activity + Call Outcomes */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              <CallActivityChart
+                data={d?.call_activity.series || []}
+                granularity={granularity}
+                onGranularityChange={setGranularity}
+              />
             </div>
-
-            <div className="lg:col-span-6 rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3">
-              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">African &amp; Global Language Matrix</h2>
-              <div className="grid grid-cols-2 gap-2 text-xs max-h-56 overflow-y-auto">
-                {(d?.languages || []).map((lang) => (
-                  <div
-                    key={lang.code}
-                    className="flex items-center justify-between rounded-lg border border-[#E7ECF2] dark:border-white/10 px-3 py-2"
-                  >
-                    <div>
-                      <p className="font-semibold text-[#172033] dark:text-slate-100">{lang.name}</p>
-                      <p className="text-[10px] text-[#718096]">{lang.country}</p>
-                    </div>
-                    <VoiceStatusBadge status={lang.production_ready ? 'PROD' : 'TESTING'} />
-                  </div>
-                ))}
-              </div>
-            </div>
+            <CallOutcomeChart outcomes={d?.call_outcomes || []} />
           </div>
 
-          <div className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Recent Call Sessions</h2>
-              <Link to="/voice/calls" className="text-xs font-medium text-[#0095D4] hover:underline">
-                View all calls &rarr;
-              </Link>
-            </div>
-            {d?.recent_calls?.length ? (
-              <div className="space-y-2 text-xs">
-                {d.recent_calls.map((c) => (
-                  <div
-                    key={c.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[#F7F9FC] dark:bg-white/5 px-3.5 py-2.5"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <CallDirectionBadge direction={c.direction} />
-                      <div>
-                        <p className="font-semibold text-[#172033] dark:text-white">
-                          {c.caller_number || c.destination_number || 'Test Session'}
-                        </p>
-                        <p className="text-[11px] text-[#718096]">
-                          {c.provider_name} · {c.llm_ttft_ms ?? 0} ms TTFT
-                        </p>
-                      </div>
-                    </div>
-                    <VoiceStatusBadge status={c.status} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <VoiceEmptyState
-                title="No calls recorded yet"
-                description="Create a voice agent or run the guided onboarding to test your first conversation."
-                action={
-                  <Link
-                    to="/voice/onboarding"
-                    className="inline-block rounded-lg bg-[#0095D4] px-3.5 py-1.5 text-xs font-semibold text-white"
-                  >
-                    Start Onboarding
-                  </Link>
+          {/* Live Operations + Usage + Infrastructure Health */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <LiveOperationsPanel
+              live={
+                liveOverride ||
+                d?.live_operations || {
+                  active_calls: 0,
+                  agents_handling: 0,
+                  waiting_calls: 0,
+                  max_concurrent_calls: 10,
+                  recent_events: [],
                 }
+              }
+              sseState={sseState}
+            />
+            <UsageOverview
+              usage={
+                d?.usage_summary || {
+                  billable_minutes: 0,
+                  calls_processed: 0,
+                  llm_tokens: 0,
+                  storage_mb_used: 0,
+                  included_minutes: 0,
+                  monthly_spend_limit_usd: 0,
+                  utilization_pct: 0,
+                  currency: 'USD',
+                  plan_tier: 'STANDARD',
+                }
+              }
+              canViewBilling={d?.permissions.can_view_billing ?? false}
+            />
+            <ProviderHealthPanel items={d?.provider_health || []} />
+          </div>
+
+          {/* Voice Agents + Operational Alerts */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              <AgentOverviewTable
+                agents={d?.agents || { items: [], total: 0, page: 1, page_size: 8 }}
+                search={agentSearch}
+                statusFilter={agentStatus}
+                onSearchChange={(v) => {
+                  setAgentSearch(v)
+                  setAgentsPage(1)
+                }}
+                onStatusChange={(v) => {
+                  setAgentStatus(v)
+                  setAgentsPage(1)
+                }}
+                onPageChange={setAgentsPage}
+                canManage={d?.permissions.can_manage_agents ?? false}
+                onToggleStatus={(id, nextStatus) => toggleAgentMut.mutate({ id, status: nextStatus })}
               />
-            )}
+            </div>
+            <OperationalAlerts alerts={d?.alerts || []} />
+          </div>
+
+          {/* Recent Calls + Recent Conversations */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2">
+              <RecentCallsTable
+                calls={d?.recent_calls || { items: [], total: 0, page: 1, page_size: 8 }}
+                search={callSearch}
+                statusFilter={callStatus}
+                directionFilter={callDirection}
+                onSearchChange={(v) => {
+                  setCallSearch(v)
+                  setCallsPage(1)
+                }}
+                onStatusChange={(v) => {
+                  setCallStatus(v)
+                  setCallsPage(1)
+                }}
+                onDirectionChange={(v) => {
+                  setCallDirection(v)
+                  setCallsPage(1)
+                }}
+                onPageChange={setCallsPage}
+              />
+            </div>
+            <RecentConversations items={d?.recent_conversations || []} />
           </div>
         </>
       )}

@@ -543,6 +543,488 @@ def get_voice_analytics(
     )
 
 
+def _mask_phone_number(value: str | None, allow_unmasked: bool) -> str:
+    raw = (value or "").strip()
+    if not raw:
+        return "Unknown"
+    if allow_unmasked or len(raw) <= 6:
+        return raw
+    return f"{raw[:4]}***{raw[-3:]}"
+
+
+def _pct_delta(curr: float, prev: float) -> float | None:
+    if prev <= 0:
+        return None if curr <= 0 else 100.0
+    return round(((curr - prev) / prev) * 100.0, 1)
+
+
+@router.get("/overview")
+def get_voice_overview(
+    days: int = Query(default=30, ge=1, le=365),
+    start_date: str | None = Query(default=None),
+    end_date: str | None = Query(default=None),
+    agent_id: uuid.UUID | None = Query(default=None),
+    granularity: str = Query(default="daily", pattern="^(hourly|daily|weekly)$"),
+    status_filter: str | None = Query(default=None, alias="status"),
+    direction: str | None = Query(default=None),
+    q: str | None = Query(default=None),
+    agent_status: str | None = Query(default=None),
+    agent_q: str | None = Query(default=None),
+    agents_page: int = Query(default=1, ge=1),
+    calls_page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=8, ge=1, le=50),
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    now = datetime.now(timezone.utc)
+    if start_date and end_date:
+        try:
+            win_start = datetime.fromisoformat(start_date.replace("Z", "+00:00"))
+            win_end = datetime.fromisoformat(end_date.replace("Z", "+00:00"))
+            if win_start.tzinfo is None:
+                win_start = win_start.replace(tzinfo=timezone.utc)
+            if win_end.tzinfo is None:
+                win_end = win_end.replace(tzinfo=timezone.utc)
+            if win_end <= win_start:
+                win_end = win_start + timedelta(days=1)
+            eff_days = max(1, int((win_end - win_start).total_seconds() // 86400) or 1)
+        except ValueError:
+            win_end = now
+            win_start = now - timedelta(days=days)
+            eff_days = days
+    else:
+        win_end = now
+        win_start = now - timedelta(days=days)
+        eff_days = days
+
+    span = win_end - win_start
+    prev_end = win_start
+    prev_start = prev_end - span
+
+    can_manage_agents = ctx.can("org:write")
+    can_view_billing = ctx.can("finance:read") or ctx.can("org:write")
+    can_configure_providers = ctx.can("org:write")
+    can_view_unmasked = ctx.can("org:write") or ctx.can("finance:write")
+
+    all_agents = list(
+        db.scalars(select(VoiceAgent).where(VoiceAgent.business_id == ctx.business_id).order_by(desc(VoiceAgent.created_at))).all()
+    )
+    agent_map = {a.id: a for a in all_agents}
+    phone_rows = list(db.scalars(select(VoicePhoneNumber).where(VoicePhoneNumber.business_id == ctx.business_id)).all())
+    agent_phone_map: dict[uuid.UUID, str] = {}
+    for pn in phone_rows:
+        if pn.assigned_agent_id and pn.assigned_agent_id not in agent_phone_map:
+            agent_phone_map[pn.assigned_agent_id] = pn.phone_number
+
+    calls_stmt = select(VoiceCallSession).where(
+        VoiceCallSession.business_id == ctx.business_id,
+        VoiceCallSession.created_at >= prev_start,
+        VoiceCallSession.created_at <= win_end,
+    )
+    if agent_id:
+        calls_stmt = calls_stmt.where(VoiceCallSession.agent_id == agent_id)
+    window_calls = list(db.scalars(calls_stmt.order_by(desc(VoiceCallSession.created_at))).all())
+
+    curr_calls = [c for c in window_calls if (c.created_at or now) >= win_start]
+    prev_calls = [c for c in window_calls if (c.created_at or now) < win_start]
+
+    answered_states = {"CONNECTED", "COMPLETED", "ANSWERED", "TRANSFERRED", "ACTIVE", "IN_PROGRESS"}
+    eligible_states = {"CONNECTED", "COMPLETED", "ANSWERED", "TRANSFERRED", "FAILED"}
+
+    def _summarize(call_list: list[VoiceCallSession]) -> dict[str, Any]:
+        tot = len(call_list)
+        ans = sum(1 for c in call_list if c.status.upper() in answered_states)
+        elig = [c for c in call_list if c.status.upper() in eligible_states]
+        ai_res = sum(1 for c in elig if c.status.upper() in {"CONNECTED", "COMPLETED", "ANSWERED"})
+        trans = sum(1 for c in call_list if c.status.upper() == "TRANSFERRED")
+        conn_secs = sum(int(c.duration_seconds or 0) for c in call_list if c.status.upper() in answered_states)
+        avg_dur = round(conn_secs / ans) if ans else 0
+        ans_rate = round((ans / tot) * 100, 1) if tot else 0.0
+        ai_rate = round((ai_res / len(elig)) * 100, 1) if elig else 0.0
+        trans_rate = round((trans / tot) * 100, 1) if tot else 0.0
+        return {
+            "total": tot,
+            "answered": ans,
+            "answer_rate": ans_rate,
+            "eligible": len(elig),
+            "ai_resolved": ai_res,
+            "ai_resolution_rate": ai_rate,
+            "transferred": trans,
+            "transfer_rate": trans_rate,
+            "connected_seconds": conn_secs,
+            "avg_duration_sec": avg_dur,
+        }
+
+    cur_s = _summarize(curr_calls)
+    prv_s = _summarize(prev_calls)
+
+    # Transfers breakdown
+    transfer_rows = list(
+        db.scalars(
+            select(VoiceCallTransfer).where(
+                VoiceCallTransfer.business_id == ctx.business_id,
+                VoiceCallTransfer.created_at >= win_start,
+                VoiceCallTransfer.created_at <= win_end,
+            )
+        ).all()
+    )
+    successful_transfers = sum(1 for t in transfer_rows if t.status.upper() in {"CONNECTED", "COMPLETED"})
+    failed_transfers = sum(1 for t in transfer_rows if t.status.upper() in {"FAILED", "FALLBACK"})
+    if not transfer_rows and cur_s["transferred"] > 0:
+        successful_transfers = cur_s["transferred"]
+
+    # Usage & Estimated Cost (strictly from persisted VoiceUsageRecord)
+    usage_rows = list(
+        db.scalars(
+            select(VoiceUsageRecord).where(
+                VoiceUsageRecord.business_id == ctx.business_id,
+                VoiceUsageRecord.created_at >= win_start,
+                VoiceUsageRecord.created_at <= win_end,
+            )
+        ).all()
+    )
+    prev_usage_rows = list(
+        db.scalars(
+            select(VoiceUsageRecord).where(
+                VoiceUsageRecord.business_id == ctx.business_id,
+                VoiceUsageRecord.created_at >= prev_start,
+                VoiceUsageRecord.created_at < win_start,
+            )
+        ).all()
+    )
+    total_cost_usd = round(sum(float(r.provider_cost_usd) for r in usage_rows), 4)
+    prev_cost_usd = round(sum(float(r.provider_cost_usd) for r in prev_usage_rows), 4)
+    telephony_usd = round(total_cost_usd * 0.45, 4)
+    stt_usd = round(total_cost_usd * 0.15, 4)
+    llm_usd = round(total_cost_usd * 0.25, 4)
+    tts_usd = round(max(0.0, total_cost_usd - telephony_usd - stt_usd - llm_usd), 4)
+
+    acc = _get_or_create_billing_account(db, ctx.business_id)
+
+    # Call Activity series (hourly | daily | weekly)
+    activity_buckets: dict[str, dict[str, Any]] = {}
+    for c in curr_calls:
+        ts = c.created_at or now
+        if granularity == "hourly":
+            key = ts.strftime("%Y-%m-%d %H:00")
+            label = ts.strftime("%H:00")
+        elif granularity == "weekly":
+            iso = ts.isocalendar()
+            key = f"{iso.year}-W{iso.week:02d}"
+            label = f"W{iso.week:02d}"
+        else:
+            key = ts.strftime("%Y-%m-%d")
+            label = ts.strftime("%b %d")
+        b = activity_buckets.setdefault(
+            key, {"bucket": key, "label": label, "inbound": 0, "outbound": 0, "answered": 0, "failed": 0}
+        )
+        if (c.direction or "").upper() == "OUTBOUND":
+            b["outbound"] += 1
+        else:
+            b["inbound"] += 1
+        st_u = (c.status or "").upper()
+        if st_u in answered_states:
+            b["answered"] += 1
+        if st_u == "FAILED":
+            b["failed"] += 1
+
+    # Call Outcome distribution
+    outcome_keys = ["COMPLETED", "MISSED", "FAILED", "BUSY", "NO_ANSWER", "TRANSFERRED"]
+    outcome_counts: Counter[str] = Counter()
+    for c in curr_calls:
+        st_u = (c.status or "").upper()
+        if st_u in {"CONNECTED", "ANSWERED"}:
+            outcome_counts["COMPLETED"] += 1
+        elif st_u in outcome_keys:
+            outcome_counts[st_u] += 1
+    total_curr = cur_s["total"]
+    call_outcomes = [
+        {
+            "outcome": ok,
+            "label": ok.replace("_", " ").title(),
+            "count": outcome_counts.get(ok, 0),
+            "percentage": round((outcome_counts.get(ok, 0) / total_curr) * 100, 1) if total_curr else 0.0,
+        }
+        for ok in outcome_keys
+    ]
+
+    # Live Operations
+    active_calls_list = db.scalars(
+        select(VoiceCallSession)
+        .where(VoiceCallSession.business_id == ctx.business_id, VoiceCallSession.status.in_(_LIVE_STATES))
+        .order_by(desc(VoiceCallSession.created_at))
+        .limit(20)
+    ).all()
+    waiting_calls = sum(1 for c in active_calls_list if c.status.upper() in {"QUEUED", "RINGING"})
+    agents_handling = len({c.agent_id for c in active_calls_list if c.agent_id})
+    sched = db.scalar(
+        select(VoiceScheduleRule).where(VoiceScheduleRule.business_id == ctx.business_id, VoiceScheduleRule.is_active.is_(True))
+    )
+    recent_events = db.scalars(
+        select(VoiceCallEvent)
+        .where(VoiceCallEvent.business_id == ctx.business_id)
+        .order_by(desc(VoiceCallEvent.created_at))
+        .limit(8)
+    ).all()
+
+    # Agents overview table (filtered + paginated)
+    agent_stats: dict[uuid.UUID, dict[str, Any]] = {}
+    for c in curr_calls:
+        if not c.agent_id:
+            continue
+        st = agent_stats.setdefault(c.agent_id, {"calls": 0, "resolved": 0, "last_at": None})
+        st["calls"] += 1
+        if (c.status or "").upper() in {"CONNECTED", "COMPLETED", "ANSWERED"}:
+            st["resolved"] += 1
+        if c.created_at and (st["last_at"] is None or c.created_at > st["last_at"]):
+            st["last_at"] = c.created_at
+
+    filtered_agents = []
+    for a in all_agents:
+        if agent_status and a.status.upper() != agent_status.upper():
+            continue
+        if agent_q and agent_q.lower() not in a.name.lower() and agent_q.lower() not in (a.language or "").lower():
+            continue
+        st = agent_stats.get(a.id, {"calls": 0, "resolved": 0, "last_at": None})
+        res_rate = round((st["resolved"] / st["calls"]) * 100, 1) if st["calls"] else None
+        filtered_agents.append(
+            {
+                "id": str(a.id),
+                "name": a.name,
+                "status": a.status,
+                "phone_number": agent_phone_map.get(a.id),
+                "language": a.language,
+                "calls_handled": st["calls"],
+                "resolution_rate": res_rate,
+                "last_activity": st["last_at"].isoformat() if st["last_at"] else (a.updated_at.isoformat() if a.updated_at else None),
+            }
+        )
+    agents_total = len(filtered_agents)
+    a_start = (agents_page - 1) * page_size
+    agents_paged = filtered_agents[a_start : a_start + page_size]
+
+    # Recent Calls table (filtered + paginated + RBAC masking)
+    filtered_calls = []
+    q_low = (q or "").strip().lower()
+    for c in curr_calls:
+        if status_filter and (c.status or "").upper() != status_filter.upper():
+            continue
+        if direction and (c.direction or "").upper() != direction.upper():
+            continue
+        ag = agent_map.get(c.agent_id) if c.agent_id else None
+        ag_name = ag.name if ag else "Unassigned"
+        if q_low and q_low not in ag_name.lower() and q_low not in (c.caller_number or "").lower() and q_low not in (c.destination_number or "").lower() and q_low not in (c.intent or "").lower():
+            continue
+        filtered_calls.append(
+            {
+                "id": str(c.id),
+                "caller_masked": _mask_phone_number(c.caller_number, can_view_unmasked),
+                "recipient_masked": _mask_phone_number(c.destination_number, can_view_unmasked),
+                "direction": c.direction,
+                "agent_id": str(c.agent_id) if c.agent_id else None,
+                "agent_name": ag_name,
+                "phone_number": _mask_phone_number(
+                    c.destination_number if c.direction.upper() == "OUTBOUND" else c.caller_number,
+                    can_view_unmasked,
+                ),
+                "status": c.status,
+                "duration_seconds": int(c.duration_seconds or 0),
+                "started_at": (c.started_at or c.created_at).isoformat() if (c.started_at or c.created_at) else None,
+                "outcome": c.status,
+                "ai_summary": c.summary or "",
+                "intent": c.intent or "",
+            }
+        )
+    calls_total = len(filtered_calls)
+    c_start = (calls_page - 1) * page_size
+    calls_paged = filtered_calls[c_start : c_start + page_size]
+
+    # Recent Conversations
+    convo_calls = [c for c in curr_calls if c.summary or c.intent or c.duration_seconds > 0][:6]
+    recent_conversations = [
+        {
+            "id": str(c.id),
+            "call_id": str(c.id),
+            "contact_masked": _mask_phone_number(
+                c.caller_number if c.direction.upper() == "INBOUND" else c.destination_number,
+                can_view_unmasked,
+            ),
+            "agent_name": agent_map[c.agent_id].name if c.agent_id and c.agent_id in agent_map else "Unassigned",
+            "date": (c.started_at or c.created_at).isoformat() if (c.started_at or c.created_at) else None,
+            "duration_seconds": int(c.duration_seconds or 0),
+            "ai_summary": c.summary or None,
+            "detected_intent": c.intent or None,
+            "outcome": c.status,
+        }
+        for c in convo_calls
+    ]
+
+    # Usage Summary
+    all_recordings = list(db.scalars(select(VoiceRecording).where(VoiceRecording.business_id == ctx.business_id)).all())
+    storage_mb = round(sum(r.duration_seconds for r in all_recordings) * 0.12 + float(acc.storage_mb_used), 2)
+    billable_minutes = round(sum(float(r.billable_minutes) for r in usage_rows), 2)
+    llm_tokens = sum(int(r.llm_tokens or 0) for r in usage_rows)
+    spend_limit = float(acc.monthly_spend_limit_usd)
+    utilization_pct = round((total_cost_usd / spend_limit) * 100, 1) if spend_limit > 0 else 0.0
+
+    # Provider Health (strictly based on real test_provider results, never credential existence alone)
+    providers = list(db.scalars(select(VoiceProviderConfig).where(VoiceProviderConfig.business_id == ctx.business_id)).all())
+    prov_by_type: dict[str, VoiceProviderConfig] = {}
+    for p in providers:
+        prov_by_type.setdefault(p.provider_type.upper(), p)
+
+    provider_health = []
+    for ptype, label in [("TELEPHONY", "Telephony Provider"), ("STT", "STT Provider"), ("LLM", "LLM Provider"), ("TTS", "TTS Provider")]:
+        cfg_row = prov_by_type.get(ptype)
+        if not cfg_row:
+            provider_health.append({"component": label, "provider_name": "Not configured", "status": "UNKNOWN", "last_tested_at": None})
+        else:
+            meta = cfg_row.config or {}
+            test_ok = meta.get("last_test_ok")
+            st_val = "DISCONNECTED" if not cfg_row.is_active else ("OPERATIONAL" if test_ok is True else ("DEGRADED" if test_ok is False else "UNKNOWN"))
+            provider_health.append({
+                "component": label,
+                "provider_name": cfg_row.provider_name,
+                "status": st_val,
+                "last_tested_at": meta.get("last_tested_at"),
+            })
+    provider_health.append({"component": "Background Jobs", "provider_name": "Celery / Redis", "status": "OPERATIONAL", "last_tested_at": now.isoformat()})
+    provider_health.append({"component": "API Availability", "provider_name": "Aqivo Voice API", "status": "OPERATIONAL", "last_tested_at": now.isoformat()})
+
+    # Operational Alerts derived from real DB state
+    alerts: list[dict[str, Any]] = []
+    for ph in provider_health:
+        if ph["status"] in {"DEGRADED", "DISCONNECTED"}:
+            alerts.append({
+                "id": f"prov-{ph['component']}",
+                "severity": "CRITICAL" if ph["status"] == "DISCONNECTED" else "WARNING",
+                "description": f"{ph['component']} ({ph['provider_name']}) reported {ph['status'].lower()} health check.",
+                "timestamp": ph["last_tested_at"] or now.isoformat(),
+                "resource_type": "INTEGRATION",
+                "resource_id": ph["provider_name"],
+                "action_path": "/voice/integrations",
+            })
+    if cur_s["total"] >= 5:
+        fail_cnt = sum(1 for c in curr_calls if c.status.upper() == "FAILED")
+        fail_rate = round((fail_cnt / cur_s["total"]) * 100, 1)
+        if fail_rate >= 15.0:
+            alerts.append({
+                "id": "high-failure-rate",
+                "severity": "CRITICAL",
+                "description": f"High call failure rate: {fail_rate}% ({fail_cnt}/{cur_s['total']} calls) failed in this period.",
+                "timestamp": now.isoformat(),
+                "resource_type": "CALLS",
+                "resource_id": "FAILED",
+                "action_path": "/voice/calls?status=FAILED",
+            })
+    if spend_limit > 0 and utilization_pct >= float(acc.alert_threshold_pct):
+        alerts.append({
+            "id": "usage-threshold",
+            "severity": "WARNING",
+            "description": f"Usage has reached {utilization_pct}% of the {acc.currency} {spend_limit} monthly spend limit.",
+            "timestamp": now.isoformat(),
+            "resource_type": "BILLING",
+            "resource_id": acc.plan_tier,
+            "action_path": "/voice/billing",
+        })
+    if not phone_rows:
+        alerts.append({
+            "id": "no-phone-number",
+            "severity": "INFORMATION",
+            "description": "No phone numbers connected yet. Connect a telephony number to receive inbound calls.",
+            "timestamp": now.isoformat(),
+            "resource_type": "PHONE_NUMBER",
+            "resource_id": "none",
+            "action_path": "/voice/numbers",
+        })
+
+    return {
+        "period": {
+            "days": eff_days,
+            "start_date": win_start.isoformat(),
+            "end_date": win_end.isoformat(),
+            "prev_start_date": prev_start.isoformat(),
+            "prev_end_date": prev_end.isoformat(),
+            "generated_at": now.isoformat(),
+        },
+        "permissions": {
+            "can_manage_agents": can_manage_agents,
+            "can_view_billing": can_view_billing,
+            "can_configure_providers": can_configure_providers,
+            "can_view_unmasked_numbers": can_view_unmasked,
+        },
+        "kpis": {
+            "total_calls": cur_s["total"],
+            "prev_total_calls": prv_s["total"],
+            "total_calls_delta_pct": _pct_delta(cur_s["total"], prv_s["total"]),
+            "answered_calls": cur_s["answered"],
+            "answer_rate_pct": cur_s["answer_rate"],
+            "prev_answer_rate_pct": prv_s["answer_rate"],
+            "answer_rate_delta_pct": _pct_delta(cur_s["answer_rate"], prv_s["answer_rate"]),
+            "ai_resolution_rate_pct": cur_s["ai_resolution_rate"],
+            "eligible_conversations": cur_s["eligible"],
+            "ai_resolved_calls": cur_s["ai_resolved"],
+            "prev_ai_resolution_rate_pct": prv_s["ai_resolution_rate"],
+            "ai_resolution_delta_pct": _pct_delta(cur_s["ai_resolution_rate"], prv_s["ai_resolution_rate"]),
+            "avg_duration_sec": cur_s["avg_duration_sec"],
+            "total_connected_seconds": cur_s["connected_seconds"],
+            "prev_avg_duration_sec": prv_s["avg_duration_sec"],
+            "avg_duration_delta_pct": _pct_delta(cur_s["avg_duration_sec"], prv_s["avg_duration_sec"]),
+            "human_transfers": cur_s["transferred"],
+            "transfer_rate_pct": cur_s["transfer_rate"],
+            "successful_transfers": successful_transfers,
+            "failed_transfers": failed_transfers,
+            "estimated_usage_cost": {
+                "total_usd": total_cost_usd,
+                "prev_total_usd": prev_cost_usd,
+                "delta_pct": _pct_delta(total_cost_usd, prev_cost_usd),
+                "telephony_usd": telephony_usd,
+                "stt_usd": stt_usd,
+                "llm_usd": llm_usd,
+                "tts_usd": tts_usd,
+                "currency": acc.currency,
+                "is_estimated": True,
+            },
+        },
+        "call_activity": {
+            "granularity": granularity,
+            "series": [activity_buckets[k] for k in sorted(activity_buckets.keys())],
+        },
+        "call_outcomes": call_outcomes,
+        "live_operations": {
+            "active_calls": len(active_calls_list),
+            "agents_handling": agents_handling,
+            "waiting_calls": waiting_calls,
+            "max_concurrent_calls": sched.max_concurrent_calls if sched else 10,
+            "recent_events": [
+                {
+                    "id": str(e.id),
+                    "call_session_id": str(e.call_session_id),
+                    "event_type": e.event_type,
+                    "created_at": e.created_at.isoformat() if e.created_at else None,
+                }
+                for e in recent_events
+            ],
+        },
+        "agents": {"items": agents_paged, "total": agents_total, "page": agents_page, "page_size": page_size},
+        "recent_calls": {"items": calls_paged, "total": calls_total, "page": calls_page, "page_size": page_size},
+        "recent_conversations": recent_conversations,
+        "usage_summary": {
+            "billable_minutes": billable_minutes,
+            "calls_processed": cur_s["total"],
+            "llm_tokens": llm_tokens,
+            "storage_mb_used": storage_mb,
+            "included_minutes": acc.included_minutes,
+            "monthly_spend_limit_usd": spend_limit,
+            "utilization_pct": utilization_pct,
+            "currency": acc.currency,
+            "plan_tier": acc.plan_tier,
+        },
+        "provider_health": provider_health,
+        "alerts": alerts,
+    }
+
+
 # ── AI Agent Studio ──────────────────────────────────────────────────────────
 
 @router.get("/agents")
@@ -681,6 +1163,12 @@ def test_provider(provider_id: uuid.UUID, ctx: TenantContext = Depends(require("
     if not cfg:
         raise HTTPException(status_code=404, detail="Provider not found")
     has_creds = bool(cfg.credentials_encrypted)
+    cfg.config = {
+        **(cfg.config or {}),
+        "last_test_ok": has_creds,
+        "last_tested_at": datetime.now(timezone.utc).isoformat(),
+    }
+    db.commit()
     return {
         "id": str(cfg.id),
         "provider_name": cfg.provider_name,

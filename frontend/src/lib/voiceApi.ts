@@ -96,7 +96,173 @@ export interface VoiceAgent {
   updated_at?: string
 }
 
+export interface VoiceOverviewResponse {
+  period: {
+    days: number
+    start_date: string
+    end_date: string
+    prev_start_date: string
+    prev_end_date: string
+    generated_at: string
+  }
+  permissions: {
+    can_manage_agents: boolean
+    can_view_billing: boolean
+    can_configure_providers: boolean
+    can_view_unmasked_numbers: boolean
+  }
+  kpis: {
+    total_calls: number
+    prev_total_calls: number
+    total_calls_delta_pct: number | null
+    answered_calls: number
+    answer_rate_pct: number
+    prev_answer_rate_pct: number
+    answer_rate_delta_pct: number | null
+    ai_resolution_rate_pct: number
+    eligible_conversations: number
+    ai_resolved_calls: number
+    prev_ai_resolution_rate_pct: number
+    ai_resolution_delta_pct: number | null
+    avg_duration_sec: number
+    total_connected_seconds: number
+    prev_avg_duration_sec: number
+    avg_duration_delta_pct: number | null
+    human_transfers: number
+    transfer_rate_pct: number
+    successful_transfers: number
+    failed_transfers: number
+    estimated_usage_cost: {
+      total_usd: number
+      prev_total_usd: number
+      delta_pct: number | null
+      telephony_usd: number
+      stt_usd: number
+      llm_usd: number
+      tts_usd: number
+      currency: string
+      is_estimated: boolean
+    }
+  }
+  call_activity: {
+    granularity: 'hourly' | 'daily' | 'weekly'
+    series: Array<{ bucket: string; label: string; inbound: number; outbound: number; answered: number; failed: number }>
+  }
+  call_outcomes: Array<{ outcome: string; label: string; count: number; percentage: number }>
+  live_operations: {
+    active_calls: number
+    agents_handling: number
+    waiting_calls: number
+    max_concurrent_calls: number
+    recent_events: Array<{ id: string; call_session_id: string; event_type: string; created_at: string | null }>
+  }
+  agents: {
+    items: Array<{
+      id: string
+      name: string
+      status: string
+      phone_number: string | null
+      language: string
+      calls_handled: number
+      resolution_rate: number | null
+      last_activity: string | null
+    }>
+    total: number
+    page: number
+    page_size: number
+  }
+  recent_calls: {
+    items: Array<{
+      id: string
+      caller_masked: string
+      recipient_masked: string
+      direction: string
+      agent_id: string | null
+      agent_name: string
+      phone_number: string
+      status: string
+      duration_seconds: number
+      started_at: string | null
+      outcome: string
+      ai_summary: string
+      intent: string
+    }>
+    total: number
+    page: number
+    page_size: number
+  }
+  recent_conversations: Array<{
+    id: string
+    call_id: string
+    contact_masked: string
+    agent_name: string
+    date: string | null
+    duration_seconds: number
+    ai_summary: string | null
+    detected_intent: string | null
+    outcome: string
+  }>
+  usage_summary: {
+    billable_minutes: number
+    calls_processed: number
+    llm_tokens: number
+    storage_mb_used: number
+    included_minutes: number
+    monthly_spend_limit_usd: number
+    utilization_pct: number
+    currency: string
+    plan_tier: string
+  }
+  provider_health: Array<{
+    component: string
+    provider_name: string
+    status: 'OPERATIONAL' | 'DEGRADED' | 'DISCONNECTED' | 'UNKNOWN'
+    last_tested_at: string | null
+  }>
+  alerts: Array<{
+    id: string
+    severity: 'CRITICAL' | 'WARNING' | 'INFORMATION'
+    description: string
+    timestamp: string
+    resource_type: string
+    resource_id: string
+    action_path: string
+  }>
+}
+
 export const voiceApi = {
+  getOverview: (params?: {
+    days?: number
+    start_date?: string
+    end_date?: string
+    agent_id?: string
+    granularity?: 'hourly' | 'daily' | 'weekly'
+    status?: string
+    direction?: string
+    q?: string
+    agent_status?: string
+    agent_q?: string
+    agents_page?: number
+    calls_page?: number
+    page_size?: number
+  }) => {
+    const qs = new URLSearchParams()
+    if (params?.days) qs.set('days', String(params.days))
+    if (params?.start_date) qs.set('start_date', params.start_date)
+    if (params?.end_date) qs.set('end_date', params.end_date)
+    if (params?.agent_id) qs.set('agent_id', params.agent_id)
+    if (params?.granularity) qs.set('granularity', params.granularity)
+    if (params?.status) qs.set('status', params.status)
+    if (params?.direction) qs.set('direction', params.direction)
+    if (params?.q) qs.set('q', params.q)
+    if (params?.agent_status) qs.set('agent_status', params.agent_status)
+    if (params?.agent_q) qs.set('agent_q', params.agent_q)
+    if (params?.agents_page) qs.set('agents_page', String(params.agents_page))
+    if (params?.calls_page) qs.set('calls_page', String(params.calls_page))
+    if (params?.page_size) qs.set('page_size', String(params.page_size))
+    const suffix = qs.toString() ? `?${qs.toString()}` : ''
+    return api.get<VoiceOverviewResponse>(`/voice/overview${suffix}`)
+  },
   getAnalytics: (params?: {
     days?: number
     start_date?: string
