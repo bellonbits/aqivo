@@ -1,8 +1,9 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
+  AdjustmentsHorizontalIcon,
   ArrowUpTrayIcon,
   MagnifyingGlassIcon,
   SparklesIcon,
@@ -20,6 +21,7 @@ import {
   ChartContainer,
   StatusIndicator,
   DataTable,
+  ConfigurationDrawer,
 } from '@/components/analytics/AnalyticsUI'
 
 interface IngestedRec {
@@ -44,17 +46,43 @@ interface BranchItem {
   is_active: boolean
 }
 
+const DEFAULT_SECTIONS = {
+  kpis: true,
+  insights: true,
+  financial_chart: true,
+  commercial_segments: true,
+  recent_records: true,
+}
+const PREFS_KEY = 'aqivo_exec_overview_prefs_v1'
+
 export default function AnalyticsOverview() {
   const { me } = useAuth()
   const { business } = useBusiness()
-  const [dateRange, setDateRange] = useState<'7D' | '30D' | '90D' | 'ALL'>('30D')
+  const [dateRange, setDateRange] = useState<'7D' | '30D' | '90D' | 'YTD' | 'ALL'>('30D')
+  const [compareMode, setCompareMode] = useState<'prev' | 'none'>('prev')
+  const [customOpen, setCustomOpen] = useState(false)
+  const [sections, setSections] = useState<typeof DEFAULT_SECTIONS>(() => {
+    try {
+      const raw = localStorage.getItem(PREFS_KEY)
+      return raw ? { ...DEFAULT_SECTIONS, ...JSON.parse(raw) } : DEFAULT_SECTIONS
+    } catch {
+      return DEFAULT_SECTIONS
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(sections))
+    } catch {
+      /* ignore */
+    }
+  }, [sections])
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [search, setSearch] = useState('')
 
   const baseCurrency = business?.currency ?? 'KES'
   const firstName = (me?.user.full_name || 'Partner').split(' ')[0]
 
-  const daysNum = dateRange === '7D' ? 7 : dateRange === '30D' ? 30 : dateRange === '90D' ? 90 : 0
+  const daysNum = dateRange === '7D' ? 7 : dateRange === '30D' ? 30 : dateRange === '90D' ? 90 : dateRange === 'YTD' ? 365 : 0
   const execQ = useQuery({
     queryKey: ['analytics-bi-exec-overview', daysNum],
     queryFn: () => api.get<any>('/analytics-bi/executive-overview', { days: daysNum }),
@@ -175,7 +203,7 @@ export default function AnalyticsOverview() {
         actions={
           <>
             <div className="inline-flex rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-0.5 text-[11px] font-medium">
-              {(['7D', '30D', '90D', 'ALL'] as const).map((r) => (
+              {(['7D', '30D', '90D', 'YTD', 'ALL'] as const).map((r) => (
                 <button
                   key={r}
                   type="button"
@@ -190,6 +218,23 @@ export default function AnalyticsOverview() {
                 </button>
               ))}
             </div>
+            <select
+              value={compareMode}
+              onChange={(e) => setCompareMode(e.target.value as 'prev' | 'none')}
+              aria-label="Comparison period"
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 outline-none"
+            >
+              <option value="prev">Compare: Previous period</option>
+              <option value="none">Compare: None</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => setCustomOpen(true)}
+              className="inline-flex items-center gap-1 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:border-[#0095D4]"
+            >
+              <AdjustmentsHorizontalIcon className="size-3.5" />
+              Customize
+            </button>
             <button
               type="button"
               onClick={() => {
@@ -221,12 +266,13 @@ export default function AnalyticsOverview() {
       />
 
       {/* Top KPI Row */}
+      {sections.kpis && (
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
           label="Net Operating Surplus"
           value={money(exec?.kpis?.net_profit?.current ?? metrics.net, baseCurrency)}
           comparison={
-            exec?.kpis?.net_profit
+            compareMode === 'prev' && exec?.kpis?.net_profit
               ? `${exec.kpis.net_profit.delta_pct >= 0 ? '+' : ''}${exec.kpis.net_profit.delta_pct}% vs prior · Margin ${exec?.kpis?.operating_margin?.current ?? 0}%`
               : `${dateFilteredRecords.length} validated records`
           }
@@ -236,7 +282,7 @@ export default function AnalyticsOverview() {
           label="Total Revenue"
           value={money(exec?.kpis?.total_revenue?.current ?? metrics.revenue, baseCurrency)}
           comparison={
-            exec?.kpis?.total_revenue
+            compareMode === 'prev' && exec?.kpis?.total_revenue
               ? `${exec.kpis.total_revenue.delta_pct >= 0 ? '+' : ''}${exec.kpis.total_revenue.delta_pct}% vs prior (${baseCurrency})`
               : 'Validated inflows'
           }
@@ -259,38 +305,65 @@ export default function AnalyticsOverview() {
           status={failedJobs > 0 ? 'negative' : 'positive'}
         />
       </div>
+      )}
 
-      {/* Evidence-based Intelligence Feed */}
-      {(exec?.intelligence_feed?.length ?? 0) > 0 && (
-        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
-              <SparklesIcon className="size-4 text-[#00BFFF]" />
-              Executive Intelligence Feed
-            </h2>
-            <span className="text-[11px] text-[#718096]">
-              Generated from persisted ledger &amp; ingestion records
-            </span>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {exec.intelligence_feed.map((item: any) => (
-              <div
-                key={item.id}
-                className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3 text-xs space-y-1"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0095D4]">
-                    {item.type}
-                  </span>
-                  <Link to={item.route} className="text-[11px] font-medium text-[#0095D4] hover:underline">
-                    Investigate &rarr;
-                  </Link>
-                </div>
-                <p className="font-semibold text-[#172033] dark:text-white">{item.title}</p>
-                <p className="text-[11px] text-[#718096]">Evidence: {item.evidence}</p>
-                <p className="text-[11px] text-[#172033] dark:text-slate-300">Action: {item.suggested_action}</p>
+      {/* Business Insights & Management Attention */}
+      {sections.insights && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                <SparklesIcon className="size-4 text-[#00BFFF]" />
+                Business Insights
+              </h2>
+              <span className="text-[11px] text-[#718096]">Data-supported observations</span>
+            </div>
+            {(exec?.intelligence_feed || []).filter((i: any) => i.type === 'OBSERVATION').length === 0 ? (
+              <p className="text-xs text-[#718096] py-3">No period observations available yet. Import or sync records to generate insights.</p>
+            ) : (
+              <div className="space-y-2">
+                {(exec?.intelligence_feed || [])
+                  .filter((i: any) => i.type === 'OBSERVATION')
+                  .map((item: any) => (
+                    <div key={item.id} className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#172033] dark:text-white">{item.title}</span>
+                        <Link to={item.route} className="text-[11px] font-medium text-[#0095D4] hover:underline shrink-0">
+                          Explore &rarr;
+                        </Link>
+                      </div>
+                      <p className="text-[11px] text-[#718096]">Evidence: {item.evidence}</p>
+                    </div>
+                  ))}
               </div>
-            ))}
+            )}
+          </div>
+
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Management Attention</h2>
+              <span className="text-[11px] text-[#718096]">Actionable variances &amp; alerts</span>
+            </div>
+            {(exec?.intelligence_feed || []).filter((i: any) => i.type === 'RECOMMENDATION').length === 0 ? (
+              <p className="text-xs text-[#718096] py-3">No budget overruns, overdue receivables, or failed jobs requiring attention.</p>
+            ) : (
+              <div className="space-y-2">
+                {(exec?.intelligence_feed || [])
+                  .filter((i: any) => i.type === 'RECOMMENDATION')
+                  .map((item: any) => (
+                    <div key={item.id} className="rounded-lg border border-amber-200/70 dark:border-amber-500/30 bg-amber-50/50 dark:bg-amber-500/10 p-3 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-semibold text-[#172033] dark:text-white">{item.title}</span>
+                        <Link to={item.route} className="text-[11px] font-medium text-[#0095D4] hover:underline shrink-0">
+                          Investigate &rarr;
+                        </Link>
+                      </div>
+                      <p className="text-[11px] text-[#718096]">Evidence: {item.evidence}</p>
+                      <p className="text-[11px] text-[#172033] dark:text-slate-300">Next step: {item.suggested_action}</p>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -404,7 +477,31 @@ export default function AnalyticsOverview() {
         </div>
       </div>
 
+      {/* Commercial Segments Breakdown */}
+      {sections.commercial_segments && (exec?.top_categories?.length ?? 0) > 0 && (
+        <ChartContainer
+          title="Commercial Performance — Top Revenue Segments"
+          subtitle={`Share of period revenue in ${baseCurrency}`}
+          actions={
+            <Link to="/analytics-suite/commercial" className="text-[11px] font-medium text-[#0095D4] hover:underline">
+              Open Commercial Intelligence &rarr;
+            </Link>
+          }
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 text-xs">
+            {exec.top_categories.map((c: any) => (
+              <div key={c.category} className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+                <p className="truncate font-medium text-[#718096]">{c.category}</p>
+                <p className="mt-1 font-semibold text-[#172033] dark:text-white tabular-nums">{money(c.amount, baseCurrency)}</p>
+                <p className="text-[11px] text-[#0095D4]">{c.share_pct}% share</p>
+              </div>
+            ))}
+          </div>
+        </ChartContainer>
+      )}
+
       {/* Recent Ingested Records */}
+      {sections.recent_records && (
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Recent Ingested Records</h2>
@@ -462,6 +559,49 @@ export default function AnalyticsOverview() {
           emptyDescription="Go to Data sources to upload CSV/Excel files or sync a connector."
         />
       </div>
+      )}
+
+      <ConfigurationDrawer
+        open={customOpen}
+        title="Customize Executive Overview"
+        onClose={() => setCustomOpen(false)}
+      >
+        <div className="space-y-4 text-xs">
+          <p className="text-[#718096]">
+            Personalize which sections appear on your Executive Overview. Preferences are saved locally for this browser.
+          </p>
+          <div className="space-y-2">
+            {(
+              [
+                ['kpis', 'Executive KPI Cards'],
+                ['insights', 'Business Insights & Management Attention'],
+                ['financial_chart', 'Revenue vs Expenses & Operational Health'],
+                ['commercial_segments', 'Commercial Top Revenue Segments'],
+                ['recent_records', 'Recent Ingested Records Table'],
+              ] as const
+            ).map(([key, label]) => (
+              <label
+                key={key}
+                className="flex items-center justify-between rounded-md border border-[#E7ECF2] dark:border-white/10 px-3 py-2 cursor-pointer"
+              >
+                <span className="font-medium text-[#172033] dark:text-white">{label}</span>
+                <input
+                  type="checkbox"
+                  checked={sections[key]}
+                  onChange={() => setSections((prev) => ({ ...prev, [key]: !prev[key] }))}
+                />
+              </label>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSections(DEFAULT_SECTIONS)}
+            className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 py-2 font-medium hover:border-[#0095D4]"
+          >
+            Reset Default Layout
+          </button>
+        </div>
+      </ConfigurationDrawer>
     </div>
   )
 }
