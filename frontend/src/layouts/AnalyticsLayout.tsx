@@ -23,6 +23,7 @@ import {
 } from '@heroicons/react/24/outline'
 import {
   Compass,
+  CreditCard,
   LayoutDashboard,
   Gauge,
   Terminal,
@@ -66,10 +67,12 @@ const SIDEBAR_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'INTELLIGENCE',
     items: [
-      { to: '/analytics-suite/forecast-ai', label: 'AI analyst', Icon: SparklesIcon },
+      { to: '/analytics-suite/forecast-ai', label: 'Predictive ML & Forecast', Icon: TrendingUp },
+      { to: '/analytics-suite/ai-analyst', label: 'AI analyst', Icon: SparklesIcon },
       { to: '/analytics-suite/financials', label: 'Financials', Icon: BanknotesIcon },
       { to: '/analytics-suite/organization', label: 'Organization', Icon: BuildingOffice2Icon },
       { to: '/analytics-suite/enterprise', label: 'Governance', Icon: ShieldCheckIcon },
+      { to: '/analytics-suite/billing', label: 'Usage & Billing', Icon: CreditCard },
     ],
   },
 ]
@@ -84,7 +87,10 @@ const COMMAND_ITEMS = [
   { label: 'SQL Workspace', to: '/analytics-suite/bi?tab=sql', group: 'Analytics' },
   { label: 'Dashboard Builder', to: '/analytics-suite/bi?tab=dashboards', group: 'Analytics' },
   { label: 'Financial Statements (P&L / BS / CF)', to: '/analytics-suite/financials', group: 'Intelligence' },
-  { label: 'AI Analyst & Forecasting', to: '/analytics-suite/forecast-ai', group: 'Intelligence' },
+  { label: 'Predictive ML & Forecasting', to: '/analytics-suite/forecast-ai', group: 'Intelligence' },
+  { label: 'AI Analyst Workspace', to: '/analytics-suite/ai-analyst', group: 'Intelligence' },
+  { label: 'Usage & Billing', to: '/analytics-suite/billing', group: 'Governance' },
+  { label: 'Enterprise Governance', to: '/analytics-suite/enterprise', group: 'Governance' },
 ]
 
 export default function AnalyticsLayout() {
@@ -94,7 +100,41 @@ export default function AnalyticsLayout() {
   const loc = useLocation()
   const navigate = useNavigate()
 
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('aqivo_analytics_sidebar_collapsed') === '1'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('aqivo_analytics_sidebar_collapsed', collapsed ? '1' : '0')
+    } catch {
+      /* ignore */
+    }
+  }, [collapsed])
+
+  const breadcrumbLabel = useMemo(() => {
+    const p = loc.pathname
+    if (p === '/analytics-suite') return 'Overview'
+    if (p.startsWith('/analytics-suite/bi')) {
+      const t = new URLSearchParams(loc.search).get('tab')
+      return t ? `Business Intelligence / ${t.charAt(0).toUpperCase() + t.slice(1)}` : 'Business Intelligence / Explore'
+    }
+    if (p.startsWith('/analytics-suite/financials')) return 'Financial Intelligence'
+    if (p.startsWith('/analytics-suite/commercial')) return 'Commercial Intelligence'
+    if (p.startsWith('/analytics-suite/advanced')) return 'Advanced Analytics'
+    if (p.startsWith('/analytics-suite/forecast-ai')) return 'Predictive Intelligence'
+    if (p.startsWith('/analytics-suite/ai-analyst')) return 'AI Analyst'
+    if (p.startsWith('/analytics-suite/data')) return 'Data Management'
+    if (p.startsWith('/analytics-suite/ingestion')) return 'Data Sources'
+    if (p.startsWith('/analytics-suite/pipelines')) return 'Pipelines'
+    if (p.startsWith('/analytics-suite/organization')) return 'Organization'
+    if (p.startsWith('/analytics-suite/enterprise')) return 'Enterprise Governance'
+    if (p.startsWith('/analytics-suite/billing')) return 'Usage & Billing'
+    return 'Workspace'
+  }, [loc.pathname, loc.search])
   const [mobileOpen, setMobileOpen] = useState(false)
   const [profileModalOpen, setProfileModalOpen] = useState(false)
   const [rightPanelOpen, setRightPanelOpen] = useState(false)
@@ -337,7 +377,10 @@ export default function AnalyticsLayout() {
             >
               <Bars3Icon className="size-5" />
             </button>
-            <span className="text-xs font-medium text-[#718096]">Aqivo Analytics</span>
+            <span className="text-xs font-medium text-[#718096]">
+              Aqivo Analytics <span className="mx-1 text-slate-400">/</span>{' '}
+              <span className="text-[#172033] dark:text-white font-semibold">{breadcrumbLabel}</span>
+            </span>
           </div>
 
           <div className="flex items-center gap-2 relative">
