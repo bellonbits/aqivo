@@ -2,143 +2,197 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import {
-  RectangleStackIcon,
   ClockIcon,
   ExclamationTriangleIcon,
   LinkIcon,
   CircleStackIcon,
-  BoltIcon,
   CheckCircleIcon,
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { ApprovalDrawer } from '@/components/automate/AutomateUI'
+import {
+  TemplateCard,
+  TemplateCategoryNavigation,
+  TemplateEmptyState,
+  TemplateLoadingState,
+  TemplatePreviewDrawer,
+  TemplateSetupWizard,
+  TemplatesPageHeader,
+  type WorkflowTemplateItem,
+} from '@/components/flowpilot/TemplatesLibraryComponents'
 
 export function TemplatesPage() {
   const qc = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
   const [category, setCategory] = useState('All')
-  const [previewTpl, setPreviewTpl] = useState<any | null>(null)
+  const [search, setSearch] = useState('')
+  const [sortBy, setSortBy] = useState('featured')
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [previewId, setPreviewId] = useState<string | null>(null)
+  const [wizardTpl, setWizardTpl] = useState<WorkflowTemplateItem | null>(null)
 
   const tplQ = useQuery({
-    queryKey: ['fp-templates'],
-    queryFn: () => api.get<{ items: any[] }>('/flowpilot/templates'),
+    queryKey: ['wf-templates', category, search, favoritesOnly],
+    queryFn: () => {
+      const qs = new URLSearchParams()
+      if (category !== 'All') qs.set('category', category)
+      if (search.trim()) qs.set('q', search.trim())
+      if (favoritesOnly) qs.set('favorites_only', 'true')
+      const suffix = qs.toString() ? `?${qs.toString()}` : ''
+      return api.get<{ items: WorkflowTemplateItem[]; total: number }>(`/workflow-templates${suffix}`)
+    },
   })
 
-  const deployMut = useMutation({
-    mutationFn: (tpl: any) =>
-      api.post('/flowpilot/workflows', {
-        name: tpl.name,
-        trigger_type: tpl.trigger_type,
-        requires_approval: tpl.requires_approval,
-      }),
-    onSuccess: (_res, tpl) => {
-      toast.ok(`Deployed "${tpl.name}" to Workflows`)
-      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
-      navigate('/flowpilot/workflows')
+  const catsQ = useQuery({
+    queryKey: ['wf-template-categories'],
+    queryFn: () => api.get<{ categories: Array<{ name: string; count: number }> }>('/workflow-templates/categories'),
+  })
+
+  const detailQ = useQuery({
+    queryKey: ['wf-template-detail', previewId],
+    enabled: Boolean(previewId),
+    queryFn: () => api.get<WorkflowTemplateItem>(`/workflow-templates/${previewId}`),
+  })
+
+  const intQ = useQuery({
+    queryKey: ['fp-integrations'],
+    queryFn: () => api.get<{ items: Array<{ id: string; name: string; provider: string; status: string }> }>('/flowpilot/integrations'),
+  })
+
+  const favMut = useMutation({
+    mutationFn: (tpl: WorkflowTemplateItem) =>
+      tpl.is_favorite
+        ? api.del(`/workflow-templates/${tpl.id}/favorite`)
+        : api.post(`/workflow-templates/${tpl.id}/favorite`, {}),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ['wf-templates'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const items = tplQ.data?.items || []
-  const categories = ['All', 'Finance', 'Customer Ops', 'Security']
-  const filtered = category === 'All' ? items : items.filter((t) => t.category === category)
+  const instantiateMut = useMutation({
+    mutationFn: (p: {
+      templateId: string
+      name: string
+      description: string
+      category: string
+      selected_integrations: Record<string, string>
+      business_rules: Record<string, unknown>
+      requires_approval: boolean
+      approval_settings: Record<string, unknown>
+    }) =>
+      api.post<{ workflow_id: string }>(`/workflow-templates/${p.templateId}/instantiate`, {
+        name: p.name,
+        description: p.description,
+        category: p.category,
+        selected_integrations: p.selected_integrations,
+        business_rules: p.business_rules,
+        requires_approval: p.requires_approval,
+        approval_settings: p.approval_settings,
+      }),
+    onSuccess: (res) => {
+      toast.ok('Draft workflow created from template')
+      setWizardTpl(null)
+      setPreviewId(null)
+      void qc.invalidateQueries({ queryKey: ['fp-workflows'] })
+      navigate(`/flowpilot/workflows/${res.workflow_id}`)
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const items = [...(tplQ.data?.items || [])].sort((a, b) => {
+    if (sortBy === 'name') return a.name.localeCompare(b.name)
+    if (sortBy === 'steps') return b.steps_count - a.steps_count
+    return Number(b.featured) - Number(a.featured)
+  })
+  const featuredItems = items.filter((t) => t.featured)
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">Workflow Templates</h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Pre-built automation blueprints with human-in-the-loop approval gates.
-          </p>
+      <TemplatesPageHeader
+        total={tplQ.data?.total ?? items.length}
+        search={search}
+        sortBy={sortBy}
+        viewMode={viewMode}
+        isFetching={tplQ.isFetching}
+        onSearch={setSearch}
+        onSort={setSortBy}
+        onViewMode={setViewMode}
+        onRefresh={() => void tplQ.refetch()}
+        onCreateCustom={() => navigate('/flowpilot/workflows')}
+      />
+
+      <TemplateCategoryNavigation
+        categories={catsQ.data?.categories || []}
+        activeCategory={category}
+        favoritesOnly={favoritesOnly}
+        onSelectCategory={(c) => {
+          setCategory(c)
+          setFavoritesOnly(false)
+        }}
+        onToggleFavorites={() => setFavoritesOnly((f) => !f)}
+      />
+
+      {category === 'All' && !search && !favoritesOnly && featuredItems.length > 0 && (
+        <div className="space-y-2.5">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#718096]">Featured Templates</h2>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {featuredItems.slice(0, 3).map((tpl) => (
+              <TemplateCard
+                key={`feat-${tpl.id}`}
+                tpl={tpl}
+                onPreview={(t) => setPreviewId(t.id)}
+                onUse={(t) => setWizardTpl(t)}
+                onToggleFavorite={(t) => favMut.mutate(t)}
+              />
+            ))}
+          </div>
         </div>
-        <div className="flex items-center gap-1.5">
-          {categories.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setCategory(cat)}
-              className={`rounded-xl px-3 py-1.5 text-xs font-medium transition ${
-                category === cat
-                  ? 'bg-slate-900 dark:bg-[#1d7afc] text-white'
-                  : 'border border-slate-200 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:bg-slate-50'
-              }`}
-            >
-              {cat}
-            </button>
+      )}
+
+      {tplQ.isLoading ? (
+        <TemplateLoadingState />
+      ) : items.length === 0 ? (
+        <TemplateEmptyState
+          onReset={() => {
+            setCategory('All')
+            setSearch('')
+            setFavoritesOnly(false)
+          }}
+        />
+      ) : (
+        <div className={viewMode === 'grid' ? 'grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4' : 'space-y-3'}>
+          {items.map((tpl) => (
+            <TemplateCard
+              key={tpl.id}
+              tpl={tpl}
+              onPreview={(t) => setPreviewId(t.id)}
+              onUse={(t) => setWizardTpl(t)}
+              onToggleFavorite={(t) => favMut.mutate(t)}
+            />
           ))}
         </div>
-      </div>
+      )}
 
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {filtered.map((tpl) => (
-          <div
-            key={tpl.key}
-            className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5 flex flex-col justify-between space-y-4"
-          >
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 dark:bg-white/10 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700 dark:text-slate-200">
-                  <RectangleStackIcon className="size-3" />
-                  {tpl.category}
-                </span>
-                <span className="text-[10px] font-mono text-slate-400">{tpl.trigger_type}</span>
-              </div>
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{tpl.name}</h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{tpl.description}</p>
-            </div>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => setPreviewTpl(tpl)}
-                className="rounded-xl border border-slate-200 dark:border-white/10 px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
-              >
-                Preview
-              </button>
-              <button
-                type="button"
-                onClick={() => deployMut.mutate(tpl)}
-                disabled={deployMut.isPending}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 dark:bg-[#1d7afc] px-3.5 py-2 text-xs font-semibold text-white hover:opacity-90 transition"
-              >
-                <BoltIcon className="size-3.5" />
-                Use template
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <TemplatePreviewDrawer
+        tpl={detailQ.data || null}
+        onClose={() => setPreviewId(null)}
+        onUse={(t) => {
+          setPreviewId(null)
+          setWizardTpl(t)
+        }}
+      />
 
-      <ApprovalDrawer
-        open={Boolean(previewTpl)}
-        title={previewTpl ? previewTpl.name : 'Template Preview'}
-        subtitle={previewTpl ? `${previewTpl.category} · Trigger: ${previewTpl.trigger_type}` : undefined}
-        onClose={() => setPreviewTpl(null)}
-      >
-        {previewTpl && (
-          <div className="space-y-4 text-xs">
-            <p className="text-slate-600 dark:text-slate-300 leading-relaxed">{previewTpl.description}</p>
-            <div className="rounded-xl border border-slate-200 dark:border-white/10 bg-slate-50 dark:bg-white/5 p-3.5 space-y-1.5">
-              <p className="font-semibold text-slate-900 dark:text-white">Requirements &amp; Guardrails</p>
-              <p className="text-slate-500">1. Trigger event: <span className="font-mono">{previewTpl.trigger_type}</span></p>
-              <p className="text-slate-500">2. Human Approval Gate: {previewTpl.requires_approval ? 'Enabled (Mandatory)' : 'Optional'}</p>
-              <p className="text-slate-500">3. Audit Log &amp; Idempotency: Enforced automatically</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                deployMut.mutate(previewTpl)
-                setPreviewTpl(null)
-              }}
-              className="w-full rounded-xl bg-[#1d7afc] text-white py-2.5 font-semibold"
-            >
-              Deploy Blueprint to Workflows
-            </button>
-          </div>
-        )}
-      </ApprovalDrawer>
+      <TemplateSetupWizard
+        tpl={wizardTpl}
+        integrations={intQ.data?.items || []}
+        submitting={instantiateMut.isPending}
+        onClose={() => setWizardTpl(null)}
+        onInstantiate={(payload) => instantiateMut.mutate(payload)}
+      />
     </div>
   )
 }

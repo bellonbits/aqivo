@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useParams } from 'react-router-dom'
 import { ArrowLeftIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
@@ -28,13 +29,18 @@ type DetailTab = 'overview' | 'builder' | 'executions' | 'logs' | 'versions' | '
 export default function AutomationsIntegrationsPage() {
   const qc = useQueryClient()
   const toast = useToast()
+  const { workflowId } = useParams<{ workflowId?: string }>()
 
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('')
   const [sortBy, setSortBy] = useState('updated')
   const [selectedIds, setSelectedIds] = useState<string[]>([])
   const [createOpen, setCreateOpen] = useState(false)
-  const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(null)
+  const [activeWorkflowId, setActiveWorkflowId] = useState<string | null>(workflowId || null)
+
+  useEffect(() => {
+    if (workflowId) setActiveWorkflowId(workflowId)
+  }, [workflowId])
   const [detailTab, setDetailTab] = useState<DetailTab>('builder')
   const [draftGraph, setDraftGraph] = useState<WorkflowGraph | null>(null)
   const [validationResult, setValidationResult] = useState<{ valid: boolean; errors: string[]; warnings: string[] } | null>(null)

@@ -1248,7 +1248,11 @@ def _validate_workflow_graph(wf: FpWorkflowDefinition) -> dict[str, Any]:
 def list_workflows(
     uow: FlowPilotUnitOfWork = Depends(get_flowpilot_uow("finance:read")),
 ):
-    defs = uow.workflows.list()
+    defs = [
+        d
+        for d in uow.workflows.list()
+        if not (d.conditions or {}).get("is_template") and not (d.conditions or {}).get("is_favorites_store")
+    ]
     execs = uow.executions.list(order_by=desc(FpWorkflowExecution.created_at), limit=100)
     wf_name_map = {d.id: d.name for d in defs}
     execs_by_wf: dict[uuid.UUID, list[FpWorkflowExecution]] = {}

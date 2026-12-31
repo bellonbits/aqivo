@@ -217,6 +217,7 @@ export default function App() {
                 <Route path="/flowpilot" element={<FlowPilotLayout />}>
                   <Route index element={<FlowPilotOverview />} />
                   <Route path="workflows" element={<AutomationsIntegrationsPage />} />
+                  <Route path="workflows/:workflowId" element={<AutomationsIntegrationsPage />} />
                   <Route path="templates" element={<TemplatesPage />} />
                   <Route path="customer-ops" element={<CustomerOpsPage />} />
                   <Route path="ai-config" element={<FlowPilotSettingsPage />} />
