@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavLink, Outlet, Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   Squares2X2Icon,
   CircleStackIcon,
@@ -31,6 +32,7 @@ import {
   TrendingUp,
 } from 'lucide-react'
 import { useAuth } from '@/features/auth/AuthContext'
+import { setBusinessOverride } from '@/lib/api'
 import { useTheme } from '@/context/ThemeContext'
 import { NotificationCenter } from '@/components/analytics/AnalyticsUI'
 import { AnalyticsErrorBoundary } from '@/components/analytics/AnalyticsErrorBoundary'
@@ -96,6 +98,7 @@ const COMMAND_ITEMS = [
 
 export default function AnalyticsLayout() {
   const { me, loading, logout } = useAuth()
+  const qc = useQueryClient()
   const { theme, toggleTheme } = useTheme()
   const isDark = theme === 'dark'
   const loc = useLocation()
@@ -224,20 +227,31 @@ export default function AnalyticsLayout() {
             <ChevronDownIcon className="size-3.5 text-[#718096] shrink-0" />
           </button>
           {orgOpen && (
-            <div className="absolute left-3 right-3 top-12 z-40 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-1 shadow-lg text-xs">
-              {(me?.memberships?.length ? me.memberships.map((m) => m.business_name) : ['Aqivo Analytics', 'Demo Warehouse']).map((name) => (
+            <div className="absolute left-3 right-3 top-12 z-40 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-1 shadow-lg text-xs space-y-0.5">
+              {(me?.memberships?.length ? me.memberships : [{ business_id: '', business_name: 'Aqivo Analytics' }]).map((m) => (
                 <button
-                  key={name}
+                  key={m.business_id || m.business_name}
                   type="button"
                   onClick={() => {
-                    setActiveOrg(name)
+                    setActiveOrg(m.business_name)
+                    if (m.business_id) {
+                      setBusinessOverride(m.business_id)
+                      void qc.invalidateQueries()
+                    }
                     setOrgOpen(false)
                   }}
                   className="block w-full text-left rounded px-2.5 py-1.5 hover:bg-[#F7F9FC] dark:hover:bg-white/5 text-[#172033] dark:text-slate-200"
                 >
-                  {name}
+                  {m.business_name}
                 </button>
               ))}
+              <Link
+                to="/analytics-suite/onboarding"
+                onClick={() => setOrgOpen(false)}
+                className="block w-full text-left rounded px-2.5 py-1.5 text-[#0095D4] font-medium hover:bg-[#F7F9FC] dark:hover:bg-white/5 border-t border-[#E7ECF2] dark:border-white/10 mt-1 pt-1.5"
+              >
+                + New Organization / Workspace
+              </Link>
             </div>
           )}
         </div>

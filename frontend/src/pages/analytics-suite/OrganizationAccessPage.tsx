@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   BuildingOffice2Icon,
@@ -6,8 +7,11 @@ import {
   GlobeAltIcon,
   ShieldCheckIcon,
   PlusIcon,
+  Cog6ToothIcon,
+  KeyIcon,
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
+import { useBusiness } from '@/hooks/useBusiness'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate } from '@/lib/format'
 import {
@@ -29,12 +33,35 @@ const ALL_MODULES = [
   'organization',
 ]
 
-type OrgTab = 'structure' | 'currencies' | 'access' | 'audit'
+export type OrgTab = 'structure' | 'currencies' | 'access' | 'roles' | 'settings' | 'audit'
+
+const ROLE_MATRIX = [
+  { role: 'BUSINESS_OWNER', label: 'Organization Owner', perms: ['org:read', 'org:write', 'members:manage', 'finance:read', 'finance:write', 'reports:read', 'reports:export'] },
+  { role: 'BUSINESS_ADMIN', label: 'Administrator', perms: ['org:read', 'org:write', 'members:manage', 'finance:read', 'finance:write', 'reports:read', 'reports:export'] },
+  { role: 'BUSINESS_MANAGER', label: 'Finance / Analytics Manager', perms: ['org:read', 'finance:read', 'finance:write', 'reports:read', 'reports:export'] },
+  { role: 'SALES', label: 'Commercial Analyst', perms: ['org:read', 'reports:read'] },
+  { role: 'EDITOR', label: 'BI Editor', perms: ['org:read', 'reports:read', 'reports:export'] },
+  { role: 'STAFF', label: 'Report Viewer', perms: ['org:read', 'reports:read'] },
+]
+
+function tabFromPath(pathname: string): OrgTab {
+  if (pathname.endsWith('/members') || pathname.endsWith('/invitations')) return 'access'
+  if (pathname.endsWith('/roles') || pathname.endsWith('/permissions')) return 'roles'
+  if (pathname.endsWith('/profile') || pathname.endsWith('/settings')) return 'settings'
+  if (pathname.endsWith('/activity')) return 'audit'
+  return 'structure'
+}
 
 export default function OrganizationAccessPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<OrgTab>('structure')
+  const { business } = useBusiness()
+  const loc = useLocation()
+  const [tab, setTab] = useState<OrgTab>(() => tabFromPath(loc.pathname))
+
+  useEffect(() => {
+    setTab(tabFromPath(loc.pathname))
+  }, [loc.pathname])
 
   const [branchForm, setBranchForm] = useState({ name: '', code: '', city: '', currency: 'KES', is_headquarters: false })
   const [wsForm, setWsForm] = useState({ name: '', currency: 'KES', country_code: 'KE', city: '' })
@@ -146,6 +173,8 @@ export default function OrganizationAccessPage() {
             { id: 'structure', label: 'Branches & Departments', Icon: BuildingOffice2Icon },
             { id: 'currencies', label: 'FX Currency Rates', Icon: GlobeAltIcon },
             { id: 'access', label: 'Members & Invitations', Icon: UsersIcon },
+            { id: 'roles', label: 'Roles & Permissions', Icon: KeyIcon },
+            { id: 'settings', label: 'Profile & Settings', Icon: Cog6ToothIcon },
             { id: 'audit', label: 'Tenant Audit Log', Icon: ShieldCheckIcon },
           ] as const
         ).map(({ id, label, Icon }) => (
@@ -540,6 +569,63 @@ export default function OrganizationAccessPage() {
           }))}
           emptyTitle="No audit events recorded"
         />
+      )}
+
+      {tab === 'roles' && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+          <div>
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">System Roles &amp; Backend Permission Matrix</h2>
+            <p className="text-[11px] text-[#718096]">
+              Authoritative server-side RBAC permissions enforced on every tenant API route. Use Members &amp; Invitations to customize per-member module scopes.
+            </p>
+          </div>
+          <DataTable
+            columns={[
+              { key: 'role', label: 'Role Identifier' },
+              { key: 'label', label: 'Display Name' },
+              { key: 'perms', label: 'Granted Permissions' },
+            ]}
+            rows={ROLE_MATRIX.map((r) => ({
+              role: <span key={r.role} className="font-mono text-[11px] font-semibold text-[#0095D4]">{r.role}</span>,
+              label: <span className="font-medium text-[#172033] dark:text-white">{r.label}</span>,
+              perms: (
+                <div className="flex flex-wrap gap-1">
+                  {r.perms.map((p) => (
+                    <span key={p} className="rounded bg-[#F7F9FC] dark:bg-white/10 px-2 py-0.5 font-mono text-[10px]">
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              ),
+            }))}
+            emptyTitle="No roles defined"
+          />
+        </div>
+      )}
+
+      {tab === 'settings' && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-4 text-xs">
+          <div>
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Organization Profile &amp; Localization</h2>
+            <p className="text-[11px] text-[#718096]">Active tenant configuration persisted in the platform directory.</p>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">Organization Name</p>
+              <p className="mt-1 font-semibold text-[#172033] dark:text-white">{business?.name || 'Aqivo Analytics'}</p>
+            </div>
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">Reporting Currency</p>
+              <p className="mt-1 font-semibold text-[#172033] dark:text-white">{business?.currency || 'KES'}</p>
+            </div>
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">Timezone &amp; Country</p>
+              <p className="mt-1 font-semibold text-[#172033] dark:text-white">
+                {business?.timezone || 'Africa/Nairobi'} · {business?.country_code || 'KE'}
+              </p>
+            </div>
+          </div>
+        </div>
       )}
 
       <ConfigurationDrawer

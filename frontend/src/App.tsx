@@ -65,6 +65,8 @@ const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage
 const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
 const DataManagementPage = page(() => import('@/pages/analytics-suite/DataManagementPage'))
 const AnalyticsBillingPage = page(() => import('@/pages/analytics-suite/AnalyticsBillingPage'))
+const AnalyticsAcceptInvitePage = page(() => import('@/pages/analytics-suite/AnalyticsAcceptInvitePage'))
+const AnalyticsOnboardingPage = page(() => import('@/pages/analytics-suite/AnalyticsOnboardingPage'))
 const AdvancedAnalyticsPage = page(() => import('@/pages/analytics-suite/AdvancedAnalyticsPage'))
 const FlowPilotLayout = lazy(() => import('@/layouts/FlowPilotLayout'))
 const FlowPilotOverview = page(() => import('@/pages/flowpilot/FlowPilotOverview'))
@@ -160,6 +162,13 @@ export default function App() {
                 <Route path="/unitflow/auth" element={<UnitflowAuthPage />} />
                 <Route path="/products/unitflow/auth" element={<UnitflowAuthPage />} />
                 <Route path="/analytics-suite/auth" element={<AnalyticsAuthPage />} />
+                <Route path="/analytics-suite/login" element={<AnalyticsAuthPage />} />
+                <Route path="/analytics-suite/register" element={<AnalyticsAuthPage />} />
+                <Route path="/analytics-suite/verify-email" element={<VerifyEmailPage />} />
+                <Route path="/analytics-suite/forgot-password" element={<ForgotPage />} />
+                <Route path="/analytics-suite/reset-password" element={<ResetPage />} />
+                <Route path="/analytics-suite/invitation/accept" element={<AnalyticsAcceptInvitePage />} />
+                <Route path="/analytics-suite/onboarding" element={<AnalyticsOnboardingPage />} />
                 <Route path="/products/aqivo-analytics/auth" element={<AnalyticsAuthPage />} />
                 <Route path="/flowpilot/auth" element={<FlowPilotAuthPage />} />
                 <Route path="/automate/auth" element={<FlowPilotAuthPage />} />
@@ -214,6 +223,14 @@ export default function App() {
                   <Route path="billing" element={<AnalyticsBillingPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />
+                  <Route path="organization/profile" element={<OrganizationAccessPage />} />
+                  <Route path="organization/workspaces" element={<OrganizationAccessPage />} />
+                  <Route path="organization/members" element={<OrganizationAccessPage />} />
+                  <Route path="organization/invitations" element={<OrganizationAccessPage />} />
+                  <Route path="organization/roles" element={<OrganizationAccessPage />} />
+                  <Route path="organization/permissions" element={<OrganizationAccessPage />} />
+                  <Route path="organization/settings" element={<OrganizationAccessPage />} />
+                  <Route path="organization/activity" element={<OrganizationAccessPage />} />
                   <Route path="data" element={<DataManagementPage />} />
                   <Route path="ingestion" element={<DataIngestionPage />} />
                   <Route path="pipelines" element={<PipelinesPage />} />
