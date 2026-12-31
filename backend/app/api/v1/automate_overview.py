@@ -362,10 +362,10 @@ def get_automate_overview(
     }
 
     # AI Operations & Provider Health
-    ai_ok = sum(1 for l in curr_ai if l.status == "SUCCESS")
-    ai_fail = sum(1 for l in curr_ai if l.status != "SUCCESS")
-    ai_lat = [l.latency_ms for l in curr_ai if l.latency_ms > 0]
-    ai_tokens = sum(int(l.tokens_in or 0) + int(l.tokens_out or 0) for l in curr_ai)
+    ai_ok = sum(1 for l in curr_ai if bool(l.validation_passed))
+    ai_fail = sum(1 for l in curr_ai if not l.validation_passed)
+    ai_lat = [l.latency_ms for l in curr_ai if l.latency_ms and l.latency_ms > 0]
+    ai_tokens = sum(int(l.prompt_tokens or 0) + int(l.completion_tokens or 0) for l in curr_ai)
     ai_cost = round(sum(float(l.cost_usd or 0) for l in curr_ai), 4)
     ai_cfg = get_or_create_ai_config(db, ctx.business_id)
     provider_health = check_all_ai_providers(ai_cfg)
