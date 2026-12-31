@@ -133,6 +133,13 @@ class RestApiConnector(BaseConnector):
                 resp = client.get(url, headers=headers)
                 resp.raise_for_status()
                 body = resp.json()
+        except httpx.HTTPStatusError as exc:
+            if exc.response.status_code == 451:
+                raise ConnectorError(
+                    "REST API returned HTTP 451 (geo-blocked from the server region). "
+                    "For Binance public market data, use https://data-api.binance.vision/api/v3/trades?symbol=BTCUSDT&limit=50"
+                ) from exc
+            raise ConnectorError(f"REST API fetch failed: {exc}") from exc
         except Exception as exc:  # noqa: BLE001
             raise ConnectorError(f"REST API fetch failed: {exc}") from exc
 
