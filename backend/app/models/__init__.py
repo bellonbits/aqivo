@@ -10,6 +10,7 @@ from app.models.finance_intel import *  # noqa: F401,F403
 from app.models.reporting_intel import *  # noqa: F401,F403
 from app.models.enterprise_intel import *  # noqa: F401,F403
 from app.models.flowpilot import *  # noqa: F401,F403
+from app.models.flowpilot_ai_governance import *  # noqa: F401,F403
 from app.models.voice import *  # noqa: F401,F403
 from app.models.portfolio import *  # noqa: F401,F403
 from app.models.analytics_bi import *  # noqa: F401,F403
