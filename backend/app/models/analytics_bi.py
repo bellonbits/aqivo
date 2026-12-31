@@ -90,3 +90,19 @@ class BiDashboardWidget(Base, IdMixin, TimestampMixin, TenantMixin):
     measure: Mapped[str] = mapped_column(String(80), default="amount")
     config_json: Mapped[dict] = mapped_column(JSON, default=dict)
     position_order: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class BiMlModel(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "bi_ml_models"
+
+    name: Mapped[str] = mapped_column(String(140))
+    model_type: Mapped[str] = mapped_column(String(32), default="REGRESSION")  # REGRESSION | TIME_SERIES | CLASSIFICATION
+    algorithm: Mapped[str] = mapped_column(String(48), default="OLS_LINEAR")
+    dataset_id: Mapped[uuid.UUID | None] = fk("bi_datasets.id", nullable=True, ondelete="SET NULL")
+    target_metric: Mapped[str] = mapped_column(String(64), default="amount")
+    features_json: Mapped[list] = mapped_column(JSON, default=list)
+    metrics_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    parameters_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    version: Mapped[int] = mapped_column(Integer, default=1)
+    status: Mapped[str] = mapped_column(String(24), default="TRAINED")  # TRAINED | DEPLOYED | ARCHIVED
+    owner_id: Mapped[uuid.UUID | None] = fk("users.id", nullable=True, ondelete="SET NULL")

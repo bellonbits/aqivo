@@ -182,3 +182,70 @@ def test_phase5_and_phase6_commercial_forecast_export_and_ai(make_owner):
     body = ai_res.json()
     assert "answer" in body
     assert body["key_metrics"]["total_revenue"] == 12700.0
+
+
+def test_phase5_statistical_analysis_and_phase6_ml_models(make_owner):
+    owner_a = make_owner("ml_a@example.com", "Alice ML", "ML Alpha")
+    owner_b = make_owner("ml_b@example.com", "Bob ML", "ML Beta")
+
+    csv_body = (
+        "date,type,amount,currency,category,reference\n"
+        "2026-08-01,REVENUE,1000,USD,SaaS,M-1\n"
+        "2026-09-01,REVENUE,1200,USD,SaaS,M-2\n"
+        "2026-10-01,REVENUE,1400,USD,SaaS,M-3\n"
+        "2026-11-01,REVENUE,1600,USD,SaaS,M-4\n"
+        "2026-12-01,REVENUE,1800,USD,SaaS,M-5\n"
+        "2027-01-01,REVENUE,2000,USD,SaaS,M-6\n"
+        "2026-12-05,EXPENSE,400,USD,Cloud,E-1\n"
+        "2026-12-06,EXPENSE,450,USD,Cloud,E-2\n"
+    ).encode("utf-8")
+    assert owner_a.post(
+        "/api/v1/ingestion/upload",
+        files={"file": ("ml.csv", io.BytesIO(csv_body), "text/csv")},
+        data={"default_record_type": "REVENUE", "mapping_json": "{}"},
+    ).status_code == 201
+
+    # Phase 5: Reproducible Statistical, Regression & Hypothesis Analysis
+    an = owner_a.post("/api/v1/analytics-bi/advanced/analyze", json={})
+    assert an.status_code == 200, an.text
+    an_json = an.json()
+    assert an_json["sample_size"] == 8
+    assert an_json["descriptive"]["median"] > 0
+    assert "r_squared" in an_json["regression"]
+    assert an_json["hypothesis_test"]["group_a"] == "REVENUE"
+    assert an_json["hypothesis_test"]["group_b"] == "EXPENSE"
+    assert len(an_json["time_series"]) == 8
+
+    # Phase 6: Train, Evaluate, Registry, Deploy & Predict ML Models
+    tr_reg = owner_a.post(
+        "/api/v1/analytics-intel/models/train",
+        json={"name": "Revenue OLS", "model_type": "REGRESSION", "record_type": "REVENUE"},
+    )
+    assert tr_reg.status_code == 201, tr_reg.text
+    m_reg = tr_reg.json()
+    assert m_reg["algorithm"] == "OLS_LINEAR"
+    assert "rmse" in m_reg["metrics"]
+    assert m_reg["metrics"]["r_squared"] >= 0.9
+
+    tr_cls = owner_a.post(
+        "/api/v1/analytics-intel/models/train",
+        json={"name": "Spend Risk Classifier", "model_type": "CLASSIFICATION"},
+    )
+    assert tr_cls.status_code == 201
+    assert "f1_score" in tr_cls.json()["metrics"]
+
+    models_list = owner_a.get("/api/v1/analytics-intel/models").json()["items"]
+    assert len(models_list) >= 2
+
+    dep = owner_a.post(f"/api/v1/analytics-intel/models/{m_reg['id']}/deploy")
+    assert dep.status_code == 200
+    assert dep.json()["status"] == "DEPLOYED"
+
+    pred = owner_a.post(f"/api/v1/analytics-intel/models/{m_reg['id']}/predict", json={"horizon_steps": 4})
+    assert pred.status_code == 200
+    assert len(pred.json()["predictions"]) == 4
+    assert pred.json()["predictions"][0]["predicted_value"] > 1800.0
+
+    # Tenant isolation
+    assert owner_b.get("/api/v1/analytics-intel/models").json()["items"] == []
+    assert owner_b.post(f"/api/v1/analytics-intel/models/{m_reg['id']}/predict", json={"horizon_steps": 2}).status_code == 404

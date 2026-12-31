@@ -1008,3 +1008,139 @@ def get_executive_overview(
         },
         "intelligence_feed": feed,
     }
+
+
+class AdvancedAnalyzeIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    record_type: str | None = None
+
+
+@router.post("/advanced/analyze")
+def run_advanced_analysis(
+    body: AdvancedAnalyzeIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    import math
+    import statistics
+
+    filter_type = body.record_type
+    dataset_name = "All Tenant Records"
+    if body.dataset_id:
+        ds = db.scalar(select(BiDataset).where(BiDataset.id == body.dataset_id, BiDataset.business_id == ctx.business_id))
+        if not ds:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        dataset_name = ds.name
+        if ds.record_type_filter:
+            filter_type = ds.record_type_filter
+
+    q = select(IngestedRecord).where(
+        IngestedRecord.business_id == ctx.business_id,
+        IngestedRecord.validation_status == "VALID",
+    )
+    if filter_type:
+        q = q.where(IngestedRecord.record_type == filter_type)
+    rows = list(db.scalars(q.order_by(IngestedRecord.occurred_at)).all())
+
+    vals = [float(r.amount or 0) for r in rows]
+    n = len(vals)
+    if n == 0:
+        return {
+            "dataset_name": dataset_name,
+            "sample_size": 0,
+            "descriptive": {"mean": 0.0, "median": 0.0, "std_dev": 0.0, "variance": 0.0, "min": 0.0, "max": 0.0, "p25": 0.0, "p75": 0.0, "p95": 0.0},
+            "regression": {"slope": 0.0, "intercept": 0.0, "r_squared": 0.0, "rmse": 0.0, "correlation_r": 0.0, "trend": "flat"},
+            "hypothesis_test": {"group_a": "REVENUE", "group_b": "EXPENSE", "t_stat": 0.0, "significant_at_05": False, "note": "Insufficient data"},
+            "time_series": [],
+        }
+
+    sorted_vals = sorted(vals)
+    def _pct(p: float) -> float:
+        idx = min(n - 1, max(0, int(round((p / 100.0) * (n - 1)))))
+        return round(sorted_vals[idx], 2)
+
+    mean_v = statistics.mean(vals)
+    median_v = statistics.median(vals)
+    std_v = statistics.stdev(vals) if n >= 2 else 0.0
+    var_v = statistics.variance(vals) if n >= 2 else 0.0
+
+    # OLS linear regression y = slope * t + intercept
+    xs = list(range(n))
+    mean_x = sum(xs) / n
+    sxx = sum((x - mean_x) ** 2 for x in xs)
+    sxy = sum((x - mean_x) * (y - mean_v) for x, y in zip(xs, vals))
+    syy = sum((y - mean_v) ** 2 for y in vals)
+    slope = (sxy / sxx) if sxx > 0 else 0.0
+    intercept = mean_v - slope * mean_x
+    preds = [slope * x + intercept for x in xs]
+    sse = sum((y - yp) ** 2 for y, yp in zip(vals, preds))
+    rmse = math.sqrt(sse / n)
+    r_squared = (1.0 - (sse / syy)) if syy > 0 else 0.0
+    corr_r = (sxy / math.sqrt(sxx * syy)) if (sxx > 0 and syy > 0) else 0.0
+
+    # Welch's t-test: REVENUE vs EXPENSE (or first half vs second half)
+    rev_vals = [float(r.amount or 0) for r in rows if r.record_type in ("REVENUE", "SALE", "ORDER")]
+    exp_vals = [float(r.amount or 0) for r in rows if r.record_type == "EXPENSE"]
+    if len(rev_vals) >= 2 and len(exp_vals) >= 2:
+        ga, gb = rev_vals, exp_vals
+        la, lb = "REVENUE", "EXPENSE"
+    else:
+        mid = max(1, n // 2)
+        ga, gb = vals[:mid], vals[mid:]
+        la, lb = "Early Period", "Recent Period"
+
+    ma = statistics.mean(ga) if ga else 0.0
+    mb = statistics.mean(gb) if gb else 0.0
+    va = statistics.variance(ga) if len(ga) >= 2 else 0.0
+    vb = statistics.variance(gb) if len(gb) >= 2 else 0.0
+    denom = math.sqrt((va / max(1, len(ga))) + (vb / max(1, len(gb))))
+    t_stat = ((ma - mb) / denom) if denom > 0 else 0.0
+
+    # 3-point moving average
+    ts = []
+    for i, r in enumerate(rows[-60:]):
+        v = float(r.amount or 0)
+        window = vals[max(0, i - 2) : i + 1]
+        ts.append(
+            {
+                "date": r.occurred_at.strftime("%Y-%m-%d") if r.occurred_at else f"T{i+1}",
+                "actual": round(v, 2),
+                "moving_avg_3": round(sum(window) / len(window), 2),
+            }
+        )
+
+    return {
+        "dataset_name": dataset_name,
+        "sample_size": n,
+        "descriptive": {
+            "mean": round(mean_v, 2),
+            "median": round(median_v, 2),
+            "std_dev": round(std_v, 2),
+            "variance": round(var_v, 2),
+            "min": round(min(vals), 2),
+            "max": round(max(vals), 2),
+            "p25": _pct(25),
+            "p75": _pct(75),
+            "p95": _pct(95),
+        },
+        "regression": {
+            "slope": round(slope, 4),
+            "intercept": round(intercept, 2),
+            "r_squared": round(max(0.0, min(1.0, r_squared)), 4),
+            "rmse": round(rmse, 2),
+            "correlation_r": round(corr_r, 4),
+            "trend": "upward" if slope > 0.01 else ("downward" if slope < -0.01 else "flat"),
+        },
+        "hypothesis_test": {
+            "group_a": la,
+            "group_b": lb,
+            "group_a_mean": round(ma, 2),
+            "group_b_mean": round(mb, 2),
+            "group_a_n": len(ga),
+            "group_b_n": len(gb),
+            "t_stat": round(t_stat, 4),
+            "significant_at_05": abs(t_stat) >= 1.96,
+            "note": "Welch's two-sample t-test (|t| >= 1.96 threshold). Correlation and group differences do not imply causation.",
+        },
+        "time_series": ts,
+    }

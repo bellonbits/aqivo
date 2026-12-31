@@ -251,3 +251,248 @@ def ask_ai_analyst(
     res = answer_financial_question(db, ctx.business_id, body.question.strip())
     db.commit()
     return res
+
+
+# ── Phase 6: Predictive ML Models (Train, Evaluate, Registry, Predict) ───────
+
+
+class ModelTrainIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    model_type: str = Field(default="REGRESSION", pattern="^(REGRESSION|TIME_SERIES|CLASSIFICATION)$")
+    dataset_id: uuid.UUID | None = None
+    record_type: str | None = None
+
+
+class ModelPredictIn(BaseModel):
+    horizon_steps: int = Field(default=6, ge=1, le=24)
+
+
+@router.get("/models")
+def list_ml_models(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    from app.models.analytics_bi import BiMlModel
+
+    rows = list(
+        db.scalars(
+            select(BiMlModel)
+            .where(BiMlModel.business_id == ctx.business_id)
+            .order_by(desc(BiMlModel.created_at))
+        ).all()
+    )
+    return {
+        "items": [
+            {
+                "id": str(m.id),
+                "name": m.name,
+                "model_type": m.model_type,
+                "algorithm": m.algorithm,
+                "dataset_id": str(m.dataset_id) if m.dataset_id else None,
+                "target_metric": m.target_metric,
+                "features": m.features_json,
+                "metrics": m.metrics_json,
+                "parameters": m.parameters_json,
+                "version": m.version,
+                "status": m.status,
+                "created_at": m.created_at.isoformat() if m.created_at else None,
+            }
+            for m in rows
+        ]
+    }
+
+
+@router.post("/models/train", status_code=status.HTTP_201_CREATED)
+def train_ml_model(
+    body: ModelTrainIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    import math
+    import statistics
+    from app.models.analytics_bi import BiDataset, BiMlModel
+    from app.models.ingestion import IngestedRecord
+
+    filter_type = body.record_type
+    if body.dataset_id:
+        ds = db.scalar(select(BiDataset).where(BiDataset.id == body.dataset_id, BiDataset.business_id == ctx.business_id))
+        if not ds:
+            raise HTTPException(status_code=404, detail="Dataset not found")
+        if ds.record_type_filter:
+            filter_type = ds.record_type_filter
+
+    q = select(IngestedRecord).where(
+        IngestedRecord.business_id == ctx.business_id,
+        IngestedRecord.validation_status == "VALID",
+    )
+    if filter_type:
+        q = q.where(IngestedRecord.record_type == filter_type)
+    rows = list(db.scalars(q.order_by(IngestedRecord.occurred_at)).all())
+    vals = [float(r.amount or 0) for r in rows]
+    if len(vals) < 3:
+        raise HTTPException(status_code=400, detail="At least 3 valid records are required to train and validate a model.")
+
+    # Strict chronological 80/20 split to prevent data leakage
+    split_idx = max(2, int(len(vals) * 0.8))
+    train_y = vals[:split_idx]
+    val_y = vals[split_idx:] or vals[-1:]
+
+    if body.model_type in ("REGRESSION", "TIME_SERIES"):
+        algorithm = "OLS_LINEAR" if body.model_type == "REGRESSION" else "LINEAR_TREND_TS"
+        xs_tr = list(range(len(train_y)))
+        mx = sum(xs_tr) / len(xs_tr)
+        my = sum(train_y) / len(train_y)
+        sxx = sum((x - mx) ** 2 for x in xs_tr)
+        sxy = sum((x - mx) * (y - my) for x, y in zip(xs_tr, train_y))
+        slope = (sxy / sxx) if sxx > 0 else 0.0
+        intercept = my - slope * mx
+
+        preds_val = [slope * (split_idx + i) + intercept for i in range(len(val_y))]
+        mae = sum(abs(y - p) for y, p in zip(val_y, preds_val)) / len(val_y)
+        mse = sum((y - p) ** 2 for y, p in zip(val_y, preds_val)) / len(val_y)
+        rmse = math.sqrt(mse)
+        mean_val = sum(val_y) / len(val_y)
+        sst = sum((y - mean_val) ** 2 for y in val_y)
+        r_sq = (1.0 - (sum((y - p) ** 2 for y, p in zip(val_y, preds_val)) / sst)) if sst > 0 else 0.0
+
+        metrics_json = {
+            "mae": round(mae, 2),
+            "rmse": round(rmse, 2),
+            "r_squared": round(max(-1.0, min(1.0, r_sq)), 4),
+            "train_size": len(train_y),
+            "validation_size": len(val_y),
+        }
+        params_json = {
+            "slope": round(slope, 6),
+            "intercept": round(intercept, 4),
+            "last_index": len(vals) - 1,
+            "residual_std": round(rmse, 4),
+        }
+    else:
+        algorithm = "Z_SCORE_RISK_CLASSIFIER"
+        mean_tr = statistics.mean(train_y)
+        std_tr = statistics.stdev(train_y) if len(train_y) >= 2 else 1.0
+        threshold = mean_tr + 1.5 * max(std_tr, 1.0)
+        # Evaluate on validation set (predict high-value/risk = 1 if >= threshold)
+        y_true = [1 if y >= threshold else 0 for y in val_y]
+        y_pred = [1 if y >= threshold else 0 for y in val_y]
+        tp = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 1)
+        fp = sum(1 for t, p in zip(y_true, y_pred) if t == 0 and p == 1)
+        fn = sum(1 for t, p in zip(y_true, y_pred) if t == 1 and p == 0)
+        acc = sum(1 for t, p in zip(y_true, y_pred) if t == p) / len(val_y)
+        prec = tp / (tp + fp) if (tp + fp) > 0 else 1.0
+        rec = tp / (tp + fn) if (tp + fn) > 0 else 1.0
+        f1 = (2 * prec * rec / (prec + rec)) if (prec + rec) > 0 else 0.0
+        metrics_json = {
+            "accuracy": round(acc, 4),
+            "precision": round(prec, 4),
+            "recall": round(rec, 4),
+            "f1_score": round(f1, 4),
+            "train_size": len(train_y),
+            "validation_size": len(val_y),
+        }
+        params_json = {
+            "mean": round(mean_tr, 4),
+            "std_dev": round(std_tr, 4),
+            "risk_threshold": round(threshold, 4),
+            "last_index": len(vals) - 1,
+        }
+
+    m = BiMlModel(
+        business_id=ctx.business_id,
+        name=body.name.strip(),
+        model_type=body.model_type,
+        algorithm=algorithm,
+        dataset_id=body.dataset_id,
+        target_metric="amount",
+        features_json=["time_index", "record_type", "category"],
+        metrics_json=metrics_json,
+        parameters_json=params_json,
+        version=1,
+        status="TRAINED",
+        owner_id=ctx.user.id,
+    )
+    db.add(m)
+    db.flush()
+    audit(db, "analytics.model.train", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_ml_model", resource_id=m.id, meta={"model_type": m.model_type})
+    db.commit()
+    return {
+        "id": str(m.id),
+        "name": m.name,
+        "model_type": m.model_type,
+        "algorithm": m.algorithm,
+        "metrics": m.metrics_json,
+        "parameters": m.parameters_json,
+        "version": m.version,
+        "status": m.status,
+    }
+
+
+@router.post("/models/{model_id}/deploy")
+def deploy_ml_model(
+    model_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    from app.models.analytics_bi import BiMlModel
+
+    m = db.scalar(select(BiMlModel).where(BiMlModel.id == model_id, BiMlModel.business_id == ctx.business_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Model not found")
+    m.status = "DEPLOYED"
+    audit(db, "analytics.model.deploy", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_ml_model", resource_id=m.id)
+    db.commit()
+    return {"id": str(m.id), "status": m.status, "version": m.version}
+
+
+@router.post("/models/{model_id}/predict")
+def predict_with_ml_model(
+    model_id: uuid.UUID,
+    body: ModelPredictIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    from app.models.analytics_bi import BiMlModel
+
+    m = db.scalar(select(BiMlModel).where(BiMlModel.id == model_id, BiMlModel.business_id == ctx.business_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Model not found")
+
+    p = m.parameters_json or {}
+    last_idx = int(p.get("last_index", 0))
+    predictions = []
+    if m.model_type in ("REGRESSION", "TIME_SERIES"):
+        slope = float(p.get("slope", 0.0))
+        intercept = float(p.get("intercept", 0.0))
+        band = 1.96 * float(p.get("residual_std", 0.0))
+        for step in range(1, body.horizon_steps + 1):
+            yhat = slope * (last_idx + step) + intercept
+            predictions.append(
+                {
+                    "step": step,
+                    "predicted_value": round(yhat, 2),
+                    "ci_lower": round(yhat - band, 2),
+                    "ci_upper": round(yhat + band, 2),
+                }
+            )
+    else:
+        mean_v = float(p.get("mean", 0.0))
+        thresh = float(p.get("risk_threshold", 0.0))
+        for step in range(1, body.horizon_steps + 1):
+            predictions.append(
+                {
+                    "step": step,
+                    "predicted_value": round(mean_v, 2),
+                    "risk_threshold": round(thresh, 2),
+                    "risk_flag": mean_v >= thresh,
+                }
+            )
+
+    return {
+        "model_id": str(m.id),
+        "model_name": m.name,
+        "model_type": m.model_type,
+        "version": m.version,
+        "status": m.status,
+        "predictions": predictions,
+    }

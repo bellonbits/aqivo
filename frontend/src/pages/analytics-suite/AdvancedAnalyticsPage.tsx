@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts'
-import { Filter, Users, BookmarkPlus } from 'lucide-react'
+import { Filter, Users, BookmarkPlus, Activity } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import {
@@ -18,7 +18,9 @@ import {
 
 export default function AdvancedAnalyticsPage() {
   const toast = useToast()
-  const [tab, setTab] = useState<'funnels' | 'cohorts'>('funnels')
+  const [tab, setTab] = useState<'funnels' | 'cohorts' | 'statistics'>('funnels')
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('')
+  const [analysisResult, setAnalysisResult] = useState<any | null>(null)
   const [dateRange, setDateRange] = useState<DateRangePreset>('90D')
   const [cohortType, setCohortType] = useState<'RETENTION' | 'ACQUISITION' | 'BEHAVIORAL' | 'CUSTOM'>('RETENTION')
   const [segmentFilter, setSegmentFilter] = useState<string>('ALL')
@@ -28,6 +30,21 @@ export default function AdvancedAnalyticsPage() {
   const q = useQuery({
     queryKey: ['bi-advanced', dateRange],
     queryFn: () => api.get<any>('/analytics-bi/advanced/summary'),
+  })
+  const datasetsQ = useQuery({
+    queryKey: ['bi-datasets', 'advanced'],
+    queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets'),
+  })
+  const analyzeMut = useMutation({
+    mutationFn: () =>
+      api.post<any>('/analytics-bi/advanced/analyze', {
+        dataset_id: selectedDatasetId || null,
+      }),
+    onSuccess: (res) => {
+      setAnalysisResult(res)
+      toast.ok(`Statistical analysis completed (${res.sample_size} records)`)
+    },
+    onError: (e: Error) => toast.err(e.message),
   })
 
   const d = q.data
@@ -72,6 +89,15 @@ export default function AdvancedAnalyticsPage() {
                 }`}
               >
                 <Users className="size-3.5" /> Cohort Analytics
+              </button>
+              <button
+                type="button"
+                onClick={() => setTab('statistics')}
+                className={`inline-flex items-center gap-1.5 rounded px-3 py-1 ${
+                  tab === 'statistics' ? 'bg-[#0095D4] text-white' : 'text-[#718096]'
+                }`}
+              >
+                <Activity className="size-3.5" /> Statistical &amp; Regression Lab
               </button>
             </div>
           </div>
@@ -251,6 +277,90 @@ export default function AdvancedAnalyticsPage() {
               />
             </ChartContainer>
           </div>
+        </div>
+      )}
+
+      {tab === 'statistics' && (
+        <div className="space-y-4 text-xs">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">
+                Reproducible Statistical, Regression &amp; Hypothesis Lab
+              </h2>
+              <p className="text-[11px] text-[#718096]">
+                Run descriptive percentiles, OLS linear regression, Pearson correlation, Welch&apos;s t-test, and 3-period moving averages.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedDatasetId}
+                onChange={(e) => setSelectedDatasetId(e.target.value)}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5"
+              >
+                <option value="">All Validated Tenant Records</option>
+                {(datasetsQ.data?.items || []).map((ds: any) => (
+                  <option key={ds.id} value={ds.id}>
+                    {ds.name} ({ds.row_count} rows)
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={analyzeMut.isPending}
+                onClick={() => analyzeMut.mutate()}
+                className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-4 py-1.5 font-semibold disabled:opacity-50"
+              >
+                {analyzeMut.isPending ? 'Analyzing...' : 'Run Statistical Analysis'}
+              </button>
+            </div>
+          </div>
+
+          {analysisResult && (
+            <>
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <MetricCard
+                  label="Median &amp; IQR"
+                  value={`$${analysisResult.descriptive.median}`}
+                  comparison={`P25 $${analysisResult.descriptive.p25} · P75 $${analysisResult.descriptive.p75} · P95 $${analysisResult.descriptive.p95}`}
+                />
+                <MetricCard
+                  label="OLS Regression (R²)"
+                  value={String(analysisResult.regression.r_squared)}
+                  comparison={`Slope ${analysisResult.regression.slope} · RMSE ${analysisResult.regression.rmse} · r = ${analysisResult.regression.correlation_r}`}
+                />
+                <MetricCard
+                  label="Welch's t-Test"
+                  value={`t = ${analysisResult.hypothesis_test.t_stat}`}
+                  comparison={`${analysisResult.hypothesis_test.group_a} vs ${analysisResult.hypothesis_test.group_b}`}
+                  status={analysisResult.hypothesis_test.significant_at_05 ? 'positive' : 'neutral'}
+                />
+                <MetricCard
+                  label="Significance (α = 0.05)"
+                  value={analysisResult.hypothesis_test.significant_at_05 ? 'SIGNIFICANT' : 'NOT SIGNIFICANT'}
+                  comparison={`nA=${analysisResult.hypothesis_test.group_a_n ?? 0}, nB=${analysisResult.hypothesis_test.group_b_n ?? 0}`}
+                />
+              </div>
+
+              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-4 py-2.5 text-[11px] text-[#718096]">
+                {analysisResult.hypothesis_test.note}
+              </div>
+
+              <ChartContainer title="Time-Series Actual vs 3-Period Moving Average" subtitle={analysisResult.dataset_name}>
+                <div className="h-[240px]">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={analysisResult.time_series}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7ECF2" />
+                      <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#718096' }} axisLine={false} tickLine={false} />
+                      <YAxis tick={{ fontSize: 11, fill: '#718096' }} axisLine={false} tickLine={false} />
+                      <Tooltip />
+                      <Line type="monotone" dataKey="actual" name="Actual" stroke="#00BFFF" strokeWidth={2} dot={false} />
+                      <Line type="monotone" dataKey="moving_avg_3" name="3-Period SMA" stroke="#172033" strokeWidth={2} dot={false} />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartContainer>
+            </>
+          )}
         </div>
       )}
 

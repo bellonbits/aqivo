@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AreaChart, Area, BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import {
   Sparkles,
@@ -11,6 +11,7 @@ import {
   Database,
   Code2,
   TrendingUp,
+  Cpu,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
@@ -52,8 +53,11 @@ const SUGGESTED_QUESTIONS = [
 const STORAGE_KEY = 'aqivo_ai_analyst_threads_v1'
 
 export default function ForecastReportsAiPage() {
+  const qc = useQueryClient()
   const toast = useToast()
-  const [activeTab, setActiveTab] = useState<'analyst' | 'forecast'>('analyst')
+  const [activeTab, setActiveTab] = useState<'analyst' | 'forecast' | 'models'>('analyst')
+  const [modelForm, setModelForm] = useState({ name: '', model_type: 'REGRESSION', dataset_id: '' })
+  const [predResult, setPredResult] = useState<any | null>(null)
   const [scenario, setScenario] = useState<'base' | 'optimistic' | 'pessimistic'>('base')
   const [horizon, setHorizon] = useState(6)
   const [reportType, setReportType] = useState('PNL')
@@ -85,6 +89,40 @@ export default function ForecastReportsAiPage() {
   const forecastQ = useQuery({
     queryKey: ['forecast', horizon, scenario],
     queryFn: () => api.get<any>('/analytics-intel/forecast', { horizon_months: horizon, scenario }),
+  })
+  const modelsQ = useQuery({
+    queryKey: ['ml-models'],
+    queryFn: () => api.get<{ items: any[] }>('/analytics-intel/models'),
+  })
+  const trainModelMut = useMutation({
+    mutationFn: () =>
+      api.post('/analytics-intel/models/train', {
+        name: modelForm.name,
+        model_type: modelForm.model_type,
+        dataset_id: modelForm.dataset_id || null,
+      }),
+    onSuccess: () => {
+      toast.ok('Model trained & evaluated on 80/20 time-ordered split')
+      setModelForm({ name: '', model_type: 'REGRESSION', dataset_id: '' })
+      void qc.invalidateQueries({ queryKey: ['ml-models'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+  const deployModelMut = useMutation({
+    mutationFn: (id: string) => api.post(`/analytics-intel/models/${id}/deploy`, {}),
+    onSuccess: () => {
+      toast.ok('Model promoted to DEPLOYED')
+      void qc.invalidateQueries({ queryKey: ['ml-models'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+  const predictModelMut = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/analytics-intel/models/${id}/predict`, { horizon_steps: 6 }),
+    onSuccess: (res) => {
+      setPredResult(res)
+      toast.ok(`Generated ${res.predictions.length} predictions`)
+    },
+    onError: (e: Error) => toast.err(e.message),
   })
   const risksQ = useQuery({ queryKey: ['risks'], queryFn: () => api.get<{ items: any[] }>('/analytics-intel/risks') })
 
@@ -209,6 +247,15 @@ export default function ForecastReportsAiPage() {
               }`}
             >
               <TrendingUp className="size-3.5" /> Forecasting &amp; Reports
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('models')}
+              className={`inline-flex items-center gap-1.5 rounded px-3 py-1 ${
+                activeTab === 'models' ? 'bg-[#0095D4] text-white' : 'text-[#718096]'
+              }`}
+            >
+              <Cpu className="size-3.5" /> Predictive ML Models
             </button>
           </div>
         }
@@ -531,6 +578,124 @@ export default function ForecastReportsAiPage() {
               </div>
             </div>
           </div>
+        </div>
+      )}
+
+      {activeTab === 'models' && (
+        <div className="space-y-4 text-xs">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault()
+              trainModelMut.mutate()
+            }}
+            className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 grid grid-cols-1 md:grid-cols-4 gap-2.5"
+          >
+            <input
+              required
+              placeholder="Model name (e.g. Revenue OLS v1)"
+              value={modelForm.name}
+              onChange={(e) => setModelForm({ ...modelForm, name: e.target.value })}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2"
+            />
+            <select
+              value={modelForm.model_type}
+              onChange={(e) => setModelForm({ ...modelForm, model_type: e.target.value })}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-2"
+            >
+              <option value="REGRESSION">Regression (OLS Linear)</option>
+              <option value="TIME_SERIES">Time-Series Trend</option>
+              <option value="CLASSIFICATION">Risk Classification (Z-Score)</option>
+            </select>
+            <select
+              value={modelForm.dataset_id}
+              onChange={(e) => setModelForm({ ...modelForm, dataset_id: e.target.value })}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-2"
+            >
+              <option value="">All Validated Tenant Records</option>
+              {(dsQ.data?.items || []).map((ds: any) => (
+                <option key={ds.id} value={ds.id}>
+                  {ds.name} ({ds.row_count} rows)
+                </option>
+              ))}
+            </select>
+            <button
+              type="submit"
+              disabled={trainModelMut.isPending}
+              className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-4 py-2 font-semibold disabled:opacity-50"
+            >
+              {trainModelMut.isPending ? 'Training...' : 'Train & Evaluate Model'}
+            </button>
+          </form>
+
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
+              Model Registry &amp; Evaluation Comparison ({modelsQ.data?.items?.length ?? 0})
+            </h3>
+            <DataTable
+              columns={[
+                { key: 'name', label: 'Model' },
+                { key: 'type', label: 'Type / Algorithm' },
+                { key: 'metrics', label: 'Evaluation Metrics' },
+                { key: 'status', label: 'Status' },
+                { key: 'actions', label: 'Actions' },
+              ]}
+              rows={(modelsQ.data?.items ?? []).map((m: any) => ({
+                name: (
+                  <span key={m.id} className="font-semibold text-[#172033] dark:text-white">
+                    {m.name} (v{m.version})
+                  </span>
+                ),
+                type: `${m.model_type} · ${m.algorithm}`,
+                metrics:
+                  m.model_type === 'CLASSIFICATION'
+                    ? `Acc ${m.metrics?.accuracy ?? 0} · F1 ${m.metrics?.f1_score ?? 0}`
+                    : `RMSE ${m.metrics?.rmse ?? 0} · MAE ${m.metrics?.mae ?? 0} · R² ${m.metrics?.r_squared ?? 0}`,
+                status: <StatusIndicator status={m.status === 'DEPLOYED' ? 'success' : 'neutral'} label={m.status} />,
+                actions: (
+                  <div className="flex items-center gap-2">
+                    {m.status !== 'DEPLOYED' && (
+                      <button
+                        type="button"
+                        onClick={() => deployModelMut.mutate(m.id)}
+                        className="text-[#0095D4] font-medium hover:underline"
+                      >
+                        Deploy
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => predictModelMut.mutate(m.id)}
+                      className="text-[#172033] dark:text-slate-200 font-medium hover:underline"
+                    >
+                      Predict
+                    </button>
+                  </div>
+                ),
+              }))}
+              emptyTitle="No trained models yet — train one above on your ingested records"
+            />
+          </div>
+
+          {predResult && (
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
+                Predictions: {predResult.model_name} (v{predResult.version})
+              </h3>
+              <div className="grid grid-cols-2 md:grid-cols-6 gap-2.5">
+                {predResult.predictions.map((p: any) => (
+                  <div key={p.step} className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-2.5">
+                    <p className="text-[10px] text-[#718096]">Step +{p.step}</p>
+                    <p className="font-semibold text-[#172033] dark:text-white">{p.predicted_value}</p>
+                    {p.ci_lower !== undefined && (
+                      <p className="text-[10px] text-[#718096]">
+                        CI: [{p.ci_lower}, {p.ci_upper}]
+                      </p>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>
