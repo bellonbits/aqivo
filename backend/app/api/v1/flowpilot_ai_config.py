@@ -12,6 +12,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import desc, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.deps import TenantContext, require
@@ -130,8 +131,14 @@ def _get_or_create_guardrails(db: Session, business_id: uuid.UUID) -> FpAiGuardr
             guardrails=dict(DEFAULT_GUARDRAILS),
             version=1,
         )
-        db.add(g)
-        db.flush()
+        try:
+            with db.begin_nested():
+                db.add(g)
+                db.flush()
+        except IntegrityError:
+            g = db.scalar(select(FpAiGuardrailConfig).where(FpAiGuardrailConfig.business_id == business_id))
+            if g is None:
+                raise
     return g
 
 
