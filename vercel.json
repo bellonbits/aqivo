@@ -89,6 +89,14 @@
       "destination": "/index.html"
     },
     {
+      "source": "/automate",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/automate/:path*",
+      "destination": "/index.html"
+    },
+    {
       "source": "/analytics-suite",
       "destination": "/index.html"
     },

@@ -1,621 +1,623 @@
 import { useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { Link, useLocation } from 'react-router-dom'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   ResponsiveContainer,
-  LineChart,
-  Line,
+  AreaChart,
+  Area,
   XAxis,
   YAxis,
   CartesianGrid,
   Tooltip,
+  PieChart,
+  Pie,
+  Cell,
 } from 'recharts'
 import {
-  EllipsisVerticalIcon,
-  PlusIcon,
-  CheckCircleIcon,
-  ClockIcon,
+  ArrowPathIcon,
   ArrowUpRightIcon,
-  CalendarDaysIcon,
+  BoltIcon,
+  CheckCircleIcon,
+  ClipboardDocumentCheckIcon,
+  CpuChipIcon,
+  ExclamationTriangleIcon,
+  PlusIcon,
+  ShieldExclamationIcon,
+  ArrowTrendingDownIcon,
+  ArrowTrendingUpIcon,
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
-import { useAuth } from '@/features/auth/AuthContext'
+import { useToast } from '@/hooks/useToast'
 
-interface DeploymentRow {
-  version: string
-  env: string
-  ago: string
-  status: 'Live' | 'Draft' | 'Archived'
-  window: string
-  inFlight: number
-}
-
-const INITIAL_DEPLOYMENTS: DeploymentRow[] = [
-  { version: 'V14', env: 'Production', ago: '2h ago', status: 'Live', window: 'Current', inFlight: 0 },
-  { version: 'V15', env: 'Draft', ago: 'editing now', status: 'Draft', window: 'Unpublished', inFlight: 0 },
-  { version: 'V13', env: 'Production', ago: '1d ago', status: 'Archived', window: '12–21 Jun', inFlight: 6 },
-  { version: 'V12', env: 'Production', ago: '3d ago', status: 'Archived', window: '3–11 Jun', inFlight: 2 },
-]
-
-function SparkTicks({ ratio, color }: { ratio: number; color: string }) {
-  const total = 44
-  const filled = Math.max(2, Math.min(total, Math.round(ratio * total)))
-  return (
-    <div className="mt-3 flex items-center gap-[2px]" aria-hidden="true">
-      {Array.from({ length: total }).map((_, idx) => (
-        <span
-          key={idx}
-          className="h-2.5 w-[2px] rounded-full transition-colors"
-          style={{
-            backgroundColor: idx < filled ? color : 'rgba(148, 163, 184, 0.25)',
-          }}
-        />
-      ))}
-    </div>
-  )
-}
+const OUTCOME_COLORS = ['#10B981', '#EF4444', '#00BFFF', '#94A3B8', '#F59E0B', '#64748B']
 
 export default function FlowPilotOverview() {
-  const { me } = useAuth()
-  const navigate = useNavigate()
+  const loc = useLocation()
+  const qc = useQueryClient()
+  const toast = useToast()
+  const basePath = loc.pathname.startsWith('/automate') ? '/automate' : '/flowpilot'
+
   const [days, setDays] = useState(30)
-  const [activityTab, setActivityTab] = useState<'all' | 'completed' | 'review'>('all')
-  const [deployments, setDeployments] = useState<DeploymentRow[]>(INITIAL_DEPLOYMENTS)
-  const [restoreTarget, setRestoreTarget] = useState<DeploymentRow | null>(null)
+  const [environment, setEnvironment] = useState<'production' | 'sandbox'>('production')
+  const [granularity, setGranularity] = useState<'hourly' | 'daily' | 'weekly' | 'monthly'>('daily')
+  const [categoryFilter, setCategoryFilter] = useState('')
+  const [workflowFilter, setWorkflowFilter] = useState('')
+  const [perfSearch, setPerfSearch] = useState('')
+  const [perfSort, setPerfSort] = useState<'rate' | 'volume'>('rate')
 
-  const overviewQ = useQuery({
-    queryKey: ['fp-overview', days],
-    queryFn: () => api.get<any>('/flowpilot/overview', { days }),
+  const ovQ = useQuery({
+    queryKey: ['automate-overview', days, environment, granularity, categoryFilter, workflowFilter],
+    queryFn: () =>
+      api.get<any>('/automate/overview', {
+        days,
+        environment,
+        granularity,
+        ...(categoryFilter ? { category: categoryFilter } : {}),
+        ...(workflowFilter ? { workflow_id: workflowFilter } : {}),
+      }),
+    refetchInterval: 60_000,
   })
 
-  const casesQ = useQuery({
-    queryKey: ['fp-cases-recent'],
-    queryFn: () => api.get<any>('/flowpilot/customer-ops/cases'),
+  const cancelExecMut = useMutation({
+    mutationFn: (id: string) => api.post(`/flowpilot/workflow-executions/${id}/cancel`, {}),
+    onSuccess: () => {
+      toast.ok('Execution cancelled')
+      void qc.invalidateQueries({ queryKey: ['automate-overview'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
   })
 
-  const invoicesQ = useQuery({
-    queryKey: ['fp-invoices-recent'],
-    queryFn: () => api.get<any>('/flowpilot/invoice-ops/invoices'),
-  })
-
-  const d = overviewQ.data
-  const kpis = d?.kpis
-
-  const firstName = (me?.user.full_name || me?.user.email || 'Operator').split(/[\s@]/)[0]
-
-  const totalRuns = (kpis?.total_customer_cases ?? 0) + (kpis?.total_invoices_processed ?? 0)
-  const autoProcessed = kpis?.cases_auto_resolved ?? 0
-  const activeWorkflows = kpis?.ai_executions ?? 0
-  const needsReview = (kpis?.cases_human_intervention ?? 0) + (kpis?.invoices_awaiting_approval ?? 0)
-  const highPriorityCount = (d?.pending_approvals || []).filter((a: any) => a.priority === 'HIGH').length
+  const d = ovQ.data
+  const k = d?.kpis
+  const perms = d?.permissions
 
   const kpiCards = [
     {
-      label: 'Runs today',
-      dotColor: '#1d7afc',
-      value: totalRuns.toLocaleString(),
-      delta: `${kpis?.automation_success_rate ?? 0}%`,
-      deltaColor: 'text-emerald-600 dark:text-emerald-400',
-      sub: `Last ${days} days`,
-      ratio: totalRuns > 0 ? Math.min(0.85, 0.25 + totalRuns / 100) : 0.45,
-      tickColor: '#1d7afc',
+      label: 'Total Executions',
+      value: k?.total_executions ?? 0,
+      prev: k?.prev_total_executions ?? 0,
+      delta: k?.total_executions_delta_pct,
+      note: 'Workflow runs in period',
+      to: `${basePath}/runs`,
     },
     {
-      label: 'Auto-processed',
-      dotColor: '#f97316',
-      value: autoProcessed.toLocaleString(),
-      delta: `${kpis?.avg_processing_ms ?? 0} ms`,
-      deltaColor: 'text-emerald-600 dark:text-emerald-400',
-      sub: `Last ${days} days`,
-      ratio: totalRuns > 0 ? Math.max(0.15, autoProcessed / Math.max(1, totalRuns)) : 0.25,
-      tickColor: '#f97316',
+      label: 'Successful Executions',
+      value: k?.successful_executions ?? 0,
+      prev: k?.prev_successful_executions ?? 0,
+      delta: k?.successful_executions_delta_pct,
+      note: 'Completed successfully',
+      to: `${basePath}/runs?status=COMPLETED`,
     },
     {
-      label: 'Active workflows',
-      dotColor: '#ec4899',
-      value: activeWorkflows.toLocaleString(),
-      delta: `KSh ${Number(kpis?.ai_cost_usd ?? 0).toLocaleString()}`,
-      deltaColor: 'text-emerald-600 dark:text-emerald-400',
-      sub: 'AI executions',
-      ratio: activeWorkflows > 0 ? Math.min(0.9, 0.3 + activeWorkflows / 50) : 0.55,
-      tickColor: '#ec4899',
+      label: 'Failed Executions',
+      value: k?.failed_executions ?? 0,
+      prev: k?.prev_failed_executions ?? 0,
+      delta: k?.failed_executions_delta_pct,
+      note: 'Ended in failure',
+      to: `${basePath}/runs?status=FAILED`,
     },
     {
-      label: 'Needs review',
-      dotColor: '#e11d48',
-      value: needsReview.toLocaleString(),
-      delta: `${highPriorityCount} high priority`,
-      deltaColor: 'text-rose-600 dark:text-rose-400',
-      sub: `Last ${days} days`,
-      ratio: needsReview > 0 ? Math.min(0.8, 0.2 + needsReview / 25) : 0.2,
-      tickColor: '#ec4899',
+      label: 'Active Workflows',
+      value: k?.active_workflows ?? 0,
+      prev: null,
+      delta: null,
+      note: 'Published & enabled',
+      to: `${basePath}/workflows`,
+    },
+    {
+      label: 'Pending Approvals',
+      value: k?.pending_approvals ?? 0,
+      prev: null,
+      delta: null,
+      note: 'Awaiting human review',
+      to: `${basePath}/approvals`,
+    },
+    {
+      label: 'Open Exceptions',
+      value: k?.open_exceptions ?? 0,
+      prev: k?.prev_open_exceptions ?? 0,
+      delta: k?.open_exceptions_delta_pct,
+      note: 'Unresolved operational issues',
+      to: `${basePath}/exceptions`,
+    },
+    {
+      label: 'AI Operations',
+      value: k?.ai_operations ?? 0,
+      prev: k?.prev_ai_operations ?? 0,
+      delta: k?.ai_operations_delta_pct,
+      note: 'Completed AI provider requests',
+      to: `${basePath}/analytics`,
+    },
+    {
+      label: 'Automation Success Rate',
+      value: `${k?.automation_success_rate ?? 0}%`,
+      prev: `${k?.prev_automation_success_rate ?? 0}%`,
+      delta: k?.automation_success_rate_delta_pct,
+      note: 'Completed / eligible runs',
+      to: `${basePath}/analytics`,
     },
   ]
 
-  // Build volume series from real cases + invoices grouped by month (or clean baseline curve if empty)
-  const volumeData = useMemo(() => {
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    const counts = months.map((m) => ({ month: m, successful: 0, exceptions: 0 }))
-
-    const casesList: any[] = casesQ.data?.items || casesQ.data || []
-    const invList: any[] = invoicesQ.data?.items || invoicesQ.data || []
-
-    for (const c of casesList) {
-      const dt = c.created_at ? new Date(c.created_at) : null
-      if (!dt || Number.isNaN(dt.getTime())) continue
-      const idx = dt.getMonth()
-      if (c.status === 'NEEDS_REVIEW' || c.status === 'ESCALATED') {
-        counts[idx].exceptions += 1
-      } else {
-        counts[idx].successful += 1
-      }
-    }
-
-    for (const inv of invList) {
-      const dt = inv.created_at ? new Date(inv.created_at) : null
-      if (!dt || Number.isNaN(dt.getTime())) continue
-      const idx = dt.getMonth()
-      if (inv.has_discrepancy || inv.is_duplicate || inv.status === 'NEEDS_REVIEW') {
-        counts[idx].exceptions += 1
-      } else {
-        counts[idx].successful += 1
-      }
-    }
-
-    return counts
-  }, [casesQ.data, invoicesQ.data])
-
-  // Build recent activity rows from real cases & invoices
-  const activityRows = useMemo(() => {
-    const rows: {
-      id: string
-      event: string
-      time: string
-      workflow: string
-      status: 'Completed' | 'Needs review'
-      to: string
-    }[] = []
-
-    const casesList: any[] = casesQ.data?.items || casesQ.data || []
-    const invList: any[] = invoicesQ.data?.items || invoicesQ.data || []
-
-    for (const c of casesList.slice(0, 6)) {
-      const needs = c.status === 'NEEDS_REVIEW' || c.status === 'ESCALATED' || c.status === 'PENDING'
-      rows.push({
-        id: `case-${c.id}`,
-        event: c.subject || `Case ${c.case_number || ''}`,
-        time: c.created_at ? new Date(c.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--',
-        workflow: 'Customer Ops',
-        status: needs ? 'Needs review' : 'Completed',
-        to: '/flowpilot/customer-ops',
-      })
-    }
-
-    for (const inv of invList.slice(0, 6)) {
-      const needs = inv.has_discrepancy || inv.status === 'NEEDS_REVIEW' || inv.status === 'PENDING_APPROVAL'
-      rows.push({
-        id: `inv-${inv.id}`,
-        event: `Invoice ${inv.invoice_number || ''} · ${inv.supplier_name || 'Supplier'}`,
-        time: inv.created_at ? new Date(inv.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '--:--',
-        workflow: 'Invoice Triage',
-        status: needs ? 'Needs review' : 'Completed',
-        to: '/flowpilot/invoice-ops',
-      })
-    }
-
-    if (activityTab === 'completed') return rows.filter((r) => r.status === 'Completed').slice(0, 6)
-    if (activityTab === 'review') return rows.filter((r) => r.status === 'Needs review').slice(0, 6)
-    return rows.slice(0, 6)
-  }, [casesQ.data, invoicesQ.data, activityTab])
-
-  const pendingApprovals: any[] = d?.pending_approvals || []
-
-  const confirmRestore = () => {
-    if (!restoreTarget) return
-    setDeployments((prev) =>
-      prev.map((dep) => {
-        if (dep.version === restoreTarget.version) {
-          return { ...dep, status: 'Live', ago: 'just now' }
-        }
-        if (dep.status === 'Live') {
-          return { ...dep, status: 'Archived' }
-        }
-        return dep
-      })
+  const perfRows = useMemo(() => {
+    const rows: any[] = d?.workflow_performance || []
+    const q = perfSearch.trim().toLowerCase()
+    const filtered = q ? rows.filter((r) => r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q)) : rows
+    return [...filtered].sort((a, b) =>
+      perfSort === 'rate'
+        ? (b.success_rate ?? -1) - (a.success_rate ?? -1)
+        : b.total_executions - a.total_executions
     )
-    setRestoreTarget(null)
-  }
+  }, [d?.workflow_performance, perfSearch, perfSort])
+
+  const nonZeroOutcomes = (d?.execution_outcomes?.distribution || []).filter((x: any) => x.count > 0)
 
   return (
-    <div className="space-y-6">
-      {/* Greeting Header */}
-      <div className="flex flex-wrap items-center justify-between gap-4">
+    <div className="space-y-5">
+      {/* Page Header */}
+      <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
         <div>
-          <h1 className="text-[22px] font-semibold tracking-tight text-slate-900 dark:text-white">
-            Good morning, {firstName}
-          </h1>
-          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            {needsReview > 0
-              ? `Your automations processed ${totalRuns} items. ${needsReview} items need a human decision.`
-              : `Your automations processed ${totalRuns} items with ${kpis?.automation_success_rate ?? 0}% automation rate.`}
+          <h1 className="text-xl font-semibold tracking-tight text-[#172033] dark:text-white">Overview</h1>
+          <p className="text-xs text-[#718096] dark:text-slate-400">
+            Monitor your business automation, AI operations, and workflow performance from one workspace.
           </p>
         </div>
-
-        <div className="flex items-center gap-2.5">
-          <span className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-3 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300">
-            <span className="size-1.5 rounded-full bg-emerald-500" />
-            Live data · {overviewQ.isFetching ? 'syncing' : 'just now'}
-          </span>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <div className="inline-flex rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-0.5">
+            {[7, 30, 90].map((w) => (
+              <button
+                key={w}
+                type="button"
+                onClick={() => setDays(w)}
+                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                  days === w ? 'bg-[#00BFFF]/12 text-[#0095D4] font-semibold' : 'text-[#718096]'
+                }`}
+              >
+                {w}d
+              </button>
+            ))}
+          </div>
+          <select
+            value={environment}
+            onChange={(e) => setEnvironment(e.target.value as 'production' | 'sandbox')}
+            className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5"
+          >
+            <option value="production">Production</option>
+            <option value="sandbox">Sandbox</option>
+          </select>
           <button
             type="button"
-            onClick={() => navigate('/flowpilot/automations')}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d7afc] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-[#1668db] transition"
+            onClick={() => void ovQ.refetch()}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 font-medium"
           >
-            <PlusIcon className="size-3.5" />
-            Create workflow
+            <ArrowPathIcon className={`size-3.5 ${ovQ.isFetching ? 'animate-spin text-[#00BFFF]' : ''}`} />
+            Refresh
           </button>
+          {(perms?.can_create_workflow ?? true) && (
+            <Link
+              to={`${basePath}/workflows`}
+              className="inline-flex items-center gap-1 rounded-lg bg-[#0095D4] hover:bg-[#0082ba] px-3.5 py-1.5 font-semibold text-white"
+            >
+              <PlusIcon className="size-3.5" /> Create Workflow
+            </Link>
+          )}
         </div>
       </div>
 
-      {/* 4 KPI Cards with Vertical Spark Ticks */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {kpiCards.map((card) => (
-          <div
-            key={card.label}
-            className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
+      {/* Secondary Quick Actions */}
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {[
+          { label: 'Create Workflow', to: `${basePath}/workflows` },
+          { label: 'Browse Templates', to: `${basePath}/templates` },
+          { label: 'Connect Integration', to: `${basePath}/connectors` },
+          { label: 'Add Data Source', to: `${basePath}/data-sources` },
+          { label: 'Review Pending Approvals', to: `${basePath}/approvals` },
+        ].map((qa) => (
+          <Link
+            key={qa.label}
+            to={qa.to}
+            className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-3 py-1.5 font-medium text-[#172033] dark:text-slate-200 hover:border-[#0095D4] transition"
           >
-            <div className="flex items-start justify-between">
-              <div className="flex items-center gap-1.5">
-                <span className="size-1.5 rounded-full" style={{ backgroundColor: card.dotColor }} />
-                <span className="text-xs font-medium text-slate-600 dark:text-slate-300">{card.label}</span>
-              </div>
-              <button
-                type="button"
-                aria-label={`${card.label} options`}
-                onClick={() => navigate('/flowpilot/approvals')}
-                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
-              >
-                <EllipsisVerticalIcon className="size-4" />
-              </button>
-            </div>
-
-            <div className="mt-1.5 flex items-baseline gap-2">
-              <span className="text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                {card.value}
-              </span>
-              <span className={`text-[11px] font-semibold ${card.deltaColor}`}>{card.delta}</span>
-            </div>
-
-            <p className="mt-1.5 text-[11px] text-slate-400">{card.sub}</p>
-            <SparkTicks ratio={card.ratio} color={card.tickColor} />
-          </div>
+            {qa.label}
+          </Link>
         ))}
       </div>
 
-      {/* Main 2-Column Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        {/* Left 8 Columns: Workflow Volume + Recent Activity */}
-        <div className="lg:col-span-8 space-y-5">
-          {/* Workflow Volume Chart */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Workflow volume</h2>
-                <p className="text-xs text-slate-400">Successful runs vs. exceptions · Last 12 months</p>
-              </div>
-              <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-white/5 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200">
-                <CalendarDaysIcon className="size-3.5 text-slate-400" />
-                <select
-                  value={days}
-                  onChange={(e) => setDays(Number(e.target.value))}
-                  aria-label="Timeframe"
-                  className="bg-transparent text-xs font-medium focus:outline-none"
-                >
-                  <option value={7}>7 days</option>
-                  <option value={30}>Month</option>
-                  <option value={90}>Quarter</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={volumeData} margin={{ top: 8, right: 12, left: -16, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.18)" />
-                  <XAxis
-                    dataKey="month"
-                    tick={{ fontSize: 11, fill: '#94a3b8' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis
-                    allowDecimals={false}
-                    tick={{ fontSize: 11, fill: '#94a3b8' }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      borderRadius: '12px',
-                      border: '1px solid #e2e8f0',
-                      boxShadow: '0 10px 25px rgba(15,23,42,0.08)',
-                      fontSize: '12px',
-                    }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="successful"
-                    name="Successful"
-                    stroke="#1d7afc"
-                    strokeWidth={2.2}
-                    dot={false}
-                    activeDot={{ r: 5, fill: '#1d7afc' }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="exceptions"
-                    name="Exceptions"
-                    stroke="#fb923c"
-                    strokeWidth={2}
-                    dot={false}
-                    activeDot={{ r: 5, fill: '#fb923c' }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Recent Activity Table */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Recent activity</h2>
-              <div className="flex items-center gap-1.5">
-                {(['all', 'completed', 'review'] as const).map((tab) => {
-                  const labels = { all: 'All', completed: 'Completed', review: 'Needs review' }
-                  const active = activityTab === tab
-                  return (
-                    <button
-                      key={tab}
-                      type="button"
-                      onClick={() => setActivityTab(tab)}
-                      className={`rounded-lg px-2.5 py-1 text-xs font-medium transition ${
-                        active
-                          ? 'bg-slate-900 dark:bg-white text-white dark:text-slate-900'
-                          : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/5'
-                      }`}
-                    >
-                      {labels[tab]}
-                    </button>
-                  )
-                })}
-                <Link
-                  to="/flowpilot/customer-ops"
-                  className="ml-1 rounded-lg border border-slate-200 dark:border-white/10 px-2.5 py-1 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
-                >
-                  View all runs &rarr;
-                </Link>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead>
-                  <tr className="border-b border-slate-100 dark:border-white/10 text-[11px] font-medium text-slate-400">
-                    <th className="pb-2.5 font-medium">Event</th>
-                    <th className="pb-2.5 font-medium">Time</th>
-                    <th className="pb-2.5 font-medium">Workflow</th>
-                    <th className="pb-2.5 font-medium text-right">Status</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 dark:divide-white/5">
-                  {activityRows.map((row) => (
-                    <tr
-                      key={row.id}
-                      onClick={() => navigate(row.to)}
-                      className="cursor-pointer hover:bg-slate-50/80 dark:hover:bg-white/5 transition"
-                    >
-                      <td className="py-3 pr-3 font-medium text-slate-800 dark:text-slate-100 max-w-xs truncate">
-                        {row.event}
-                      </td>
-                      <td className="py-3 pr-3 text-slate-500 whitespace-nowrap">{row.time}</td>
-                      <td className="py-3 pr-3">
-                        <span className="inline-flex rounded-md border border-slate-200 dark:border-white/10 px-2 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
-                          {row.workflow}
-                        </span>
-                      </td>
-                      <td className="py-3 text-right whitespace-nowrap">
-                        {row.status === 'Completed' ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 dark:bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
-                            <CheckCircleIcon className="size-3.5" />
-                            Completed
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 dark:bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
-                            <ClockIcon className="size-3.5" />
-                            Needs review
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {!activityRows.length && (
-                    <tr>
-                      <td colSpan={4} className="py-8 text-center text-xs text-slate-400">
-                        No workflow activity recorded in this window yet. Submit a customer case or invoice to begin.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </div>
+      {ovQ.isError ? (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 dark:bg-rose-500/10 p-6 text-center text-xs space-y-2">
+          <p className="font-semibold text-rose-700 dark:text-rose-300">
+            {(ovQ.error as Error)?.message || 'Failed to load Aqivo Automate Overview'}
+          </p>
+          <button type="button" onClick={() => void ovQ.refetch()} className="rounded border border-rose-300 px-3 py-1 font-semibold text-rose-700">
+            Retry
+          </button>
         </div>
-
-        {/* Right 4 Columns: Needs Attention + Deployments */}
-        <div className="lg:col-span-4 space-y-5">
-          {/* Needs Attention */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5">
-            <div className="flex items-start justify-between mb-3">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Needs attention</h2>
-                <p className="text-xs text-slate-400">
-                  {highPriorityCount} urgent · {Math.max(0, pendingApprovals.length - highPriorityCount)} standard
-                </p>
-              </div>
-              <span className="text-xs font-medium text-slate-400">{pendingApprovals.length} pending</span>
-            </div>
-
-            <div className="space-y-2.5">
-              {pendingApprovals.slice(0, 3).map((item: any) => {
-                const prio = (item.priority || 'MEDIUM').toUpperCase()
-                const styleMap: Record<string, { bg: string; badge: string; text: string }> = {
-                  HIGH: {
-                    bg: 'bg-[#eff6ff] dark:bg-blue-500/10',
-                    badge: 'bg-[#1d7afc] text-white',
-                    text: 'text-[#1d7afc]',
-                  },
-                  MEDIUM: {
-                    bg: 'bg-[#fff7ed] dark:bg-orange-500/10',
-                    badge: 'bg-[#f97316] text-white',
-                    text: 'text-[#ea580c]',
-                  },
-                  LOW: {
-                    bg: 'bg-[#fdf2f8] dark:bg-pink-500/10',
-                    badge: 'bg-[#ec4899] text-white',
-                    text: 'text-[#db2777]',
-                  },
-                }
-                const s = styleMap[prio] || styleMap.MEDIUM
-                return (
-                  <Link
-                    key={item.id}
-                    to="/flowpilot/approvals"
-                    className={`flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition hover:opacity-90 ${s.bg}`}
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className={`rounded-md px-2 py-0.5 text-[11px] font-semibold shrink-0 ${s.badge}`}>
-                        {prio.charAt(0) + prio.slice(1).toLowerCase()}
-                      </span>
-                      <div className="min-w-0">
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">
-                          {item.entity_type?.replace('_', ' ') || 'Approval Item'}
-                        </p>
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">{item.reason}</p>
-                      </div>
-                    </div>
-                    <span className={`inline-flex items-center gap-0.5 text-[11px] font-semibold shrink-0 ${s.text}`}>
-                      Review
-                      <ArrowUpRightIcon className="size-3" />
+      ) : (
+        <>
+          {/* 8 KPI Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            {kpiCards.map((c) => (
+              <Link
+                key={c.label}
+                to={c.to}
+                className={`group rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 hover:border-[#0095D4]/60 transition ${
+                  ovQ.isLoading ? 'animate-pulse' : ''
+                }`}
+              >
+                <div className="flex items-center justify-between text-[11px] font-medium text-[#718096]">
+                  <span>{c.label}</span>
+                  <ArrowUpRightIcon className="size-3.5 opacity-0 group-hover:opacity-100 text-[#0095D4]" />
+                </div>
+                <div className="mt-1.5 flex items-baseline justify-between gap-2">
+                  <p className="text-2xl font-semibold text-[#172033] dark:text-white">{c.value}</p>
+                  {c.delta !== null && c.delta !== undefined && (
+                    <span className={`inline-flex items-center gap-0.5 text-[11px] font-semibold ${c.delta >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                      {c.delta >= 0 ? <ArrowTrendingUpIcon className="size-3" /> : <ArrowTrendingDownIcon className="size-3" />}
+                      {c.delta >= 0 ? `+${c.delta}%` : `${c.delta}%`}
                     </span>
-                  </Link>
-                )
-              })}
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] text-[#718096]">
+                  {c.note}{c.prev !== null ? ` · Prev: ${c.prev}` : ''}
+                </p>
+              </Link>
+            ))}
+          </div>
 
-              {!pendingApprovals.length && (
-                <div className="rounded-xl bg-slate-50 dark:bg-white/5 px-3 py-5 text-center text-xs text-slate-400">
-                  All caught up — no pending items in the review queue.
+          {/* Workflow Activity + Execution Outcomes */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Workflow Activity</h2>
+                  <p className="text-[11px] text-[#718096]">Successful, failed, and running executions</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <select value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)} className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1">
+                    <option value="">All Categories</option>
+                    <option value="Customer Support">Customer Support</option>
+                    <option value="Invoice Processing">Invoice Processing</option>
+                    <option value="Finance">Finance</option>
+                    <option value="Operations">Operations</option>
+                  </select>
+                  <select value={workflowFilter} onChange={(e) => setWorkflowFilter(e.target.value)} className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1">
+                    <option value="">All Workflows</option>
+                    {(d?.workflows_filter_options || []).map((w: any) => (
+                      <option key={w.id} value={w.id}>{w.name}</option>
+                    ))}
+                  </select>
+                  <div className="inline-flex rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-0.5">
+                    {(['hourly', 'daily', 'weekly', 'monthly'] as const).map((g) => (
+                      <button
+                        key={g}
+                        type="button"
+                        onClick={() => setGranularity(g)}
+                        className={`rounded px-2 py-0.5 capitalize ${granularity === g ? 'bg-white dark:bg-white/10 text-[#0095D4] font-semibold' : 'text-[#718096]'}`}
+                      >
+                        {g}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              {(d?.workflow_activity?.series || []).length === 0 ? (
+                <div className="h-56 flex items-center justify-center text-xs text-[#718096]">
+                  No workflow executions recorded in this period.
+                </div>
+              ) : (
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={d.workflow_activity.series} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#E7ECF2" />
+                      <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#718096' }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#718096' }} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="successful" name="Successful" stroke="#10B981" fill="#10B981" fillOpacity={0.14} strokeWidth={2} />
+                      <Area type="monotone" dataKey="running" name="Running / Pending" stroke="#00BFFF" fill="#00BFFF" fillOpacity={0.12} strokeWidth={2} />
+                      <Area type="monotone" dataKey="failed" name="Failed" stroke="#EF4444" fill="#EF4444" fillOpacity={0.1} strokeWidth={1.5} />
+                    </AreaChart>
+                  </ResponsiveContainer>
                 </div>
               )}
             </div>
 
-            <div className="mt-4 pt-3 border-t border-slate-100 dark:border-white/10 flex items-center justify-between text-xs">
-              <span className="text-slate-400">
-                {pendingApprovals.length ? 'Human-in-the-loop gated' : 'Queue clear'}
-              </span>
-              <Link to="/flowpilot/approvals" className="font-medium text-[#1d7afc] hover:underline">
-                Open review queue &rarr;
-              </Link>
-            </div>
-          </div>
-
-          {/* Deployments */}
-          <div className="rounded-2xl border border-slate-200/90 dark:border-white/10 bg-white dark:bg-[#11192e] p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-slate-900 dark:text-white">Deployments</h2>
-              <Link to="/flowpilot/audit" className="text-xs font-medium text-slate-400 hover:text-slate-600">
-                History
-              </Link>
-            </div>
-
-            <div className="space-y-2">
-              {deployments.map((dep) => {
-                const isLive = dep.status === 'Live'
-                const isDraft = dep.status === 'Draft'
-                return (
-                  <div
-                    key={dep.version}
-                    className={`flex items-center justify-between rounded-xl px-3 py-2.5 text-xs ${
-                      isLive
-                        ? 'border border-emerald-400/70 bg-emerald-50/40 dark:bg-emerald-500/10'
-                        : 'border border-slate-200/80 dark:border-white/10 bg-slate-50/60 dark:bg-white/5'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`size-1.5 rounded-full shrink-0 ${
-                          isLive ? 'bg-emerald-500' : isDraft ? 'bg-amber-400' : 'bg-slate-400'
-                        }`}
-                      />
-                      <span className="font-semibold text-slate-900 dark:text-white">{dep.version}</span>
-                      <span className="text-slate-500 dark:text-slate-400 truncate">
-                        {dep.env} · {dep.ago}
-                      </span>
-                    </div>
-
-                    {isLive ? (
-                      <span className="rounded-md bg-emerald-100 dark:bg-emerald-500/20 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 dark:text-emerald-300">
-                        Live
-                      </span>
-                    ) : isDraft ? (
-                      <span className="rounded-md bg-amber-100 dark:bg-amber-500/20 px-2 py-0.5 text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-                        Draft
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setRestoreTarget(dep)}
-                        className="rounded-md px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200/70 dark:hover:bg-white/10 transition"
-                      >
-                        Restore
-                      </button>
-                    )}
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <div>
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Execution Outcomes</h2>
+                <p className="text-[11px] text-[#718096]">Grouped by current execution state</p>
+              </div>
+              {nonZeroOutcomes.length === 0 ? (
+                <div className="h-40 flex items-center justify-center text-xs text-[#718096]">No execution states yet.</div>
+              ) : (
+                <div className="h-40 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie data={nonZeroOutcomes} dataKey="count" nameKey="label" innerRadius={40} outerRadius={62} paddingAngle={2}>
+                        {nonZeroOutcomes.map((entry: any, idx: number) => (
+                          <Cell key={entry.status} fill={OUTCOME_COLORS[idx % OUTCOME_COLORS.length]} />
+                        ))}
+                      </Pie>
+                      <Tooltip />
+                    </PieChart>
+                  </ResponsiveContainer>
+                </div>
+              )}
+              <div className="space-y-1 text-xs">
+                {(d?.execution_outcomes?.distribution || []).map((o: any, idx: number) => (
+                  <div key={o.status} className="flex items-center justify-between">
+                    <span className="flex items-center gap-2 text-[#172033] dark:text-slate-200">
+                      <span className="size-2 rounded-full" style={{ backgroundColor: OUTCOME_COLORS[idx % OUTCOME_COLORS.length] }} />
+                      {o.label}
+                    </span>
+                    <span className="text-[#718096]">{o.count} ({o.percentage}%)</span>
                   </div>
-                )
-              })}
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      </div>
 
-      {/* Restore Deployment Confirmation Modal */}
-      {restoreTarget && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/35 backdrop-blur-[2px] p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#11192e] p-6 shadow-2xl">
-            <h3 className="text-base font-semibold text-slate-900 dark:text-white">
-              Restore {restoreTarget.version} to production?
-            </h3>
-            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-              {restoreTarget.version} was live from {restoreTarget.window}. Restoring it replaces the active production
-              deployment and re-queues {restoreTarget.inFlight} in-flight runs. You can roll back again at any time.
-            </p>
-            <div className="mt-5 flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRestoreTarget(null)}
-                className="rounded-xl border border-slate-200 dark:border-white/10 px-3.5 py-2 text-xs font-medium text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={confirmRestore}
-                className="rounded-xl bg-[#1d7afc] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[#1668db]"
-              >
-                Restore {restoreTarget.version}
-              </button>
+          {/* Top Workflow Performance + Live Operations */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            <div className="lg:col-span-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Top Workflow Performance</h2>
+                  <p className="text-[11px] text-[#718096]">Ranked by success rate or execution volume</p>
+                </div>
+                <div className="flex items-center gap-2 text-xs">
+                  <input value={perfSearch} onChange={(e) => setPerfSearch(e.target.value)} placeholder="Search..." className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1 text-xs" />
+                  <select value={perfSort} onChange={(e) => setPerfSort(e.target.value as 'rate' | 'volume')} className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs">
+                    <option value="rate">Sort: Success Rate</option>
+                    <option value="volume">Sort: Executions</option>
+                  </select>
+                  <Link to={`${basePath}/workflows`} className="font-semibold text-[#0095D4] hover:underline">View all</Link>
+                </div>
+              </div>
+              {perfRows.length === 0 ? (
+                <p className="text-xs text-[#718096] py-6 text-center">No workflows configured yet.</p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="border-b border-[#E7ECF2] dark:border-white/10 text-[11px] text-[#718096]">
+                      <tr>
+                        <th className="pb-2 font-medium">Workflow</th>
+                        <th className="pb-2 font-medium">Status</th>
+                        <th className="pb-2 font-medium">Runs</th>
+                        <th className="pb-2 font-medium">Success Rate</th>
+                        <th className="pb-2 font-medium text-right">Actions</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E7ECF2] dark:divide-white/5">
+                      {perfRows.slice(0, 6).map((w) => (
+                        <tr key={w.id}>
+                          <td className="py-2 font-medium text-[#172033] dark:text-white">{w.name}</td>
+                          <td className="py-2 text-[#718096]">{w.status}</td>
+                          <td className="py-2">{w.total_executions}</td>
+                          <td className="py-2">{w.success_rate !== null ? `${w.success_rate}%` : '—'}</td>
+                          <td className="py-2 text-right space-x-2">
+                            <Link to={`${basePath}/workflows/${w.id}`} className="text-[#0095D4] hover:underline">Open</Link>
+                            <Link to={`${basePath}/runs`} className="text-[#718096] hover:underline">Runs</Link>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Live Operations Monitor</h2>
+                  <p className="text-[11px] text-[#718096]">Active &amp; waiting runs</p>
+                </div>
+                <Link to={`${basePath}/runs`} className="text-[11px] font-semibold text-[#0095D4] hover:underline">Open Runs</Link>
+              </div>
+              {(d?.live_executions || []).length === 0 ? (
+                <div className="rounded border border-dashed border-[#E7ECF2] dark:border-white/10 p-6 text-center text-xs text-[#718096]">
+                  No active executions in flight right now.
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-56 overflow-y-auto text-xs">
+                  {d.live_executions.map((ex: any) => (
+                    <div key={ex.id} className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-2.5 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-[#172033] dark:text-white truncate">{ex.workflow_name}</p>
+                        <p className="text-[10px] text-[#718096]">{ex.status} · {ex.current_step}</p>
+                      </div>
+                      <button type="button" onClick={() => cancelExecMut.mutate(ex.id)} className="text-[11px] text-rose-600 hover:underline shrink-0">
+                        Cancel
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
-        </div>
+
+          {/* Customer Ops + Invoice Ops */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Customer Operations</h2>
+                  <p className="text-[11px] text-[#718096]">
+                    {d?.customer_ops?.incoming ?? 0} incoming · {d?.customer_ops?.awaiting_approval ?? 0} drafts awaiting approval
+                  </p>
+                </div>
+                <Link to={`${basePath}/customer-ops`} className="font-semibold text-[#0095D4] hover:underline">Open Customer Ops</Link>
+              </div>
+              {(d?.customer_ops?.recent || []).length === 0 ? (
+                <p className="text-[#718096] py-4 text-center">No customer cases in this period.</p>
+              ) : (
+                <div className="divide-y divide-[#E7ECF2] dark:divide-white/5">
+                  {d.customer_ops.recent.map((c: any) => (
+                    <div key={c.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#172033] dark:text-white truncate">{c.customer_ref}</p>
+                        <p className="text-[10px] text-[#718096]">{c.category} · {c.draft_only ? 'AI Draft (Not sent)' : c.status}</p>
+                      </div>
+                      <span className="rounded bg-slate-100 dark:bg-white/10 px-2 py-0.5 text-[10px] font-semibold">{c.priority}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Invoice Operations</h2>
+                  <p className="text-[11px] text-[#718096]">
+                    {d?.invoice_ops?.received ?? 0} received · PO Match {d?.invoice_ops?.po_match_rate ?? 0}% · {d?.invoice_ops?.duplicates ?? 0} duplicates
+                  </p>
+                </div>
+                <Link to={`${basePath}/invoice-ops`} className="font-semibold text-[#0095D4] hover:underline">Open Invoice Ops</Link>
+              </div>
+              {(d?.invoice_ops?.recent || []).length === 0 ? (
+                <p className="text-[#718096] py-4 text-center">No supplier invoices in this period.</p>
+              ) : (
+                <div className="divide-y divide-[#E7ECF2] dark:divide-white/5">
+                  {d.invoice_ops.recent.map((inv: any) => (
+                    <div key={inv.id} className="py-2 flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-medium text-[#172033] dark:text-white truncate">{inv.invoice_number} — {inv.supplier}</p>
+                        <p className="text-[10px] text-[#718096]">{inv.matching_status} · {inv.approval_status}</p>
+                      </div>
+                      <span className="font-semibold">{inv.currency} {Number(inv.amount || 0).toLocaleString()}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Pending Reviews + Exceptions + AI Operations */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                  <ClipboardDocumentCheckIcon className="size-4 text-[#0095D4]" /> Pending Reviews ({d?.pending_reviews?.pending_count ?? 0})
+                </h2>
+                <Link to={`${basePath}/approvals`} className="font-semibold text-[#0095D4] hover:underline">Review Queue</Link>
+              </div>
+              {(d?.pending_reviews?.items || []).length === 0 ? (
+                <p className="text-[#718096] py-4 text-center">No pending approvals.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {d.pending_reviews.items.slice(0, 5).map((r: any) => (
+                    <Link key={r.id} to={`${basePath}/approvals`} className="block rounded border border-[#E7ECF2] dark:border-white/10 p-2 hover:border-[#0095D4]">
+                      <div className="flex justify-between font-medium">
+                        <span>{r.action}</span>
+                        <span className="text-[10px] text-[#0095D4]">{r.priority}</span>
+                      </div>
+                      <p className="text-[10px] text-[#718096]">{r.entity_type} · Inspect evidence before approval</p>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                  <ExclamationTriangleIcon className="size-4 text-amber-500" /> Exceptions ({d?.exceptions?.open_count ?? 0})
+                </h2>
+                <Link to={`${basePath}/exceptions`} className="font-semibold text-[#0095D4] hover:underline">View all</Link>
+              </div>
+              {(d?.exceptions?.items || []).length === 0 ? (
+                <p className="text-[#718096] py-4 text-center">No open exceptions.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {d.exceptions.items.slice(0, 5).map((ex: any) => (
+                    <Link key={ex.id} to={ex.route || `${basePath}/exceptions`} className="block rounded border border-[#E7ECF2] dark:border-white/10 p-2 hover:border-[#0095D4]">
+                      <div className="flex justify-between font-medium">
+                        <span>{ex.workflow_name}</span>
+                        <span className="text-[10px] text-rose-600">{ex.severity}</span>
+                      </div>
+                      <p className="text-[10px] text-[#718096]">{ex.error_category}</p>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                  <CpuChipIcon className="size-4 text-[#0095D4]" /> AI Operations
+                </h2>
+                <Link to={`${basePath}/ai-config`} className="font-semibold text-[#0095D4] hover:underline">Configure</Link>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div className="rounded bg-[#F7F9FC] dark:bg-[#0B1220] p-2">
+                  <p className="text-[10px] text-[#718096]">Requests</p>
+                  <p className="font-semibold">{d?.ai_operations?.total_requests ?? 0}</p>
+                </div>
+                <div className="rounded bg-[#F7F9FC] dark:bg-[#0B1220] p-2">
+                  <p className="text-[10px] text-[#718096]">Avg Latency</p>
+                  <p className="font-semibold">{d?.ai_operations?.avg_latency_ms ?? 0} ms</p>
+                </div>
+                <div className="rounded bg-[#F7F9FC] dark:bg-[#0B1220] p-2">
+                  <p className="text-[10px] text-[#718096]">Tokens</p>
+                  <p className="font-semibold">{(d?.ai_operations?.total_tokens ?? 0).toLocaleString()}</p>
+                </div>
+                <div className="rounded bg-[#F7F9FC] dark:bg-[#0B1220] p-2">
+                  <p className="text-[10px] text-[#718096]">Est. Spend</p>
+                  <p className="font-semibold">${(d?.ai_operations?.estimated_cost_usd ?? 0).toFixed(4)}</p>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Automation Impact + Integration Health + Alerts & Activity */}
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                <BoltIcon className="size-4 text-[#0095D4]" /> Automation Impact
+              </h2>
+              <div className="space-y-1.5">
+                <div className="flex justify-between"><span className="text-[#718096]">Measured Automated Ops</span><span className="font-semibold">{d?.automation_impact?.measured_automated_ops ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Human Interventions</span><span className="font-semibold">{d?.automation_impact?.human_interventions ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Avg Processing Time</span><span className="font-semibold">{d?.automation_impact?.avg_processing_ms ?? 0} ms</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Est. Cost / Completed Run</span><span className="font-semibold">${(d?.automation_impact?.cost_per_completed_workflow_usd ?? 0).toFixed(4)}</span></div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Integration &amp; Data Health</h2>
+                <Link to={`${basePath}/connectors`} className="font-semibold text-[#0095D4] hover:underline">Connectors</Link>
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex justify-between"><span className="text-[#718096]">Connected Connectors</span><span className="font-semibold text-emerald-600">{d?.integration_health?.connected_connectors ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Disconnected Connectors</span><span className="font-semibold text-amber-600">{d?.integration_health?.disconnected_connectors ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Failed Syncs</span><span className="font-semibold text-rose-600">{d?.integration_health?.failed_syncs ?? 0}</span></div>
+                <div className="flex justify-between"><span className="text-[#718096]">Verified Data Sources</span><span className="font-semibold">{d?.integration_health?.healthy_data_sources ?? 0}</span></div>
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Operational Alerts</h2>
+              {(d?.alerts || []).length === 0 ? (
+                <div className="flex items-center gap-2 rounded bg-emerald-500/10 px-3 py-2 text-emerald-700 dark:text-emerald-400">
+                  <CheckCircleIcon className="size-4" /> All systems operating normally.
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  {d.alerts.map((a: any) => (
+                    <Link key={a.id} to={a.route} className="block rounded border border-amber-200 dark:border-amber-500/30 bg-amber-500/10 p-2">
+                      <p className="font-semibold flex items-center gap-1 text-amber-800 dark:text-amber-300">
+                        <ShieldExclamationIcon className="size-3.5" /> {a.title}
+                      </p>
+                      <p className="text-[11px] text-[#718096]">{a.description}</p>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
       )}
     </div>
   )

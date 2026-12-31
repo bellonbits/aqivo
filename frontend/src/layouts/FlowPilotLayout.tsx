@@ -42,40 +42,51 @@ interface NavItem {
   badge?: string | number
 }
 
-const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
-  {
-    title: 'Workspace',
-    items: [
-      { to: '/flowpilot', label: 'Overview', Icon: Squares2X2Icon, end: true },
-      { to: '/flowpilot/workflows', label: 'Workflows', Icon: BoltIcon },
-      { to: '/flowpilot/templates', label: 'Templates', Icon: RectangleStackIcon, badge: 6 },
-      { to: '/flowpilot/customer-ops', label: 'Customer Ops', Icon: PlayCircleIcon },
-      { to: '/flowpilot/ai-config', label: 'AI Configuration', Icon: CpuChipIcon },
-      { to: '/flowpilot/approvals', label: 'Review Queue', Icon: ClipboardDocumentCheckIcon },
-      { to: '/flowpilot/invoice-ops', label: 'Invoice Ops', Icon: ChartBarIcon },
-    ],
-  },
-  {
-    title: 'Operations',
-    items: [
-      { to: '/flowpilot/runs', label: 'Runs & Logs', Icon: ClockIcon },
-      { to: '/flowpilot/analytics', label: 'Analytics', Icon: ChartBarIcon },
-      { to: '/flowpilot/exceptions', label: 'Exceptions', Icon: ExclamationTriangleIcon },
-      { to: '/flowpilot/connectors', label: 'Connectors', Icon: LinkIcon },
-      { to: '/flowpilot/data-sources', label: 'Data Sources', Icon: CircleStackIcon },
-    ],
-  },
-  {
-    title: 'Administration',
-    items: [
-      { to: '/flowpilot/team', label: 'Team & Permissions', Icon: UsersIcon },
-      { to: '/flowpilot/notifications', label: 'Notifications', Icon: BellIcon },
-      { to: '/flowpilot/billing', label: 'Usage & Billing', Icon: CreditCardIcon },
-      { to: '/flowpilot/audit', label: 'Audit Log', Icon: DocumentTextIcon },
-      { to: '/flowpilot/settings', label: 'System Settings', Icon: Cog6ToothIcon },
-    ],
-  },
-]
+function buildNavGroups(basePath: string): { title: string; items: NavItem[] }[] {
+  return [
+    {
+      title: 'Main',
+      items: [
+        { to: basePath, label: 'Overview', Icon: Squares2X2Icon, end: true },
+        { to: `${basePath}/workflows`, label: 'Workflows', Icon: BoltIcon },
+        { to: `${basePath}/templates`, label: 'Templates', Icon: RectangleStackIcon, badge: 13 },
+      ],
+    },
+    {
+      title: 'Operations',
+      items: [
+        { to: `${basePath}/customer-ops`, label: 'Customer Ops', Icon: PlayCircleIcon },
+        { to: `${basePath}/invoice-ops`, label: 'Invoice Ops', Icon: ChartBarIcon },
+        { to: `${basePath}/approvals`, label: 'Review Queue', Icon: ClipboardDocumentCheckIcon },
+        { to: `${basePath}/runs`, label: 'Runs & Logs', Icon: ClockIcon },
+        { to: `${basePath}/exceptions`, label: 'Exceptions', Icon: ExclamationTriangleIcon },
+      ],
+    },
+    {
+      title: 'Intelligence',
+      items: [
+        { to: `${basePath}/analytics`, label: 'Analytics', Icon: ChartBarIcon },
+        { to: `${basePath}/ai-config`, label: 'AI Configuration', Icon: CpuChipIcon },
+      ],
+    },
+    {
+      title: 'Integrations',
+      items: [
+        { to: `${basePath}/connectors`, label: 'Connectors', Icon: LinkIcon },
+        { to: `${basePath}/data-sources`, label: 'Data Sources', Icon: CircleStackIcon },
+      ],
+    },
+    {
+      title: 'Administration',
+      items: [
+        { to: `${basePath}/team`, label: 'Team', Icon: UsersIcon },
+        { to: `${basePath}/billing`, label: 'Usage & Billing', Icon: CreditCardIcon },
+        { to: `${basePath}/audit`, label: 'Audit Logs', Icon: DocumentTextIcon },
+        { to: `${basePath}/settings`, label: 'Settings', Icon: Cog6ToothIcon },
+      ],
+    },
+  ]
+}
 
 const SEARCH_ITEMS = [
   { group: 'Workflows', label: 'Invoice Triage', meta: '128 runs', to: '/flowpilot/invoice-ops', Icon: BoltIcon },
@@ -159,6 +170,8 @@ export default function FlowPilotLayout() {
   const { me, loading, logout } = useAuth()
   const loc = useLocation()
   const navigate = useNavigate()
+  const basePath = loc.pathname.startsWith('/automate') ? '/automate' : '/flowpilot'
+  const navGroups = useMemo(() => buildNavGroups(basePath), [basePath])
   const isDark = theme === 'dark'
   const hasProductToken = typeof window !== 'undefined' && Boolean(localStorage.getItem('aqivo_prod_token_flowpilot-ai'))
   const isLoggedIn = Boolean(me || hasProductToken)
@@ -437,8 +450,8 @@ export default function FlowPilotLayout() {
       </div>
 
       {/* Grouped Navigation */}
-      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-5" aria-label="FlowPilot Navigation">
-        {NAV_GROUPS.map((group) => (
+      <nav className="flex-1 overflow-y-auto px-3 py-2 space-y-5" aria-label="Aqivo Automate Navigation">
+        {navGroups.map((group) => (
           <div key={group.title}>
             <p className="px-2.5 mb-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500">
               {group.title}

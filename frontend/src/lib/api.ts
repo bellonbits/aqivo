@@ -25,7 +25,7 @@ export function resolveActiveToken(): string | null {
   if (accessToken) return accessToken
   if (typeof window === 'undefined') return null
   const p = window.location.pathname
-  if (p.startsWith('/flowpilot')) return localStorage.getItem('aqivo_prod_token_flowpilot-ai')
+  if (p.startsWith('/flowpilot') || p.startsWith('/automate')) return localStorage.getItem('aqivo_prod_token_flowpilot-ai')
   if (p.startsWith('/analytics-suite')) return localStorage.getItem('aqivo_prod_token_aqivo-analytics')
   if (p.startsWith('/voice')) return localStorage.getItem('aqivo_prod_token_aqivo-voice')
   if (p.startsWith('/unitflow')) return localStorage.getItem('aqivo_prod_token_unitflow')
@@ -36,7 +36,7 @@ export function resolveActiveToken(): string | null {
 export function clearActiveProductToken(): void {
   if (typeof window === 'undefined') return
   const p = window.location.pathname
-  if (p.startsWith('/flowpilot')) localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
+  if (p.startsWith('/flowpilot') || p.startsWith('/automate')) localStorage.removeItem('aqivo_prod_token_flowpilot-ai')
   else if (p.startsWith('/analytics-suite')) localStorage.removeItem('aqivo_prod_token_aqivo-analytics')
   else if (p.startsWith('/voice')) localStorage.removeItem('aqivo_prod_token_aqivo-voice')
   else if (p.startsWith('/unitflow')) localStorage.removeItem('aqivo_prod_token_unitflow')

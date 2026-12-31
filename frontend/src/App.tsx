@@ -160,6 +160,7 @@ export default function App() {
                 <Route path="/analytics-suite/auth" element={<AnalyticsAuthPage />} />
                 <Route path="/products/aqivo-analytics/auth" element={<AnalyticsAuthPage />} />
                 <Route path="/flowpilot/auth" element={<FlowPilotAuthPage />} />
+                <Route path="/automate/auth" element={<FlowPilotAuthPage />} />
                 <Route path="/products/flowpilot-ai/auth" element={<FlowPilotAuthPage />} />
                 <Route path="/voice/auth" element={<VoiceAuthPage />} />
                 <Route path="/products/aqivo-voice/auth" element={<VoiceAuthPage />} />
@@ -213,6 +214,26 @@ export default function App() {
                   <Route path="pipelines" element={<PipelinesPage />} />
                   <Route path="bi" element={<BiExplorerPage />} />
                   <Route path="advanced" element={<AdvancedAnalyticsPage />} />
+                </Route>
+                <Route path="/automate" element={<FlowPilotLayout />}>
+                  <Route index element={<FlowPilotOverview />} />
+                  <Route path="workflows" element={<AutomationsIntegrationsPage />} />
+                  <Route path="workflows/:workflowId" element={<AutomationsIntegrationsPage />} />
+                  <Route path="templates" element={<TemplatesPage />} />
+                  <Route path="customer-ops" element={<CustomerOpsPage />} />
+                  <Route path="ai-config" element={<FlowPilotSettingsPage />} />
+                  <Route path="approvals" element={<ApprovalsPage />} />
+                  <Route path="invoice-ops" element={<InvoiceOpsPage />} />
+                  <Route path="runs" element={<RunsLogsPage />} />
+                  <Route path="exceptions" element={<ExceptionsPage />} />
+                  <Route path="connectors" element={<ConnectorsPage />} />
+                  <Route path="data-sources" element={<DataSourcesPage />} />
+                  <Route path="team" element={<TeamPermissionsPage />} />
+                  <Route path="notifications" element={<NotificationsPage />} />
+                  <Route path="billing" element={<UsageBillingPage />} />
+                  <Route path="audit" element={<FlowPilotAuditPage />} />
+                  <Route path="settings" element={<SystemSettingsPage />} />
+                  <Route path="analytics" element={<FlowPilotAnalyticsPage />} />
                 </Route>
                 <Route path="/flowpilot" element={<FlowPilotLayout />}>
                   <Route index element={<FlowPilotOverview />} />
