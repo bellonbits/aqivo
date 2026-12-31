@@ -77,7 +77,7 @@ const TemplatesPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPa
 const RunsLogsPage = lazy(() => import('@/pages/flowpilot/RunsLogsPage'))
 const ExceptionsPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.ExceptionsPage })))
 const ConnectorsPage = lazy(() => import('@/pages/flowpilot/ConnectorsPage'))
-const DataSourcesPage = lazy(() => import('@/pages/flowpilot/FlowPilotOperationsPages').then((m) => ({ default: m.DataSourcesPage })))
+const DataSourcesPage = lazy(() => import('@/pages/flowpilot/DataSourcesPage'))
 const TeamPermissionsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.TeamPermissionsPage })))
 const NotificationsPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.NotificationsPage })))
 const UsageBillingPage = lazy(() => import('@/pages/flowpilot/FlowPilotAdminPages').then((m) => ({ default: m.UsageBillingPage })))
