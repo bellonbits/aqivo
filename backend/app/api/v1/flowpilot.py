@@ -37,7 +37,7 @@ from app.models.platform import AuditLog, Plan, Subscription
 from app.models.identity import BusinessMember, User
 from app.services.audit import audit
 from app.services.flowpilot_ai import check_all_ai_providers, get_or_create_ai_config
-from app.services.flowpilot_analytics import compute_operational_analytics
+from app.services.flowpilot_analytics import compute_enterprise_analytics, compute_operational_analytics
 from app.services.flowpilot_billing import (
     PLAN_CATALOG,
     enforce_usage_entitlement,
@@ -2564,6 +2564,76 @@ def get_flowpilot_analytics(
     db: Session = Depends(get_db),
 ):
     return compute_operational_analytics(db, business_id=ctx.business_id, days=days)
+
+
+@router.get("/analytics/workspace")
+def get_flowpilot_analytics_workspace(
+    days: int = Query(default=30, ge=1, le=365),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    workflow_id: uuid.UUID | None = Query(default=None),
+    module: str = Query(default="ALL"),
+    environment: str = Query(default="ALL"),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_enterprise_analytics(
+        db,
+        business_id=ctx.business_id,
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        workflow_id=workflow_id,
+        module=module,
+        environment=environment,
+    )
+
+
+@router.get("/analytics/workspace/export")
+def export_flowpilot_analytics_workspace(
+    days: int = Query(default=30, ge=1, le=365),
+    start_date: date | None = Query(default=None),
+    end_date: date | None = Query(default=None),
+    workflow_id: uuid.UUID | None = Query(default=None),
+    module: str = Query(default="ALL"),
+    environment: str = Query(default="ALL"),
+    format: str = Query(default="csv"),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    data = compute_enterprise_analytics(
+        db,
+        business_id=ctx.business_id,
+        days=days,
+        start_date=start_date,
+        end_date=end_date,
+        workflow_id=workflow_id,
+        module=module,
+        environment=environment,
+    )
+    if format.lower() == "json":
+        import json
+        return Response(
+            content=json.dumps(data, indent=2, default=str),
+            media_type="application/json",
+            headers={"Content-Disposition": f'attachment; filename="aqivo-automate-analytics-{days}d.json"'},
+        )
+    lines = ["section,metric,value,prev_value,delta_pct,kind"]
+    for k, m in data["overview"]["kpis"].items():
+        lines.append(
+            f"overview,{k},{m.get('value')},{m.get('prev_value')},{m.get('delta_pct')},{m.get('kind')}"
+        )
+    for wf in data["workflows"]["by_workflow"]:
+        lines.append(f"workflow,{wf['workflow_name']}_runs,{wf['total_runs']},,,MEASURED")
+        lines.append(f"workflow,{wf['workflow_name']}_success_pct,{wf['success_rate_pct']},,,MEASURED")
+    for pm in data["ai_performance"]["by_provider_model"]:
+        lines.append(f"ai,{pm['provider']}:{pm['model_name']}_calls,{pm['calls']},,,MEASURED")
+        lines.append(f"ai,{pm['provider']}:{pm['model_name']}_cost_kes,{pm['estimated_cost_kes']},,,ESTIMATED")
+    return Response(
+        content="\n".join(lines),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="aqivo-automate-analytics-{days}d.csv"'},
+    )
 
 
 @router.get("/analytics/export")
