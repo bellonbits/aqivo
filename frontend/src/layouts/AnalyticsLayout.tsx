@@ -46,6 +46,7 @@ const SIDEBAR_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'WORKSPACE',
     items: [
       { to: '/analytics-suite', label: 'Overview', Icon: Squares2X2Icon, end: true },
+      { to: '/analytics-suite/data', label: 'Data management', Icon: CircleStackIcon },
       { to: '/analytics-suite/ingestion', label: 'Data sources', Icon: CircleStackIcon },
       { to: '/analytics-suite/pipelines', label: 'Pipelines', Icon: ArrowLeftIcon },
       { to: '/analytics-suite/bi?tab=datasets', label: 'Datasets', Icon: TableCellsIcon },
@@ -75,6 +76,7 @@ const SIDEBAR_GROUPS: { title: string; items: NavItem[] }[] = [
 
 const COMMAND_ITEMS = [
   { label: 'Overview Dashboard', to: '/analytics-suite', group: 'Workspace' },
+  { label: 'Data Management Hub', to: '/analytics-suite/data', group: 'Workspace' },
   { label: 'Data Sources & Connectors', to: '/analytics-suite/ingestion', group: 'Workspace' },
   { label: 'Visual Pipelines', to: '/analytics-suite/pipelines', group: 'Workspace' },
   { label: 'Datasets & Profiling', to: '/analytics-suite/bi?tab=datasets', group: 'Analytics' },

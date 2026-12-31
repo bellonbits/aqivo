@@ -63,6 +63,7 @@ const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/Forecas
 const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
 const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage'))
 const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
+const DataManagementPage = page(() => import('@/pages/analytics-suite/DataManagementPage'))
 const AdvancedAnalyticsPage = page(() => import('@/pages/analytics-suite/AdvancedAnalyticsPage'))
 const FlowPilotLayout = lazy(() => import('@/layouts/FlowPilotLayout'))
 const FlowPilotOverview = page(() => import('@/pages/flowpilot/FlowPilotOverview'))
@@ -210,6 +211,7 @@ export default function App() {
                   <Route path="forecast-ai" element={<ForecastReportsAiPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />
+                  <Route path="data" element={<DataManagementPage />} />
                   <Route path="ingestion" element={<DataIngestionPage />} />
                   <Route path="pipelines" element={<PipelinesPage />} />
                   <Route path="bi" element={<BiExplorerPage />} />

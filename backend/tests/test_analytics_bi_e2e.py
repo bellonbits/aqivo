@@ -109,3 +109,17 @@ def test_aqivo_analytics_bi_end_to_end_milestone(make_owner):
     assert r_dup.status_code == 201
     dup_id = r_dup.json()["id"]
     assert owner_a.delete(f"/api/v1/analytics-bi/dashboards/{dup_id}").status_code == 204
+
+    # Executive Overview endpoint: real KPIs + tenant isolation
+    ov_a = owner_a.get("/api/v1/analytics-bi/executive-overview?days=0")
+    assert ov_a.status_code == 200
+    ov_a_json = ov_a.json()
+    assert ov_a_json["kpis"]["total_revenue"]["current"] == 1500.0
+    assert ov_a_json["kpis"]["total_expenses"]["current"] == 300.0
+    assert ov_a_json["kpis"]["net_profit"]["current"] == 1200.0
+    assert len(ov_a_json["top_categories"]) >= 1
+    assert any(item["id"] == "obs-top-segment" for item in ov_a_json["intelligence_feed"])
+
+    ov_b = owner_b.get("/api/v1/analytics-bi/executive-overview?days=0")
+    assert ov_b.status_code == 200
+    assert ov_b.json()["kpis"]["total_revenue"]["current"] == 0.0

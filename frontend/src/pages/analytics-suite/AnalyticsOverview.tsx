@@ -54,6 +54,11 @@ export default function AnalyticsOverview() {
   const baseCurrency = business?.currency ?? 'KES'
   const firstName = (me?.user.full_name || 'Partner').split(' ')[0]
 
+  const daysNum = dateRange === '7D' ? 7 : dateRange === '30D' ? 30 : dateRange === '90D' ? 90 : 0
+  const execQ = useQuery({
+    queryKey: ['analytics-bi-exec-overview', daysNum],
+    queryFn: () => api.get<any>('/analytics-bi/executive-overview', { days: daysNum }),
+  })
   const recordsQ = useQuery({
     queryKey: ['ingestion-records', 'overview'],
     queryFn: () => api.get<{ items: IngestedRec[] }>('/ingestion/records', { limit: 200 }),
@@ -85,6 +90,29 @@ export default function AnalyticsOverview() {
   const datasets = datasetsQ.data?.items ?? []
   const dashboards = dashboardsQ.data?.items ?? []
   const branches = branchesQ.data?.items ?? []
+  const exec = execQ.data
+
+  const exportOverviewCsv = () => {
+    const kpis = exec?.kpis || {}
+    const rows = [
+      ['Metric', 'Current', 'Previous', 'Delta %', 'Definition'],
+      ...Object.values(kpis).map((k: any) => [
+        k.label,
+        String(k.current ?? 0),
+        String(k.previous ?? 0),
+        `${k.delta_pct ?? 0}%`,
+        `"${String(k.definition || '').replace(/"/g, '""')}"`,
+      ]),
+    ]
+    const csv = rows.map((r) => r.join(',')).join('\n')
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' })
+    const url = URL.createObjectURL(blob)
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `aqivo-executive-overview-${dateRange.toLowerCase()}.csv`
+    a.click()
+    URL.revokeObjectURL(url)
+  }
 
   const dateFilteredRecords = useMemo(() => {
     if (dateRange === 'ALL') return records
@@ -162,8 +190,27 @@ export default function AnalyticsOverview() {
                 </button>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                void execQ.refetch()
+                void recordsQ.refetch()
+                void sourcesQ.refetch()
+                void jobsQ.refetch()
+              }}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:border-[#0095D4]"
+            >
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={exportOverviewCsv}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium text-[#172033] dark:text-slate-200 hover:border-[#0095D4]"
+            >
+              Export CSV
+            </button>
             <Link
-              to="/analytics-suite/ingestion"
+              to="/analytics-suite/data"
               className="inline-flex items-center gap-1.5 rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-3 py-1.5 text-xs font-medium transition-colors"
             >
               <ArrowUpTrayIcon className="size-3.5" />
@@ -176,34 +223,77 @@ export default function AnalyticsOverview() {
       {/* Top KPI Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          label="Net Cash Position"
-          value={money(metrics.net, baseCurrency)}
-          comparison={`${dateFilteredRecords.length} validated records`}
-          status={metrics.net >= 0 ? 'positive' : 'negative'}
+          label="Net Operating Surplus"
+          value={money(exec?.kpis?.net_profit?.current ?? metrics.net, baseCurrency)}
+          comparison={
+            exec?.kpis?.net_profit
+              ? `${exec.kpis.net_profit.delta_pct >= 0 ? '+' : ''}${exec.kpis.net_profit.delta_pct}% vs prior · Margin ${exec?.kpis?.operating_margin?.current ?? 0}%`
+              : `${dateFilteredRecords.length} validated records`
+          }
+          status={(exec?.kpis?.net_profit?.current ?? metrics.net) >= 0 ? 'positive' : 'negative'}
         />
         <MetricCard
           label="Total Revenue"
-          value={money(metrics.revenue, baseCurrency)}
-          comparison="Validated inflows"
+          value={money(exec?.kpis?.total_revenue?.current ?? metrics.revenue, baseCurrency)}
+          comparison={
+            exec?.kpis?.total_revenue
+              ? `${exec.kpis.total_revenue.delta_pct >= 0 ? '+' : ''}${exec.kpis.total_revenue.delta_pct}% vs prior (${baseCurrency})`
+              : 'Validated inflows'
+          }
           status="positive"
         />
         <MetricCard
           label="Total Expenses"
-          value={money(metrics.expenses, baseCurrency)}
-          comparison="Tracked outflows"
-          status="neutral"
+          value={money(exec?.kpis?.total_expenses?.current ?? metrics.expenses, baseCurrency)}
+          comparison={
+            exec?.budget_summary?.planned_total > 0
+              ? `Budget utilization: ${exec.budget_summary.utilization_pct}%`
+              : 'Tracked outflows'
+          }
+          status={exec?.budget_summary?.utilization_pct > 100 ? 'negative' : 'neutral'}
         />
         <MetricCard
-          label="Data Platform Health"
-          value={`${activeSources}/${sources.length} sources`}
-          comparison={
-            failedJobs > 0
-              ? `${failedJobs} failed job(s) · ${datasets.length} datasets`
-              : `${datasets.length} governed datasets · Healthy`
-          }
+          label="Receivables / Payables"
+          value={money(exec?.kpis?.outstanding_receivables?.current ?? 0, baseCurrency)}
+          comparison={`AP: ${money(exec?.kpis?.outstanding_payables?.current ?? 0, baseCurrency)} · ${activeSources}/${sources.length} sources · ${datasets.length} datasets`}
           status={failedJobs > 0 ? 'negative' : 'positive'}
         />
       </div>
+
+      {/* Evidence-based Intelligence Feed */}
+      {(exec?.intelligence_feed?.length ?? 0) > 0 && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+              <SparklesIcon className="size-4 text-[#00BFFF]" />
+              Executive Intelligence Feed
+            </h2>
+            <span className="text-[11px] text-[#718096]">
+              Generated from persisted ledger &amp; ingestion records
+            </span>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {exec.intelligence_feed.map((item: any) => (
+              <div
+                key={item.id}
+                className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3 text-xs space-y-1"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-[#0095D4]">
+                    {item.type}
+                  </span>
+                  <Link to={item.route} className="text-[11px] font-medium text-[#0095D4] hover:underline">
+                    Investigate &rarr;
+                  </Link>
+                </div>
+                <p className="font-semibold text-[#172033] dark:text-white">{item.title}</p>
+                <p className="text-[11px] text-[#718096]">Evidence: {item.evidence}</p>
+                <p className="text-[11px] text-[#172033] dark:text-slate-300">Action: {item.suggested_action}</p>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Main Chart + Workspace Panels */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">

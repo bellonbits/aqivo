@@ -667,3 +667,245 @@ def issue_embed_token(
         "expires_at": datetime.fromtimestamp(exp, tz=timezone.utc).isoformat(),
         "iframe_snippet": f'<iframe src="https://app.aqivo.shop/embed/dashboards/{dash.id}?token={token}" width="100%" height="600" frameborder="0"></iframe>',
     }
+
+
+@router.get("/executive-overview")
+def get_executive_overview(
+    days: int = Query(default=30, ge=0, le=3650),
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    from collections import defaultdict
+    from datetime import datetime, timedelta, timezone
+    from app.models.finance_intel import FinancialBudget, ReceivablePayable
+    from app.models.ingestion import DataSource, ImportJob
+
+    now = datetime.now(timezone.utc)
+    records = list(
+        db.scalars(
+            select(IngestedRecord)
+            .where(IngestedRecord.business_id == ctx.business_id)
+            .order_by(desc(IngestedRecord.occurred_at))
+        ).all()
+    )
+
+    if days > 0:
+        curr_start = now - timedelta(days=days)
+        prev_start = curr_start - timedelta(days=days)
+        curr_recs = [r for r in records if r.occurred_at and r.occurred_at.replace(tzinfo=r.occurred_at.tzinfo or timezone.utc) >= curr_start]
+        prev_recs = [
+            r
+            for r in records
+            if r.occurred_at
+            and prev_start <= r.occurred_at.replace(tzinfo=r.occurred_at.tzinfo or timezone.utc) < curr_start
+        ]
+    else:
+        curr_recs = records
+        prev_recs = []
+
+    def _agg(rows: list[IngestedRecord]) -> tuple[Decimal, Decimal]:
+        rev = Decimal("0")
+        exp = Decimal("0")
+        for r in rows:
+            amt = Decimal(str(r.amount or 0))
+            if r.record_type in ("SALE", "ORDER", "REVENUE"):
+                rev += amt
+            elif r.record_type == "EXPENSE":
+                exp += amt
+        return rev, exp
+
+    curr_rev, curr_exp = _agg(curr_recs)
+    prev_rev, prev_exp = _agg(prev_recs)
+    curr_net = curr_rev - curr_exp
+    prev_net = prev_rev - prev_exp
+    margin_pct = float((curr_net / curr_rev) * Decimal("100")) if curr_rev > 0 else 0.0
+    prev_margin_pct = float((prev_net / prev_rev) * Decimal("100")) if prev_rev > 0 else 0.0
+
+    def _kpi_block(label: str, curr_val: float, prev_val: float, unit: str, definition: str, spark: list[float]) -> dict[str, Any]:
+        delta_abs = round(curr_val - prev_val, 2)
+        delta_pct = round(((curr_val - prev_val) / prev_val) * 100.0, 2) if prev_val else (100.0 if curr_val > 0 else 0.0)
+        trend = "up" if delta_abs > 0 else ("down" if delta_abs < 0 else "flat")
+        return {
+            "label": label,
+            "current": round(curr_val, 2),
+            "previous": round(prev_val, 2),
+            "delta_abs": delta_abs,
+            "delta_pct": delta_pct,
+            "trend": trend,
+            "unit": unit,
+            "definition": definition,
+            "sparkline": spark,
+        }
+
+    # Daily series & sparklines
+    daily: dict[str, dict[str, Decimal]] = defaultdict(lambda: {"rev": Decimal("0"), "exp": Decimal("0")})
+    cat_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    for r in curr_recs:
+        day_key = r.occurred_at.strftime("%Y-%m-%d") if r.occurred_at else "Unknown"
+        amt = Decimal(str(r.amount or 0))
+        if r.record_type in ("SALE", "ORDER", "REVENUE"):
+            daily[day_key]["rev"] += amt
+            cat_totals[r.category or "General"] += amt
+        elif r.record_type == "EXPENSE":
+            daily[day_key]["exp"] += amt
+
+    sorted_days = sorted(daily.keys())
+    series = [
+        {
+            "date": d,
+            "revenue": float(round(daily[d]["rev"], 2)),
+            "expenses": float(round(daily[d]["exp"], 2)),
+            "net": float(round(daily[d]["rev"] - daily[d]["exp"], 2)),
+        }
+        for d in sorted_days
+    ]
+    rev_spark = [pt["revenue"] for pt in series[-10:]]
+    exp_spark = [pt["expenses"] for pt in series[-10:]]
+    net_spark = [pt["net"] for pt in series[-10:]]
+
+    top_categories = [
+        {
+            "category": cat,
+            "amount": float(round(val, 2)),
+            "share_pct": round(float((val / curr_rev) * Decimal("100")), 1) if curr_rev > 0 else 0.0,
+        }
+        for cat, val in sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)[:6]
+    ]
+
+    # AR / AP & Budgets
+    arap_items = list(
+        db.scalars(
+            select(ReceivablePayable).where(
+                ReceivablePayable.business_id == ctx.business_id,
+                ReceivablePayable.deleted_at.is_(None),
+            )
+        ).all()
+    )
+    receivables = sum(
+        (Decimal(str(i.amount or 0)) - Decimal(str(i.paid_amount or 0)) for i in arap_items if i.kind == "RECEIVABLE" and i.status != "PAID"),
+        Decimal("0"),
+    )
+    payables = sum(
+        (Decimal(str(i.amount or 0)) - Decimal(str(i.paid_amount or 0)) for i in arap_items if i.kind == "PAYABLE" and i.status != "PAID"),
+        Decimal("0"),
+    )
+    overdue_ar_count = sum(1 for i in arap_items if i.kind == "RECEIVABLE" and i.status == "OVERDUE")
+
+    budgets = list(db.scalars(select(FinancialBudget).where(FinancialBudget.business_id == ctx.business_id)).all())
+    planned_budget = sum((Decimal(str(b.planned_amount or 0)) for b in budgets), Decimal("0"))
+    budget_util_pct = round(float((curr_exp / planned_budget) * Decimal("100")), 1) if planned_budget > 0 else 0.0
+
+    sources = list(
+        db.scalars(
+            select(DataSource).where(DataSource.business_id == ctx.business_id, DataSource.deleted_at.is_(None))
+        ).all()
+    )
+    jobs = list(
+        db.scalars(
+            select(ImportJob).where(ImportJob.business_id == ctx.business_id).order_by(desc(ImportJob.created_at)).limit(20)
+        ).all()
+    )
+    datasets_count = len(list(db.scalars(select(BiDataset).where(BiDataset.business_id == ctx.business_id)).all()))
+    dashboards_count = len(list(db.scalars(select(BiDashboard).where(BiDashboard.business_id == ctx.business_id)).all()))
+    failed_jobs = sum(1 for j in jobs if j.status == "FAILED")
+
+    # Evidence-based intelligence feed (observations grounded strictly in actual records)
+    feed: list[dict[str, Any]] = []
+    if curr_rev > 0 and prev_rev > 0:
+        rev_delta_pct = round(float(((curr_rev - prev_rev) / prev_rev) * Decimal("100")), 1)
+        feed.append(
+            {
+                "id": "obs-rev-delta",
+                "type": "OBSERVATION",
+                "severity": "positive" if rev_delta_pct >= 0 else "warning",
+                "title": f"Revenue {'increased' if rev_delta_pct >= 0 else 'decreased'} by {abs(rev_delta_pct)}% vs prior {days}-day window",
+                "evidence": f"Current: {round(float(curr_rev), 2)} vs Prior: {round(float(prev_rev), 2)}",
+                "suggested_action": "Inspect top contributing segments in Commercial Intelligence." if rev_delta_pct >= 0 else "Run variance and cohort checks in Advanced Analytics.",
+                "route": "/analytics-suite/commercial",
+            }
+        )
+    if planned_budget > 0 and curr_exp > planned_budget:
+        over_pct = round(float(((curr_exp - planned_budget) / planned_budget) * Decimal("100")), 1)
+        feed.append(
+            {
+                "id": "obs-budget-overrun",
+                "type": "RECOMMENDATION",
+                "severity": "warning",
+                "title": f"Operating expenses exceeded configured budget by {over_pct}%",
+                "evidence": f"Expenses: {round(float(curr_exp), 2)} vs Planned Budget: {round(float(planned_budget), 2)}",
+                "suggested_action": "Review category variances and supplier spend in Financial Intelligence.",
+                "route": "/analytics-suite/financials",
+            }
+        )
+    if overdue_ar_count > 0:
+        feed.append(
+            {
+                "id": "obs-overdue-ar",
+                "type": "RECOMMENDATION",
+                "severity": "warning",
+                "title": f"{overdue_ar_count} overdue receivable(s) detected",
+                "evidence": f"Total outstanding receivables: {round(float(receivables), 2)}",
+                "suggested_action": "Prioritize collections in Accounts Receivable to protect liquidity.",
+                "route": "/analytics-suite/financials",
+            }
+        )
+    if top_categories:
+        lead = top_categories[0]
+        feed.append(
+            {
+                "id": "obs-top-segment",
+                "type": "OBSERVATION",
+                "severity": "info",
+                "title": f"Top revenue category '{lead['category']}' accounts for {lead['share_pct']}% of period revenue",
+                "evidence": f"Category total: {lead['amount']}",
+                "suggested_action": "Explore drill-down breakdown in BI Explore.",
+                "route": "/analytics-suite/bi",
+            }
+        )
+    if failed_jobs > 0:
+        feed.append(
+            {
+                "id": "obs-failed-jobs",
+                "type": "RECOMMENDATION",
+                "severity": "warning",
+                "title": f"{failed_jobs} recent ingestion job(s) failed",
+                "evidence": f"Checked last {len(jobs)} ingestion jobs",
+                "suggested_action": "Inspect connector sync logs in Data Management.",
+                "route": "/analytics-suite/data",
+            }
+        )
+
+    last_ingested_at = records[0].occurred_at.isoformat() if records and records[0].occurred_at else None
+
+    return {
+        "days": days,
+        "generated_at": now.isoformat(),
+        "freshness": {
+            "last_record_at": last_ingested_at,
+            "active_sources": sum(1 for s in sources if s.status == "ACTIVE"),
+            "total_sources": len(sources),
+            "failed_jobs_count": failed_jobs,
+        },
+        "kpis": {
+            "total_revenue": _kpi_block("Total Revenue", float(curr_rev), float(prev_rev), "CURRENCY", "Sum of SALE, ORDER, and REVENUE records in period.", rev_spark),
+            "total_expenses": _kpi_block("Total Expenses", float(curr_exp), float(prev_exp), "CURRENCY", "Sum of EXPENSE records in period.", exp_spark),
+            "net_profit": _kpi_block("Net Operating Surplus", float(curr_net), float(prev_net), "CURRENCY", "Period revenue minus period expenses.", net_spark),
+            "operating_margin": _kpi_block("Operating Margin", margin_pct, prev_margin_pct, "PCT", "Net operating surplus divided by total revenue.", []),
+            "outstanding_receivables": _kpi_block("Outstanding Receivables", float(receivables), float(receivables), "CURRENCY", "Unpaid balance on RECEIVABLE AR/AP items.", []),
+            "outstanding_payables": _kpi_block("Outstanding Payables", float(payables), float(payables), "CURRENCY", "Unpaid balance on PAYABLE AR/AP items.", []),
+        },
+        "counts": {
+            "records": len(curr_recs),
+            "datasets": datasets_count,
+            "dashboards": dashboards_count,
+            "sources": len(sources),
+        },
+        "series": series,
+        "top_categories": top_categories,
+        "budget_summary": {
+            "planned_total": float(round(planned_budget, 2)),
+            "actual_expenses": float(round(curr_exp, 2)),
+            "utilization_pct": budget_util_pct,
+        },
+        "intelligence_feed": feed,
+    }
