@@ -13,6 +13,8 @@ export default function VoiceAgentsPage() {
     system_instructions: 'You are a helpful Aqivo Voice assistant.',
     llm_provider: 'groq',
     llm_model: 'llama-3.3-70b-versatile',
+    tts_provider: 'elevenlabs',
+    tts_voice_id: 'default',
     escalation_number: '',
     rules: {
       emotion: 'professional',
@@ -117,6 +119,48 @@ export default function VoiceAgentsPage() {
               <option value="anthropic">Anthropic</option>
             </select>
           </div>
+          <div className="grid grid-cols-2 gap-2">
+            <select
+              value={form.tts_provider}
+              onChange={(e) => {
+                const nextProvider = e.target.value
+                setForm({
+                  ...form,
+                  tts_provider: nextProvider,
+                  tts_voice_id:
+                    nextProvider === 'huggingface_tts'
+                      ? 'drmhse/nano-edge-tts-swahili-3M:zawadi'
+                      : 'default',
+                })
+              }}
+              aria-label="TTS Provider"
+              className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-3 py-2"
+            >
+              <option value="elevenlabs">TTS: ElevenLabs</option>
+              <option value="huggingface_tts">TTS: Hugging Face (Swahili)</option>
+              <option value="cartesia">TTS: Cartesia</option>
+              <option value="azure_speech">TTS: Azure Speech</option>
+            </select>
+            {form.tts_provider === 'huggingface_tts' ? (
+              <select
+                value={form.tts_voice_id}
+                onChange={(e) => setForm({ ...form, tts_voice_id: e.target.value })}
+                aria-label="Hugging Face TTS Model & Voice"
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-white dark:bg-[#080d1a] px-3 py-2"
+              >
+                <option value="drmhse/nano-edge-tts-swahili-3M:zawadi">Nano-Edge 3M · Zawadi (Female)</option>
+                <option value="drmhse/nano-edge-tts-swahili-3M:baraka">Nano-Edge 3M · Baraka (Male)</option>
+                <option value="eddiegulay/era-swahili-tts:era-default">Era 37M · Swahili (Eval)</option>
+              </select>
+            ) : (
+              <input
+                placeholder="TTS voice ID (e.g. default)"
+                value={form.tts_voice_id}
+                onChange={(e) => setForm({ ...form, tts_voice_id: e.target.value })}
+                className="rounded-xl border border-slate-200 dark:border-white/10 bg-transparent px-3 py-2"
+              />
+            )}
+          </div>
           <div className="grid grid-cols-3 gap-2">
             <select
               value={form.rules.emotion}
@@ -195,7 +239,7 @@ export default function VoiceAgentsPage() {
                     </span>
                   </p>
                   <p className="text-[11px] text-slate-400">
-                    {a.language} · {a.llm_provider}/{a.llm_model}
+                    {a.language} · {a.llm_provider}/{a.llm_model} · TTS: {a.tts_provider || 'elevenlabs'} ({a.tts_voice_id || 'default'})
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -210,6 +254,8 @@ export default function VoiceAgentsPage() {
                         system_instructions: a.system_instructions || '',
                         llm_provider: a.llm_provider || 'groq',
                         llm_model: a.llm_model || 'llama-3.3-70b-versatile',
+                        tts_provider: a.tts_provider || 'elevenlabs',
+                        tts_voice_id: a.tts_voice_id || 'default',
                         escalation_number: a.escalation_number || '',
                         rules: {
                           emotion: a.rules?.emotion || 'professional',

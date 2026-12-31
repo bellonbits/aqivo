@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from collections import Counter
+import base64
 import csv
 import hashlib
 import io
+import os
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -51,9 +53,9 @@ from app.models.voice import (
     VoiceWebhookEndpoint,
 )
 from app.services.audit import audit
-from app.services.vault import seal
+from app.services.vault import seal, unseal
 from app.services.voice_engine import VoiceOrchestrationEngine
-from app.services.voice_providers import AFRICAN_LANGUAGES, HF_CURATED_MODELS, validate_hf_model
+from app.services.voice_providers import AFRICAN_LANGUAGES, HF_CURATED_MODELS, HuggingFaceTTSAdapter, validate_hf_model
 
 router = APIRouter(prefix="/voice", tags=["Aqivo Voice"])
 engine = VoiceOrchestrationEngine()
@@ -1185,6 +1187,100 @@ def delete_provider(provider_id: uuid.UUID, ctx: TenantContext = Depends(require
         raise HTTPException(status_code=404, detail="Provider not found")
     db.delete(cfg)
     db.commit()
+
+
+class TtsBenchmarkIn(BaseModel):
+    text: str = Field(
+        default="Habari! Karibu Aqivo. Nisaidie kuangalia malipo yako ya M-Pesa tafadhali.",
+        min_length=1,
+        max_length=1000,
+    )
+    language: str = "sw-KE"
+    targets: list[str] = Field(
+        default_factory=lambda: [
+            "drmhse/nano-edge-tts-swahili-3M:zawadi",
+            "drmhse/nano-edge-tts-swahili-3M:baraka",
+            "eddiegulay/era-swahili-tts:era-default",
+        ]
+    )
+    endpoint_overrides: dict[str, str] = Field(default_factory=dict)
+
+
+@router.post("/tts/benchmark")
+async def benchmark_swahili_tts(
+    body: TtsBenchmarkIn,
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    cfg = db.scalar(
+        select(VoiceProviderConfig).where(
+            VoiceProviderConfig.business_id == ctx.business_id,
+            VoiceProviderConfig.provider_type == "TTS",
+            VoiceProviderConfig.provider_name.in_(["huggingface_tts", "huggingface"]),
+            VoiceProviderConfig.is_active.is_(True),
+        )
+    )
+    api_key = ""
+    endpoint_url = ""
+    model_endpoints: dict[str, str] = {}
+    if cfg:
+        if cfg.credentials_encrypted:
+            try:
+                creds = unseal(cfg.credentials_encrypted) or {}
+                api_key = str(creds.get("api_key") or creds.get("token") or "")
+                endpoint_url = str(creds.get("endpoint_url") or "")
+            except Exception:
+                pass
+        conf = cfg.config or {}
+        endpoint_url = endpoint_url or str(conf.get("endpoint_url") or "")
+        if isinstance(conf.get("model_endpoints"), dict):
+            model_endpoints = {str(k): str(v) for k, v in conf["model_endpoints"].items() if v}
+
+    for k, v in (body.endpoint_overrides or {}).items():
+        if v and str(v).strip():
+            model_endpoints[str(k).strip()] = str(v).strip()
+
+    api_key = api_key or os.getenv("HF_API_TOKEN", "") or os.getenv("HUGGINGFACE_API_KEY", "")
+    adapter = HuggingFaceTTSAdapter(
+        api_key=api_key,
+        endpoint_url=endpoint_url,
+        model_endpoints=model_endpoints,
+    )
+
+    results: list[dict[str, Any]] = []
+    for target in body.targets[:6]:
+        model_id, voice = HuggingFaceTTSAdapter.resolve_model_and_voice(target)
+        gov = validate_hf_model(model_id, require_commercial=True)
+        meta = HF_CURATED_MODELS.get(model_id, {})
+        tts_res = await adapter.synthesize(body.text, voice_id=f"{model_id}:{voice}", language=body.language)
+        results.append(
+            {
+                "target": target,
+                "model_id": model_id,
+                "voice": voice,
+                "parameters": meta.get("parameters"),
+                "license": meta.get("license", "unknown"),
+                "commercial_approved": bool(gov.get("approved", False)),
+                "governance_reason": gov.get("reason"),
+                "notes": meta.get("notes"),
+                "status": tts_res.status,
+                "ttfa_ms": tts_res.ttfa_ms,
+                "total_ms": tts_res.total_ms,
+                "sample_rate_hz": tts_res.sample_rate_hz,
+                "characters": tts_res.characters,
+                "audio_bytes_len": len(tts_res.audio_bytes),
+                "content_type": tts_res.content_type,
+                "audio_base64": base64.b64encode(tts_res.audio_bytes).decode("ascii") if tts_res.audio_bytes else None,
+                "error": tts_res.error,
+            }
+        )
+
+    return {
+        "text": body.text,
+        "language": body.language,
+        "has_hf_credentials": bool(api_key or endpoint_url or model_endpoints),
+        "results": results,
+    }
 
 
 @router.get("/phone-numbers")

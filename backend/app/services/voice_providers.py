@@ -65,6 +65,30 @@ HF_CURATED_MODELS: dict[str, dict[str, Any]] = {
         "languages": ["sw"],
         "min_vram_gb": 2,
     },
+    "eddiegulay/era-swahili-tts": {
+        "task": "tts",
+        "license": "verify-model-card",
+        "commercial_use": False,  # Verify commercial licensing & deploy dedicated endpoint before prod
+        "streaming": False,
+        "languages": ["sw", "sw-KE"],
+        "voices": ["era-default"],
+        "parameters": "37M",
+        "min_vram_gb": 2,
+        "notes": "Era Swahili TTS (~37M params). Demo runs on ZeroGPU; verify license & host dedicated endpoint for prod.",
+    },
+    "drmhse/nano-edge-tts-swahili-3M": {
+        "task": "tts",
+        "license": "cc-by-sa-4.0",
+        "commercial_use": True,  # CC-BY-SA-4.0 permits commercial use with attribution/share-alike
+        "streaming": False,
+        "onnx": True,
+        "sample_rate_hz": 24000,
+        "languages": ["sw", "sw-KE"],
+        "voices": ["zawadi", "baraka"],
+        "parameters": "3M",
+        "min_vram_gb": 0,
+        "notes": "24 kHz ONNX CPU-capable Swahili TTS with Zawadi (female) and Baraka (male) voices.",
+    },
 }
 
 
@@ -106,6 +130,11 @@ class TTSResult:
     ttfa_ms: int = 0
     characters: int = 0
     provider: str = "elevenlabs"
+    model_id: str | None = None
+    sample_rate_hz: int | None = None
+    total_ms: int = 0
+    status: str = "OK"
+    error: str | None = None
 
 
 # ── Abstract Provider Interfaces ─────────────────────────────────────────────
@@ -352,13 +381,157 @@ class ElevenLabsTTSAdapter(TTSProvider):
     async def synthesize(self, text: str, voice_id: str = "default", language: str = "en") -> TTSResult:
         t0 = time.perf_counter()
         # Returns synthesized audio payload (or empty bytes when AT <Say> handles voice rendering)
+        elapsed_ms = int((time.perf_counter() - t0) * 1000) + 10
         return TTSResult(
             audio_bytes=text.encode("utf-8"),
             content_type="audio/mpeg",
-            ttfa_ms=int((time.perf_counter() - t0) * 1000) + 10,
+            ttfa_ms=elapsed_ms,
+            total_ms=elapsed_ms,
             characters=len(text),
             provider="elevenlabs",
         )
+
+
+class HuggingFaceTTSAdapter(TTSProvider):
+    """Adapter for Hugging Face Swahili TTS models (Era 37M & Nano-Edge 3M ONNX/Inference API)."""
+
+    DEFAULT_MODEL = "drmhse/nano-edge-tts-swahili-3M"
+    VOICE_TO_MODEL = {
+        "zawadi": ("drmhse/nano-edge-tts-swahili-3M", "zawadi"),
+        "baraka": ("drmhse/nano-edge-tts-swahili-3M", "baraka"),
+        "era": ("eddiegulay/era-swahili-tts", "era-default"),
+        "era-default": ("eddiegulay/era-swahili-tts", "era-default"),
+    }
+
+    def __init__(
+        self,
+        api_key: str = "",
+        endpoint_url: str = "",
+        default_model: str = DEFAULT_MODEL,
+        model_endpoints: dict[str, str] | None = None,
+    ):
+        self.api_key = (api_key or "").strip()
+        self.endpoint_url = (endpoint_url or "").strip()
+        self.default_model = default_model
+        self.model_endpoints = model_endpoints or {}
+
+    @classmethod
+    def resolve_model_and_voice(cls, voice_id: str | None, fallback_model: str = DEFAULT_MODEL) -> tuple[str, str]:
+        raw = (voice_id or "").strip()
+        if not raw or raw == "default":
+            return fallback_model, "zawadi" if "nano-edge" in fallback_model else "era-default"
+        if ":" in raw:
+            model_id, voice = raw.split(":", 1)
+            return model_id.strip() or fallback_model, voice.strip() or "default"
+        if raw.lower() in cls.VOICE_TO_MODEL:
+            return cls.VOICE_TO_MODEL[raw.lower()]
+        if "/" in raw:
+            default_voice = "zawadi" if "nano-edge" in raw else "era-default"
+            return raw, default_voice
+        return fallback_model, raw
+
+    async def synthesize(self, text: str, voice_id: str = "default", language: str = "sw-KE") -> TTSResult:
+        model_id, voice = self.resolve_model_and_voice(voice_id, self.default_model)
+        meta = HF_CURATED_MODELS.get(model_id, {})
+        sample_rate_hz = meta.get("sample_rate_hz")
+        target_url = self.model_endpoints.get(model_id) or self.endpoint_url
+        if not target_url and self.api_key:
+            target_url = f"https://router.huggingface.co/hf-inference/models/{model_id}"
+
+        if not target_url:
+            return TTSResult(
+                audio_bytes=b"",
+                content_type="audio/wav",
+                ttfa_ms=0,
+                total_ms=0,
+                characters=len(text),
+                provider="huggingface_tts",
+                model_id=model_id,
+                sample_rate_hz=sample_rate_hz,
+                status="UNCONFIGURED",
+                error=(
+                    f"No inference endpoint or Hugging Face API token configured for '{model_id}'. "
+                    "Add a Hugging Face TTS provider in Voice -> Integrations with an API token or dedicated endpoint URL."
+                ),
+            )
+
+        headers: dict[str, str] = {"Accept": "audio/wav, audio/mpeg, application/octet-stream"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+
+        payload: dict[str, Any] = {
+            "inputs": text,
+            "parameters": {"voice": voice, "language": language},
+        }
+        t0 = time.perf_counter()
+        ttfa_ms = 0
+        try:
+            async with httpx.AsyncClient(timeout=25.0) as client:
+                async with client.stream("POST", target_url, headers=headers, json=payload) as resp:
+                    if resp.status_code >= 400:
+                        err_body = (await resp.aread()).decode("utf-8", errors="ignore")[:300]
+                        total_ms = int((time.perf_counter() - t0) * 1000)
+                        return TTSResult(
+                            audio_bytes=b"",
+                            content_type="audio/wav",
+                            ttfa_ms=0,
+                            total_ms=total_ms,
+                            characters=len(text),
+                            provider="huggingface_tts",
+                            model_id=model_id,
+                            sample_rate_hz=sample_rate_hz,
+                            status="ERROR",
+                            error=f"HF inference returned HTTP {resp.status_code}: {err_body or 'request failed'}",
+                        )
+                    chunks: list[bytes] = []
+                    async for chunk in resp.aiter_bytes():
+                        if chunk and ttfa_ms == 0:
+                            ttfa_ms = max(1, int((time.perf_counter() - t0) * 1000))
+                        chunks.append(chunk)
+                    audio_bytes = b"".join(chunks)
+                    total_ms = max(ttfa_ms, int((time.perf_counter() - t0) * 1000))
+                    content_type = resp.headers.get("content-type", "audio/wav").split(";")[0].strip()
+                    return TTSResult(
+                        audio_bytes=audio_bytes,
+                        content_type=content_type or "audio/wav",
+                        ttfa_ms=ttfa_ms,
+                        total_ms=total_ms,
+                        characters=len(text),
+                        provider="huggingface_tts",
+                        model_id=model_id,
+                        sample_rate_hz=sample_rate_hz,
+                        status="OK",
+                    )
+        except Exception as exc:
+            total_ms = int((time.perf_counter() - t0) * 1000)
+            return TTSResult(
+                audio_bytes=b"",
+                content_type="audio/wav",
+                ttfa_ms=0,
+                total_ms=total_ms,
+                characters=len(text),
+                provider="huggingface_tts",
+                model_id=model_id,
+                sample_rate_hz=sample_rate_hz,
+                status="ERROR",
+                error=str(exc)[:300],
+            )
+
+
+def get_tts_provider(
+    provider_name: str,
+    *,
+    api_key: str = "",
+    endpoint_url: str = "",
+    model_endpoints: dict[str, str] | None = None,
+) -> TTSProvider:
+    if (provider_name or "").strip().lower() in ("huggingface_tts", "huggingface"):
+        return HuggingFaceTTSAdapter(
+            api_key=api_key,
+            endpoint_url=endpoint_url,
+            model_endpoints=model_endpoints,
+        )
+    return ElevenLabsTTSAdapter()
 
 
 class EnergySileroVADAdapter(VADProvider):

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import os
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -19,16 +20,20 @@ from app.models.voice import (
     VoiceKnowledgeBase,
     VoiceKnowledgeDocument,
     VoicePhoneNumber,
+    VoiceProviderConfig,
     VoiceToolExecution,
     VoiceTranscript,
     VoiceUsageRecord,
 )
+from app.services.vault import unseal
 from app.services.voice_providers import (
     AfricasTalkingTelephonyAdapter,
     ElevenLabsTTSAdapter,
     EnergySileroVADAdapter,
     GroqLLMAdapter,
     HuggingFaceLLMAdapter,
+    HuggingFaceTTSAdapter,
+    TTSProvider,
     WhisperSTTAdapter,
 )
 
@@ -72,6 +77,39 @@ class VoiceOrchestrationEngine:
         if pn and pn.assigned_agent_id:
             return db.get(VoiceAgent, pn.assigned_agent_id)
         return None
+
+    def _resolve_tts_provider(self, db: Session, agent: VoiceAgent) -> TTSProvider:
+        if (agent.tts_provider or "").strip().lower() in ("huggingface_tts", "huggingface"):
+            cfg = db.scalar(
+                select(VoiceProviderConfig).where(
+                    VoiceProviderConfig.business_id == agent.business_id,
+                    VoiceProviderConfig.provider_type == "TTS",
+                    VoiceProviderConfig.provider_name.in_(["huggingface_tts", "huggingface"]),
+                    VoiceProviderConfig.is_active.is_(True),
+                )
+            )
+            api_key = ""
+            endpoint_url = ""
+            model_endpoints: dict[str, str] = {}
+            if cfg:
+                if cfg.credentials_encrypted:
+                    try:
+                        creds = unseal(cfg.credentials_encrypted) or {}
+                        api_key = str(creds.get("api_key") or creds.get("token") or "")
+                        endpoint_url = str(creds.get("endpoint_url") or "")
+                    except Exception:
+                        pass
+                conf = cfg.config or {}
+                endpoint_url = endpoint_url or str(conf.get("endpoint_url") or "")
+                if isinstance(conf.get("model_endpoints"), dict):
+                    model_endpoints = {str(k): str(v) for k, v in conf["model_endpoints"].items() if v}
+            api_key = api_key or os.getenv("HF_API_TOKEN", "") or os.getenv("HUGGINGFACE_API_KEY", "")
+            return HuggingFaceTTSAdapter(
+                api_key=api_key,
+                endpoint_url=endpoint_url,
+                model_endpoints=model_endpoints,
+            )
+        return self.tts
 
     async def process_speech_turn(
         self,
@@ -162,7 +200,8 @@ class VoiceOrchestrationEngine:
                         )
                     )
 
-        tts_res = await self.tts.synthesize(llm_res.text, voice_id=agent.tts_voice_id, language=agent.language)
+        tts_provider = self._resolve_tts_provider(db, agent)
+        tts_res = await tts_provider.synthesize(llm_res.text, voice_id=agent.tts_voice_id, language=agent.language)
 
         db.add(
             VoiceTranscript(
@@ -216,6 +255,9 @@ class VoiceOrchestrationEngine:
             "stt_latency_ms": stt_ms,
             "llm_ttft_ms": llm_res.ttft_ms,
             "tts_ttfa_ms": tts_res.ttfa_ms,
+            "tts_provider": tts_res.provider,
+            "tts_model_id": tts_res.model_id,
+            "tts_status": tts_res.status,
             "tokens_used": llm_res.tokens_used,
         }
 

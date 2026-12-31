@@ -318,10 +318,40 @@ export const voiceApi = {
   createPhoneNumber: (payload: Record<string, unknown>) => api.post('/voice/phone-numbers', payload),
   updatePhoneNumber: (id: string, payload: Record<string, unknown>) => api.patch(`/voice/phone-numbers/${id}`, payload),
   deletePhoneNumber: (id: string) => api.del(`/voice/phone-numbers/${id}`),
-  listProviders: () => api.get<{ items: any[] }>('/voice/providers'),
+  listProviders: () => api.get<{ items: any[]; huggingface_registry?: Record<string, any> }>('/voice/providers'),
   createProvider: (payload: Record<string, unknown>) => api.post('/voice/providers', payload),
   testProvider: (id: string) => api.post<any>(`/voice/providers/${id}/test`, {}),
   deleteProvider: (id: string) => api.del(`/voice/providers/${id}`),
+  benchmarkTts: (payload: {
+    text: string
+    language?: string
+    targets?: string[]
+    endpoint_overrides?: Record<string, string>
+  }) =>
+    api.post<{
+      text: string
+      language: string
+      has_hf_credentials: boolean
+      results: Array<{
+        target: string
+        model_id: string
+        voice: string
+        parameters?: string
+        license: string
+        commercial_approved: boolean
+        governance_reason?: string | null
+        notes?: string | null
+        status: string
+        ttfa_ms: number
+        total_ms: number
+        sample_rate_hz?: number | null
+        characters: number
+        audio_bytes_len: number
+        content_type: string
+        audio_base64?: string | null
+        error?: string | null
+      }>
+    }>('/voice/tts/benchmark', payload),
   listCampaigns: () => api.get<{ items: any[] }>('/voice/campaigns'),
   createCampaign: (payload: Record<string, unknown>) => api.post('/voice/campaigns', payload),
   listContacts: () => api.get<{ items: any[] }>('/voice/contacts'),
