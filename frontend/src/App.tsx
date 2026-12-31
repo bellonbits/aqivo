@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect } from 'react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MotionConfig } from 'framer-motion'
 import { AuthProvider } from '@/features/auth/AuthContext'
@@ -219,6 +219,21 @@ export default function App() {
                   <Route path="pipelines" element={<PipelinesPage />} />
                   <Route path="bi" element={<BiExplorerPage />} />
                   <Route path="advanced" element={<AdvancedAnalyticsPage />} />
+                  <Route
+                    path="*"
+                    element={
+                      <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-8 text-center space-y-3">
+                        <h2 className="text-base font-semibold text-[#172033] dark:text-white">Analytics view not found</h2>
+                        <p className="text-xs text-[#718096]">The requested Aqivo Analytics route does not exist.</p>
+                        <Link
+                          to="/analytics-suite"
+                          className="inline-block rounded-md bg-[#0095D4] text-white px-4 py-1.5 text-xs font-medium"
+                        >
+                          Return to Overview
+                        </Link>
+                      </div>
+                    }
+                  />
                 </Route>
                 <Route path="/automate" element={<FlowPilotLayout />}>
                   <Route index element={<FlowPilotOverview />} />

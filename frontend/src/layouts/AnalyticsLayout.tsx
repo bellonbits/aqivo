@@ -33,6 +33,7 @@ import {
 import { useAuth } from '@/features/auth/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
 import { NotificationCenter } from '@/components/analytics/AnalyticsUI'
+import { AnalyticsErrorBoundary } from '@/components/analytics/AnalyticsErrorBoundary'
 import { ProfileSettingsModal } from '@/components/auth/ProfileSettingsModal'
 
 interface NavItem {
@@ -456,7 +457,9 @@ export default function AnalyticsLayout() {
 
         <div className="flex-1 flex min-h-0">
           <main className="flex-1 p-5 sm:p-6 max-w-[1440px] w-full mx-auto">
-            <Outlet />
+            <AnalyticsErrorBoundary>
+              <Outlet />
+            </AnalyticsErrorBoundary>
           </main>
 
           {/* Optional Contextual Right Panel */}
