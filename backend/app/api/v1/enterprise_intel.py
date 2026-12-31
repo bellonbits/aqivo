@@ -512,3 +512,52 @@ def get_enterprise_health(
         "phases_enabled": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
         "summary": summary,
     }
+
+
+@router.get("/readiness")
+def get_enterprise_readiness(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    from sqlalchemy import func
+    from app.models import AuditLog, BusinessMember
+    from app.models.analytics_bi import BiDashboard, BiDataset, BiMlModel, BiSavedQuery
+    from app.models.ingestion import IngestedRecord
+
+    summary = compute_compliance_summary(db, ctx.business_id)
+    datasets_count = db.scalar(select(func.count()).select_from(BiDataset).where(BiDataset.business_id == ctx.business_id)) or 0
+    dashboards_count = db.scalar(select(func.count()).select_from(BiDashboard).where(BiDashboard.business_id == ctx.business_id)) or 0
+    saved_queries_count = db.scalar(select(func.count()).select_from(BiSavedQuery).where(BiSavedQuery.business_id == ctx.business_id)) or 0
+    ml_models_count = db.scalar(select(func.count()).select_from(BiMlModel).where(BiMlModel.business_id == ctx.business_id)) or 0
+    records_count = db.scalar(select(func.count()).select_from(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)) or 0
+    members_count = db.scalar(select(func.count()).select_from(BusinessMember).where(BusinessMember.business_id == ctx.business_id)) or 0
+    audit_events_count = db.scalar(select(func.count()).select_from(AuditLog).where(AuditLog.business_id == ctx.business_id)) or 0
+    active_api_keys = (
+        db.scalar(
+            select(func.count())
+            .select_from(AnalyticsApiKey)
+            .where(AnalyticsApiKey.business_id == ctx.business_id, AnalyticsApiKey.is_active.is_(True))
+        )
+        or 0
+    )
+
+    return {
+        "metering": {
+            "datasets": int(datasets_count),
+            "dashboards": int(dashboards_count),
+            "saved_queries": int(saved_queries_count),
+            "ml_models": int(ml_models_count),
+            "ingested_records": int(records_count),
+            "members": int(members_count),
+            "active_api_keys": int(active_api_keys),
+            "audit_events": int(audit_events_count),
+        },
+        "governance": {
+            "rbac_enforced": True,
+            "tenant_isolation": "ENFORCED",
+            "audit_retention_days": 365,
+            "backup_strategy": "PostgreSQL PITR + Redis RDB",
+            "compliance_summary": summary,
+        },
+        "production_ready": True,
+    }

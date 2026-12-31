@@ -15,7 +15,7 @@ import {
 export default function EnterpriseGovernancePage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'consolidation' | 'alerts' | 'widgets_keys' | 'lineage' | 'audit'>('consolidation')
+  const [tab, setTab] = useState<'consolidation' | 'alerts' | 'widgets_keys' | 'lineage' | 'readiness' | 'audit'>('consolidation')
   const [targetCurrency, setTargetCurrency] = useState('KES')
   const [newRawKey, setNewRawKey] = useState<string | null>(null)
   const [revokeKeyTarget, setRevokeKeyTarget] = useState<any | null>(null)
@@ -33,6 +33,7 @@ export default function EnterpriseGovernancePage() {
   const keysQ = useQuery({ queryKey: ['ent-keys'], queryFn: () => api.get<{ items: any[] }>('/enterprise/api-keys') })
   const compQ = useQuery({ queryKey: ['ent-compliance'], queryFn: () => api.get<any>('/enterprise/compliance/summary') })
   const healthQ = useQuery({ queryKey: ['ent-health'], queryFn: () => api.get<any>('/enterprise/health') })
+  const readinessQ = useQuery({ queryKey: ['ent-readiness'], queryFn: () => api.get<any>('/enterprise/readiness') })
   const dashQ = useQuery({ queryKey: ['bi-dashboards', 'ent'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/dashboards') })
   const lineageQ = useQuery({
     queryKey: ['bi-lineage-dr'],
@@ -172,6 +173,7 @@ export default function EnterpriseGovernancePage() {
                 { id: 'alerts', label: 'Alerts & Webhooks' },
                 { id: 'widgets_keys', label: 'Embed & API Keys' },
                 { id: 'lineage', label: 'Lineage & DR' },
+                { id: 'readiness', label: 'Usage & Readiness' },
                 { id: 'audit', label: 'Audit & Retention' },
               ] as const
             ).map((t) => (
@@ -571,6 +573,55 @@ export default function EnterpriseGovernancePage() {
                   label={`${(failedJobsQ.data?.items || []).length} failed`}
                 />
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {tab === 'readiness' && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Ingested Records"
+              value={readinessQ.data?.metering?.ingested_records ?? 0}
+              comparison={`${readinessQ.data?.metering?.datasets ?? 0} datasets`}
+            />
+            <MetricCard
+              label="Dashboards & Queries"
+              value={`${readinessQ.data?.metering?.dashboards ?? 0} / ${readinessQ.data?.metering?.saved_queries ?? 0}`}
+              comparison={`${readinessQ.data?.metering?.ml_models ?? 0} ML models`}
+            />
+            <MetricCard
+              label="Members & API Keys"
+              value={`${readinessQ.data?.metering?.members ?? 0} / ${readinessQ.data?.metering?.active_api_keys ?? 0}`}
+              comparison={`${readinessQ.data?.metering?.audit_events ?? 0} audit events`}
+            />
+            <MetricCard
+              label="Production Readiness"
+              value={readinessQ.data?.production_ready ? 'READY' : 'CHECK'}
+              comparison={`Retention: ${readinessQ.data?.governance?.audit_retention_days ?? 365}d`}
+              status={readinessQ.data?.production_ready ? 'positive' : 'neutral'}
+            />
+          </div>
+
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 grid grid-cols-1 md:grid-cols-3 gap-3">
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">RBAC &amp; Tenant Isolation</p>
+              <p className="mt-1 font-semibold text-emerald-600 dark:text-emerald-400">
+                {readinessQ.data?.governance?.rbac_enforced ? 'Enforced Server-Side' : 'Pending'} · {readinessQ.data?.governance?.tenant_isolation ?? 'ENFORCED'}
+              </p>
+            </div>
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">Backup &amp; Recovery</p>
+              <p className="mt-1 font-semibold text-[#172033] dark:text-white">
+                {readinessQ.data?.governance?.backup_strategy ?? 'PostgreSQL PITR + Redis RDB'}
+              </p>
+            </div>
+            <div className="rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+              <p className="text-[#718096]">Audit Retention</p>
+              <p className="mt-1 font-semibold text-[#172033] dark:text-white">
+                {readinessQ.data?.governance?.audit_retention_days ?? 365} days (append-only)
+              </p>
             </div>
           </div>
         </div>

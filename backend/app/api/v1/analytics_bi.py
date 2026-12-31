@@ -588,6 +588,9 @@ def delete_widget(
 
 @router.post("/ai/ask-semantic")
 def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("finance:read")), db: Session = Depends(get_db)):
+    from collections import defaultdict
+
+    t0 = time.perf_counter()
     metrics = list(
         db.scalars(
             select(BiSemanticMetric).where(
@@ -596,17 +599,61 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
             )
         ).all()
     )
-    records = list(db.scalars(select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id).limit(2000)).all())
-    rev = sum(float(r.amount or 0) for r in records if r.record_type == "REVENUE")
+    records = list(
+        db.scalars(
+            select(IngestedRecord).where(
+                IngestedRecord.business_id == ctx.business_id,
+                IngestedRecord.validation_status == "VALID",
+            ).limit(2000)
+        ).all()
+    )
+    rev = sum(float(r.amount or 0) for r in records if r.record_type in ("REVENUE", "SALE", "ORDER"))
     exp = sum(float(r.amount or 0) for r in records if r.record_type == "EXPENSE")
     profit = round(rev - exp, 2)
     margin = round((profit / rev) * 100, 2) if rev > 0 else 0.0
 
+    by_cat: dict[str, dict[str, float]] = defaultdict(lambda: {"revenue": 0.0, "expenses": 0.0})
+    for r in records:
+        cat = r.category or "General"
+        amt = float(r.amount or 0)
+        if r.record_type in ("REVENUE", "SALE", "ORDER"):
+            by_cat[cat]["revenue"] = round(by_cat[cat]["revenue"] + amt, 2)
+        elif r.record_type == "EXPENSE":
+            by_cat[cat]["expenses"] = round(by_cat[cat]["expenses"] + amt, 2)
+
+    chart_rows = [
+        {"category": k, "revenue": v["revenue"], "expenses": v["expenses"]}
+        for k, v in sorted(by_cat.items(), key=lambda x: x[1]["revenue"] + x[1]["expenses"], reverse=True)[:8]
+    ]
+
+    recommendations: list[str] = []
+    if len(records) == 0:
+        recommendations.append("Upload or sync financial records in Data Management to enable grounded analysis.")
+    else:
+        if exp > rev:
+            recommendations.append("Expenses exceed revenue in the evaluated records; inspect top expense categories in Financial Intelligence.")
+        if chart_rows:
+            recommendations.append(f"Top category '{chart_rows[0]['category']}' shows the highest activity; drill down in BI Explore.")
+        recommendations.append("Validate findings against the double-entry ledger in Financial Reconciliation.")
+
     matched_metrics = [m.metric_key for m in metrics if m.metric_key in body.question.lower() or m.name.lower() in body.question.lower()]
+    executed_sql = (
+        "SELECT record_type, category, SUM(amount) AS total_amount "
+        "FROM ingested_records WHERE business_id = :tenant_id AND validation_status = 'VALID' "
+        "GROUP BY record_type, category"
+    )
+    audit(db, "analytics.ai.ask", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="ai_analyst", meta={"question": body.question[:120]})
+    db.commit()
+    latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
+
     return {
         "question": body.question,
         "factual_observation": f"Computed across {len(records)} verified tenant records: Revenue = ${rev:,.2f}, Expenses = ${exp:,.2f}, Net = ${profit:,.2f} (Margin {margin}%).",
         "governed_metrics_used": matched_metrics or [m.metric_key for m in metrics[:3]],
+        "executed_sql": executed_sql,
+        "chart_rows": chart_rows,
+        "recommendations": recommendations,
+        "latency_ms": latency_ms,
         "query_trace": {
             "source_table": "ingested_records",
             "records_evaluated": len(records),

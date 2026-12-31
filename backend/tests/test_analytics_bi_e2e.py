@@ -79,8 +79,12 @@ def test_aqivo_analytics_bi_end_to_end_milestone(make_owner):
     # 7. Semantic AI Q&A grounded in actual records
     r_ai = owner_a.post("/api/v1/analytics-bi/ai/ask-semantic", json={"question": "What is our gross_revenue?"})
     assert r_ai.status_code == 200
-    assert "1,500.00" in r_ai.json()["factual_observation"]
-    assert r_ai.json()["query_trace"]["deterministic"] is True
+    ai_json = r_ai.json()
+    assert "1,500.00" in ai_json["factual_observation"]
+    assert ai_json["query_trace"]["deterministic"] is True
+    assert "SELECT" in ai_json["executed_sql"]
+    assert len(ai_json["chart_rows"]) >= 1
+    assert len(ai_json["recommendations"]) >= 1
 
     # 8. Strict cross-tenant isolation
     assert len(owner_b.get("/api/v1/analytics-bi/datasets").json()["items"]) == 0
@@ -137,3 +141,16 @@ def test_aqivo_analytics_bi_end_to_end_milestone(make_owner):
     assert r_ref.status_code == 200
     assert r_ref.json()["refreshed"] is True
     assert owner_b.post(f"/api/v1/analytics-bi/datasets/{ds['id']}/refresh").status_code == 404
+
+    # Phase 8: Enterprise Readiness (metering, governance, retention) + tenant isolation
+    rd_a = owner_a.get("/api/v1/enterprise/readiness")
+    assert rd_a.status_code == 200, rd_a.text
+    rd_json = rd_a.json()
+    assert rd_json["production_ready"] is True
+    assert rd_json["metering"]["datasets"] >= 1
+    assert rd_json["metering"]["ingested_records"] >= 2
+    assert rd_json["governance"]["rbac_enforced"] is True
+
+    rd_b = owner_b.get("/api/v1/enterprise/readiness")
+    assert rd_b.status_code == 200
+    assert rd_b.json()["metering"]["datasets"] == 0
