@@ -228,3 +228,24 @@ def test_phase3_ingestion_csv_dedup_and_sources(make_owner):
 
     # 7. Cleanup data source
     assert owner_a.delete(f"/api/v1/ingestion/sources/{src['id']}").status_code == 204
+
+
+def test_phase1_create_and_list_workspaces(make_owner):
+    owner_a = make_owner("ws_a@example.com", "Alice WS", "Workspace Alpha")
+    owner_b = make_owner("ws_b@example.com", "Bob WS", "Workspace Beta")
+
+    r_create = owner_a.post(
+        "/api/v1/org/workspaces",
+        json={"name": "East Africa Holdings", "currency": "KES", "country_code": "KE", "city": "Nairobi"},
+    )
+    assert r_create.status_code == 201, r_create.text
+    ws = r_create.json()
+    assert ws["name"] == "East Africa Holdings"
+    assert ws["currency"] == "KES"
+    assert ws["role"] == "BUSINESS_OWNER"
+
+    ws_a_list = owner_a.get("/api/v1/org/workspaces").json()["items"]
+    assert any(w["id"] == ws["id"] for w in ws_a_list)
+
+    ws_b_list = owner_b.get("/api/v1/org/workspaces").json()["items"]
+    assert not any(w["id"] == ws["id"] for w in ws_b_list)

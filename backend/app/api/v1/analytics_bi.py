@@ -192,6 +192,105 @@ def refresh_dataset_profile(dataset_id: uuid.UUID, ctx: TenantContext = Depends(
     return {"id": str(ds.id), "row_count": ds.row_count, "quality_score": float(ds.quality_score), "profile": ds.profile_json}
 
 
+@router.get("/datasets/{dataset_id}/preview")
+def preview_dataset(
+    dataset_id: uuid.UUID,
+    limit: int = Query(default=25, ge=1, le=200),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+
+    q = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
+    if ds.record_type_filter:
+        q = q.where(IngestedRecord.record_type == ds.record_type_filter)
+    all_rows = list(db.scalars(q.order_by(desc(IngestedRecord.occurred_at))).all())
+    sample = all_rows[:limit]
+
+    total = len(all_rows)
+    valid_rows = sum(1 for r in all_rows if r.validation_status == "VALID")
+    dup_rows = sum(1 for r in all_rows if r.validation_status == "DUPLICATE")
+    invalid_rows = sum(1 for r in all_rows if r.validation_status == "INVALID")
+    non_empty_cats = sum(1 for r in all_rows if r.category)
+    completeness_pct = round((non_empty_cats / total) * 100.0, 1) if total else 100.0
+    validity_pct = round((valid_rows / total) * 100.0, 1) if total else 100.0
+    uniqueness_pct = round(((total - dup_rows) / total) * 100.0, 1) if total else 100.0
+
+    return {
+        "dataset": {
+            "id": str(ds.id),
+            "name": ds.name,
+            "description": ds.description,
+            "record_type_filter": ds.record_type_filter,
+            "version": ds.version,
+            "row_count": ds.row_count,
+            "quality_score": float(ds.quality_score),
+            "updated_at": ds.updated_at.isoformat() if ds.updated_at else None,
+        },
+        "columns": [
+            {"name": "occurred_at", "type": "datetime"},
+            {"name": "record_type", "type": "string"},
+            {"name": "category", "type": "string"},
+            {"name": "amount", "type": "decimal"},
+            {"name": "currency", "type": "string"},
+            {"name": "amount_usd", "type": "decimal"},
+            {"name": "validation_status", "type": "string"},
+            {"name": "description", "type": "string"},
+        ],
+        "rows": [
+            {
+                "id": str(r.id),
+                "occurred_at": r.occurred_at.isoformat() if r.occurred_at else None,
+                "record_type": r.record_type,
+                "category": r.category or "",
+                "amount": float(r.amount or 0),
+                "currency": r.currency,
+                "amount_usd": float(getattr(r, "amount_base", None) or r.amount or 0),
+                "validation_status": r.validation_status,
+                "description": r.description or "",
+            }
+            for r in sample
+        ],
+        "quality": {
+            "total_rows": total,
+            "valid_rows": valid_rows,
+            "duplicate_rows": dup_rows,
+            "invalid_rows": invalid_rows,
+            "completeness_pct": completeness_pct,
+            "validity_pct": validity_pct,
+            "uniqueness_pct": uniqueness_pct,
+        },
+    }
+
+
+@router.post("/datasets/{dataset_id}/refresh")
+def refresh_dataset(
+    dataset_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    prof = _profile_tenant_records(db, ctx.business_id, ds.record_type_filter)
+    ds.row_count = prof["row_count"]
+    ds.column_count = prof["column_count"]
+    ds.quality_score = prof["quality_score"]
+    ds.profile_json = prof["profile"]
+    audit(db, "analytics.dataset.refresh", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dataset", resource_id=ds.id)
+    db.commit()
+    return {
+        "id": str(ds.id),
+        "name": ds.name,
+        "row_count": ds.row_count,
+        "quality_score": float(ds.quality_score),
+        "profile": ds.profile_json,
+        "refreshed": True,
+    }
+
+
 @router.post("/datasets/{dataset_id}/transform", status_code=status.HTTP_201_CREATED)
 def add_transformation(
     dataset_id: uuid.UUID,

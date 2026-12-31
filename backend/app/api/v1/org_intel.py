@@ -1,5 +1,6 @@
 """Phase 2: Organizations, Branches, Departments, Currencies, Invitations, and RBAC Scoping."""
 import hashlib
+import re
 import secrets
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -15,6 +16,7 @@ from app.core.db import get_db
 from app.models import (
     AuditLog,
     Branch,
+    Business,
     BusinessMember,
     CurrencyRate,
     Department,
@@ -119,6 +121,106 @@ def _serialize_department(d: Department) -> dict:
         "code": d.code,
         "cost_center": d.cost_center,
         "is_active": d.is_active,
+    }
+
+
+# ── Workspaces / Organizations ───────────────────────────────────────────────
+
+
+class WorkspaceIn(BaseModel):
+    name: str = Field(min_length=2, max_length=160)
+    currency: str = Field(default="KES", max_length=8)
+    country_code: str = Field(default="KE", max_length=2)
+    city: str = Field(default="", max_length=120)
+
+
+@router.get("/workspaces")
+def list_workspaces(
+    auth: AuthState = Depends(get_auth),
+    db: Session = Depends(get_db),
+):
+    rows = db.execute(
+        select(BusinessMember, Business)
+        .join(Business, BusinessMember.business_id == Business.id)
+        .where(
+            BusinessMember.user_id == auth.user.id,
+            Business.deleted_at.is_(None),
+        )
+        .order_by(Business.created_at)
+    ).all()
+    return {
+        "items": [
+            {
+                "id": str(b.id),
+                "name": b.name,
+                "slug": b.slug,
+                "currency": b.currency,
+                "country_code": b.country_code,
+                "city": b.city,
+                "role": m.role.value if hasattr(m.role, "value") else str(m.role),
+                "is_current": str(b.id) == str(getattr(auth, "business_id", "")) if getattr(auth, "business_id", None) else False,
+            }
+            for m, b in rows
+        ]
+    }
+
+
+@router.post("/workspaces", status_code=status.HTTP_201_CREATED)
+def create_workspace(
+    body: WorkspaceIn,
+    auth: AuthState = Depends(get_auth),
+    db: Session = Depends(get_db),
+):
+    base_slug = re.sub(r"[^a-z0-9]+", "-", body.name.lower()).strip("-")[:45] or "workspace"
+    slug = f"{base_slug}-{secrets.token_hex(3)}"
+    biz = Business(
+        name=body.name.strip(),
+        slug=slug,
+        industry="analytics",
+        category="Enterprise Analytics",
+        country_code=body.country_code.upper(),
+        currency=body.currency.upper(),
+        city=body.city.strip(),
+    )
+    db.add(biz)
+    db.flush()
+
+    db.add(
+        BusinessMember(
+            business_id=biz.id,
+            user_id=auth.user.id,
+            role=BusinessRole.BUSINESS_OWNER,
+        )
+    )
+    db.add(
+        Branch(
+            business_id=biz.id,
+            name="Headquarters",
+            code="HQ",
+            country=body.country_code.upper(),
+            city=body.city.strip(),
+            currency=body.currency.upper(),
+            is_headquarters=True,
+        )
+    )
+    audit(
+        db,
+        "org.workspace.create",
+        user_id=auth.user.id,
+        business_id=biz.id,
+        resource_type="business",
+        resource_id=biz.id,
+        meta={"name": biz.name, "currency": biz.currency},
+    )
+    db.commit()
+    return {
+        "id": str(biz.id),
+        "name": biz.name,
+        "slug": biz.slug,
+        "currency": biz.currency,
+        "country_code": biz.country_code,
+        "city": biz.city,
+        "role": BusinessRole.BUSINESS_OWNER.value,
     }
 
 

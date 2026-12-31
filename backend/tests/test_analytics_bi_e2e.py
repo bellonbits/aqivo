@@ -123,3 +123,17 @@ def test_aqivo_analytics_bi_end_to_end_milestone(make_owner):
     ov_b = owner_b.get("/api/v1/analytics-bi/executive-overview?days=0")
     assert ov_b.status_code == 200
     assert ov_b.json()["kpis"]["total_revenue"]["current"] == 0.0
+
+    # Phase 2: Dataset preview, quality metrics & refresh + tenant isolation
+    r_prev = owner_a.get(f"/api/v1/analytics-bi/datasets/{ds['id']}/preview?limit=10")
+    assert r_prev.status_code == 200, r_prev.text
+    prev = r_prev.json()
+    assert len(prev["rows"]) >= 2
+    assert prev["quality"]["completeness_pct"] == 100.0
+    assert prev["quality"]["validity_pct"] == 100.0
+    assert owner_b.get(f"/api/v1/analytics-bi/datasets/{ds['id']}/preview").status_code == 404
+
+    r_ref = owner_a.post(f"/api/v1/analytics-bi/datasets/{ds['id']}/refresh")
+    assert r_ref.status_code == 200
+    assert r_ref.json()["refreshed"] is True
+    assert owner_b.post(f"/api/v1/analytics-bi/datasets/{ds['id']}/refresh").status_code == 404
