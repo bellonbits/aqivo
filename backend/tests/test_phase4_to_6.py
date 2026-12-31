@@ -105,6 +105,19 @@ def test_phase4_double_entry_statements_ar_ap_and_period_close(make_owner):
     assert owner_b.get("/api/v1/finance/journal-entries").json()["items"] == []
     assert owner_b.get("/api/v1/finance/statements").json()["profit_and_loss"]["total_revenue"] == 0.0
 
+    # 8. Reconciliation & Variance endpoint
+    recon_a = owner_a.get("/api/v1/finance/reconciliation")
+    assert recon_a.status_code == 200
+    r_json = recon_a.json()
+    assert r_json["trial_balance"]["balanced"] is True
+    assert r_json["trial_balance"]["total_debits"] == r_json["trial_balance"]["total_credits"] == 6200.0
+    assert r_json["source_reconciliation"]["ledger_revenue"] == 5000.0
+    assert r_json["source_reconciliation"]["ledger_expenses"] == 1200.0
+
+    recon_b = owner_b.get("/api/v1/finance/reconciliation")
+    assert recon_b.status_code == 200
+    assert recon_b.json()["trial_balance"]["total_debits"] == 0.0
+
 
 def test_phase5_and_phase6_commercial_forecast_export_and_ai(make_owner):
     owner = make_owner("intel@example.com", "Intel Owner", "Intel Corp")

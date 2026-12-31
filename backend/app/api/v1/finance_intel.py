@@ -455,3 +455,83 @@ def close_fiscal_period(
     audit(db, "finance.period.close", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="fiscal_period", resource_id=period.id, meta={"period_key": period_key})
     db.commit()
     return {"period_key": period.period_key, "status": period.status, "closed_at": period.closed_at.isoformat()}
+
+
+@router.get("/reconciliation")
+def get_financial_reconciliation(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    from app.models.ingestion import IngestedRecord
+
+    # 1. Double-entry trial balance check on POSTED journal entries
+    lines = db.execute(
+        select(JournalLine, LedgerAccount)
+        .join(JournalEntry, JournalLine.journal_entry_id == JournalEntry.id)
+        .join(LedgerAccount, JournalLine.account_id == LedgerAccount.id)
+        .where(
+            JournalEntry.business_id == ctx.business_id,
+            JournalEntry.status == "POSTED",
+        )
+    ).all()
+
+    total_debits = Decimal("0")
+    total_credits = Decimal("0")
+    ledger_revenue = Decimal("0")
+    ledger_expenses = Decimal("0")
+
+    for line, acct in lines:
+        d = Decimal(str(line.debit or 0))
+        c = Decimal(str(line.credit or 0))
+        total_debits += d
+        total_credits += c
+        if acct.account_type == "REVENUE":
+            ledger_revenue += c - d
+        elif acct.account_type == "EXPENSE":
+            ledger_expenses += d - c
+
+    imbalance = total_debits - total_credits
+
+    # 2. Source-record reconciliation (IngestedRecord VALID rows)
+    ingested = list(
+        db.scalars(
+            select(IngestedRecord).where(
+                IngestedRecord.business_id == ctx.business_id,
+                IngestedRecord.validation_status == "VALID",
+            )
+        ).all()
+    )
+    ingested_revenue = sum(
+        (Decimal(str(r.amount or 0)) for r in ingested if r.record_type in ("REVENUE", "SALE", "ORDER")),
+        Decimal("0"),
+    )
+    ingested_expenses = sum(
+        (Decimal(str(r.amount or 0)) for r in ingested if r.record_type == "EXPENSE"),
+        Decimal("0"),
+    )
+
+    rev_diff = ledger_revenue - ingested_revenue
+    exp_diff = ledger_expenses - ingested_expenses
+
+    # 3. Budget vs Actual variance analysis
+    budget_variance = compute_budget_vs_actual(db, ctx.business_id)
+
+    return {
+        "trial_balance": {
+            "total_debits": float(round(total_debits, 2)),
+            "total_credits": float(round(total_credits, 2)),
+            "imbalance": float(round(imbalance, 2)),
+            "balanced": imbalance == Decimal("0"),
+            "posted_lines_count": len(lines),
+        },
+        "source_reconciliation": {
+            "ledger_revenue": float(round(ledger_revenue, 2)),
+            "ingested_revenue": float(round(ingested_revenue, 2)),
+            "revenue_variance": float(round(rev_diff, 2)),
+            "ledger_expenses": float(round(ledger_expenses, 2)),
+            "ingested_expenses": float(round(ingested_expenses, 2)),
+            "expense_variance": float(round(exp_diff, 2)),
+            "reconciled": rev_diff == Decimal("0") and exp_diff == Decimal("0"),
+        },
+        "budget_variance": budget_variance,
+    }

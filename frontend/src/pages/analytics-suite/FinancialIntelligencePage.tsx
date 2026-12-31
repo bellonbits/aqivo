@@ -16,10 +16,11 @@ import {
 export default function FinancialIntelligencePage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'statements' | 'ledger' | 'ar_ap' | 'budgets' | 'audit'>('statements')
+  const [tab, setTab] = useState<'statements' | 'ledger' | 'ar_ap' | 'budgets' | 'reconciliation' | 'audit'>('statements')
   const [granularity, setGranularity] = useState<'MONTHLY' | 'QUARTERLY' | 'ANNUAL'>('MONTHLY')
 
   const stmtsQ = useQuery({ queryKey: ['fin-statements'], queryFn: () => api.get<any>('/finance/statements') })
+  const reconQ = useQuery({ queryKey: ['fin-reconciliation'], queryFn: () => api.get<any>('/finance/reconciliation') })
   const accountsQ = useQuery({ queryKey: ['fin-accounts'], queryFn: () => api.get<{ items: any[] }>('/finance/accounts') })
   const journalsQ = useQuery({ queryKey: ['fin-journals'], queryFn: () => api.get<{ items: any[] }>('/finance/journal-entries') })
   const arApQ = useQuery({ queryKey: ['fin-ar-ap'], queryFn: () => api.get<{ items: any[] }>('/finance/ar-ap') })
@@ -36,7 +37,11 @@ export default function FinancialIntelligencePage() {
 
   const exportStatement = async (fmt: 'PDF' | 'XLSX' | 'CSV') => {
     try {
-      const token = localStorage.getItem('aqivo_token') || localStorage.getItem('token') || ''
+      const token =
+        localStorage.getItem('aqivo_prod_token_aqivo-analytics') ||
+        localStorage.getItem('aqivo_token') ||
+        localStorage.getItem('token') ||
+        ''
       const res = await fetch('/api/v1/analytics-intel/reports/export', {
         method: 'POST',
         headers: {
@@ -211,6 +216,7 @@ export default function FinancialIntelligencePage() {
                 { id: 'ledger', label: 'General Ledger' },
                 { id: 'ar_ap', label: 'AR / AP Aging' },
                 { id: 'budgets', label: 'Budgets & Periods' },
+                { id: 'reconciliation', label: 'Reconciliation & Variance' },
                 { id: 'audit', label: 'Audit History' },
               ] as const
             ).map((t) => (
@@ -661,6 +667,61 @@ export default function FinancialIntelligencePage() {
               emptyTitle="No fiscal periods found"
             />
           </div>
+        </div>
+      )}
+      {tab === 'reconciliation' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <MetricCard
+              label="Trial Balance"
+              value={reconQ.data?.trial_balance?.balanced ? 'BALANCED' : 'IMBALANCE'}
+              comparison={`Debits ${reconQ.data?.trial_balance?.total_debits ?? 0} · Credits ${reconQ.data?.trial_balance?.total_credits ?? 0}`}
+              status={reconQ.data?.trial_balance?.balanced ? 'positive' : 'negative'}
+            />
+            <MetricCard
+              label="Source Reconciliation"
+              value={reconQ.data?.source_reconciliation?.reconciled ? 'RECONCILED' : 'VARIANCE DETECTED'}
+              comparison={`Posted lines: ${reconQ.data?.trial_balance?.posted_lines_count ?? 0}`}
+              status={reconQ.data?.source_reconciliation?.reconciled ? 'positive' : 'neutral'}
+            />
+            <MetricCard
+              label="Revenue (Ledger vs Source)"
+              value={`${reconQ.data?.source_reconciliation?.ledger_revenue ?? 0}`}
+              comparison={`Ingested: ${reconQ.data?.source_reconciliation?.ingested_revenue ?? 0} · Diff: ${reconQ.data?.source_reconciliation?.revenue_variance ?? 0}`}
+              status={(reconQ.data?.source_reconciliation?.revenue_variance ?? 0) === 0 ? 'positive' : 'neutral'}
+            />
+            <MetricCard
+              label="Expenses (Ledger vs Source)"
+              value={`${reconQ.data?.source_reconciliation?.ledger_expenses ?? 0}`}
+              comparison={`Ingested: ${reconQ.data?.source_reconciliation?.ingested_expenses ?? 0} · Diff: ${reconQ.data?.source_reconciliation?.expense_variance ?? 0}`}
+              status={(reconQ.data?.source_reconciliation?.expense_variance ?? 0) === 0 ? 'positive' : 'neutral'}
+            />
+          </div>
+
+          <DataTable
+            columns={[
+              { key: 'period', label: 'Period' },
+              { key: 'category', label: 'Category' },
+              { key: 'planned', label: 'Planned', align: 'right' },
+              { key: 'actual', label: 'Actual', align: 'right' },
+              { key: 'variance', label: 'Variance', align: 'right' },
+              { key: 'status', label: 'Status' },
+            ]}
+            rows={(reconQ.data?.budget_variance || []).map((b: any, idx: number) => ({
+              period: <span key={idx} className="font-mono text-[11px]">{b.period_key}</span>,
+              category: b.category,
+              planned: b.planned_amount,
+              actual: b.actual_amount,
+              variance: `${b.variance_amount ?? b.variance ?? 0} (${b.variance_pct ?? 0}%)`,
+              status: (
+                <StatusIndicator
+                  status={b.status === 'OVER_BUDGET' ? 'warning' : 'success'}
+                  label={b.status || (Number(b.actual_amount) > Number(b.planned_amount) ? 'OVER_BUDGET' : 'ON_TRACK')}
+                />
+              ),
+            }))}
+            emptyTitle="No budget variance rows yet — create a budget in Budgets & Periods"
+          />
         </div>
       )}
       {tab === 'audit' && (

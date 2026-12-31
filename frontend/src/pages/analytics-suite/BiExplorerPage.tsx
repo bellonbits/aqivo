@@ -12,8 +12,9 @@ import ExploreWorkspace from '@/features/analytics/ExploreWorkspace'
 import DashboardsWorkspace from '@/features/analytics/DashboardsWorkspace'
 import MetricsWorkspace from '@/features/analytics/MetricsWorkspace'
 import SqlWorkspace from '@/features/analytics/SqlWorkspace'
+import ReportsWorkspace from '@/features/analytics/ReportsWorkspace'
 
-type BiTab = 'explore' | 'datasets' | 'metrics' | 'sql' | 'dashboards'
+type BiTab = 'explore' | 'datasets' | 'metrics' | 'sql' | 'dashboards' | 'reports'
 
 const TAB_META: Record<BiTab, { title: string; description: string }> = {
   explore: {
@@ -32,6 +33,10 @@ const TAB_META: Record<BiTab, { title: string; description: string }> = {
     title: 'SQL Workspace',
     description: 'Write, format, execute, and save read-only analytical SQL queries against tenant records.',
   },
+  reports: {
+    title: 'Reports',
+    description: 'Save report definitions, schedule delivery, and export CSV, Excel, and PDF reports.',
+  },
   datasets: {
     title: 'Datasets',
     description: 'Dataset registry, column profiling, quality checks, immutable transformations, and lineage.',
@@ -46,7 +51,7 @@ export default function BiExplorerPage() {
   const [tab, setTab] = useState<BiTab>(paramTab || 'explore')
 
   useEffect(() => {
-    if (paramTab && ['explore', 'datasets', 'metrics', 'sql', 'dashboards'].includes(paramTab)) {
+    if (paramTab && ['explore', 'datasets', 'metrics', 'sql', 'dashboards', 'reports'].includes(paramTab)) {
       setTab(paramTab)
     } else if (!paramTab) {
       setTab('explore')
@@ -113,6 +118,7 @@ export default function BiExplorerPage() {
                 ['dashboards', 'Dashboards'],
                 ['metrics', 'Metrics'],
                 ['sql', 'SQL Workspace'],
+                ['reports', 'Reports'],
                 ['datasets', 'Datasets'],
               ] as const
             ).map(([k, label]) => (
@@ -137,6 +143,7 @@ export default function BiExplorerPage() {
       {tab === 'dashboards' && <DashboardsWorkspace />}
       {tab === 'metrics' && <MetricsWorkspace />}
       {tab === 'sql' && <SqlWorkspace />}
+      {tab === 'reports' && <ReportsWorkspace />}
 
       {tab === 'datasets' && (
         <div className="space-y-4 text-xs">
