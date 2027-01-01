@@ -152,7 +152,10 @@ export default function AnalyticsLayout() {
     if (p.startsWith('/analytics-suite/ingestion')) return 'Data Sources'
     if (p.startsWith('/analytics-suite/pipelines')) return 'Pipelines'
     if (p.startsWith('/analytics-suite/organization')) return 'Organization'
-    if (p.startsWith('/analytics-suite/enterprise')) return 'Enterprise Governance'
+    if (p.startsWith('/analytics-suite/enterprise')) {
+      const sub = p.replace('/analytics-suite/enterprise', '').replace(/^\//, '')
+      return sub ? `Enterprise Governance / ${sub.replace(/\//g, ' / ')}` : 'Enterprise Governance'
+    }
     if (p.startsWith('/analytics-suite/billing')) return 'Usage & Billing'
     return 'Workspace'
   }, [loc.pathname, loc.search])

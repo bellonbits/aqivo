@@ -271,6 +271,44 @@ export default function App() {
                   <Route path="ai-analyst/settings" element={<AiAnalystPage />} />
                   <Route path="billing" element={<AnalyticsBillingPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/overview" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/users" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/roles" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/permissions" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/groups" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/sessions" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/access/service-accounts" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/classification" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/catalog" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/ownership" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/stewardship" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/policies" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/data-governance/lineage" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security/audit-logs" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security/events" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security/risks" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security/alerts" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/security/investigations" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/compliance" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/compliance/frameworks" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/compliance/controls" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/compliance/evidence" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/compliance/assessments" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/privacy" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/privacy/requests" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/privacy/consent" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/policies" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/policies/:policyId" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/retention" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/retention/rules" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/retention/records" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/approvals" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/approvals/:requestId" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/reports" element={<EnterpriseGovernancePage />} />
+                  <Route path="enterprise/settings" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />
                   <Route path="organization/profile" element={<OrganizationAccessPage />} />
                   <Route path="organization/workspaces" element={<OrganizationAccessPage />} />
