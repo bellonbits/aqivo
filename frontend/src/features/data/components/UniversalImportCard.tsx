@@ -74,6 +74,7 @@ const DATA_TYPES = [
   'date',
   'datetime',
   'currency',
+  'percentage',
   'email',
   'url',
   'json',
@@ -84,7 +85,10 @@ function inferDefaultType(inferred: string, colName: string): string {
   const low = colName.toLowerCase()
   if (low.includes('email')) return 'email'
   if (low.includes('url') || low.includes('website')) return 'url'
-  if (inferred.toLowerCase().includes('date')) return 'datetime'
+  if (low.endsWith('_pct') || low.includes('percent')) return 'percentage'
+  if (low.endsWith('_kes') || low.endsWith('_usd') || low.endsWith('_eur') || low.endsWith('_gbp') || /price|sales|revenue|cost|profit|discount/.test(low)) return 'currency'
+  if (low.includes('order_id') || low.includes('customer_id') || low.endsWith('_id')) return 'string'
+  if (inferred.toLowerCase().includes('date')) return 'date'
   if (inferred.toLowerCase().includes('int')) return 'integer'
   if (inferred.toLowerCase().includes('num') || inferred.toLowerCase().includes('dec') || inferred.toLowerCase().includes('float')) return 'decimal'
   if (inferred.toLowerCase().includes('bool')) return 'boolean'
@@ -455,7 +459,7 @@ export function UniversalImportCard() {
               >
                 <option value="">None (preserve all measures independently)</option>
                 {rules
-                  .filter((r) => ['currency', 'decimal', 'integer', 'float'].includes(r.dataType))
+                  .filter((r) => ['currency', 'decimal', 'integer', 'float', 'percentage'].includes(r.dataType))
                   .map((r) => (
                     <option key={r.sourceCol} value={r.sourceCol}>
                       {r.sourceCol}

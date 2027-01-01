@@ -85,6 +85,33 @@ def _try_parse_number(val: Any) -> float | None:
     return None
 
 
+_UNIT_SUFFIXES: list[tuple[str, str, str | None, str | None]] = [
+    ("_kes", "KES", "KES", "KES"),
+    ("_usd", "USD", "USD", "USD"),
+    ("_eur", "EUR", "EUR", "EUR"),
+    ("_gbp", "GBP", "GBP", "GBP"),
+    ("_pct", "%", "%", None),
+    ("_kg", "kg", "kg", None),
+    ("_units", "units", "units", None),
+    ("_km", "km", "km", None),
+    ("_hrs", "hrs", "hrs", None),
+]
+
+
+def format_display_name_and_unit(col_name: str) -> tuple[str, str | None, str | None]:
+    """Preserve meaningful suffixes (_kes, _pct, _kg, _units) as readable unit/currency labels."""
+    low = col_name.strip().lower()
+    for suffix, label, unit, currency in _UNIT_SUFFIXES:
+        if low.endswith(suffix):
+            base = col_name[: -len(suffix)].replace("_", " ").strip().title()
+            return (f"{base} ({label})", unit, currency)
+    if "quantity" in low or low == "qty":
+        return (col_name.replace("_", " ").strip().title(), "units", None)
+    if "percent" in low:
+        return (col_name.replace("_", " ").strip().title(), "%", None)
+    return (col_name.replace("_", " ").strip().title(), None, None)
+
+
 def extract_row_dict(rec: IngestedRecord) -> dict[str, Any]:
     """Return the richest flat dict representation of an IngestedRecord without mutating source values."""
     payload = dict(rec.normalized_payload or {})
@@ -292,13 +319,28 @@ def infer_dataset_schema_and_profile(
         default_sem, default_role = _infer_semantic_type(col, data_type, unique_pct)
         semantic_type = str(ov.get("semantic_type") or default_sem)
         role = str(ov.get("role") or default_role)
+        display_name, unit, currency = format_display_name_and_unit(col)
+        if data_type == "percentage" and not unit:
+            unit = "%"
+        if data_type == "currency" and not currency:
+            currency = "KES"
+            unit = unit or "KES"
+
+        allowed_aggs = (
+            ["sum", "avg", "min", "max", "median", "stddev", "variance", "count", "distinct_count"]
+            if role == "measure"
+            else ["count", "distinct_count"]
+        )
 
         col_entry: dict[str, Any] = {
             "name": col,
-            "display_name": col.replace("_", " ").title(),
+            "display_name": display_name,
             "data_type": data_type,
             "semantic_type": semantic_type,
             "role": role,
+            "unit": unit,
+            "currency": currency,
+            "allowed_aggregations": allowed_aggs,
             "business_definition": ov.get("business_definition", ""),
             "null_count": null_count,
             "null_pct": null_pct,
@@ -447,7 +489,7 @@ def detect_capabilities(columns: list[dict[str, Any]], row_count: int) -> dict[s
 def build_financial_interpretation(raw_dicts: list[dict[str, Any]], columns: list[dict[str, Any]]) -> dict[str, Any] | None:
     """Respect order_status and distinguish gross_sales, net_order_value, recognized_revenue, cost, and gross_profit."""
     col_set = {c["name"].lower(): c["name"] for c in columns}
-    fin_keys = [k for k in ("gross_sales", "discount_kes", "net_order_value", "recognized_revenue", "total_cost_kes", "gross_profit", "amount") if k in col_set]
+    fin_keys = [k for k in ("gross_sales", "gross_sales_kes", "discount_kes", "net_order_value", "recognized_revenue", "total_cost_kes", "gross_profit", "amount") if k in col_set]
     if not fin_keys:
         return None
 

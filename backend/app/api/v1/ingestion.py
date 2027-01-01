@@ -614,6 +614,7 @@ def reprocess_job_endpoint(
 @router.get("/records")
 def list_ingested_records(
     record_type: str | None = Query(default=None),
+    dataset_id: uuid.UUID | None = Query(default=None),
     import_job_id: uuid.UUID | None = Query(default=None),
     search: str | None = Query(default=None),
     sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
@@ -623,12 +624,26 @@ def list_ingested_records(
     db: Session = Depends(get_db),
 ):
     from sqlalchemy import func
+    from app.models.analytics_bi import BiDataset
+    from app.services.dataset_intelligence import extract_row_dict, infer_dataset_schema_and_profile
+
+    effective_rt = record_type.upper() if record_type else None
+    if dataset_id and not effective_rt:
+        ds = db.scalar(
+            select(BiDataset).where(
+                BiDataset.id == dataset_id,
+                BiDataset.business_id == ctx.business_id,
+                BiDataset.is_archived.is_(False),
+            )
+        )
+        if ds and ds.record_type_filter:
+            effective_rt = ds.record_type_filter.upper()
 
     stmt = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
     count_stmt = select(func.count(IngestedRecord.id)).where(IngestedRecord.business_id == ctx.business_id)
-    if record_type:
-        stmt = stmt.where(IngestedRecord.record_type == record_type.upper())
-        count_stmt = count_stmt.where(IngestedRecord.record_type == record_type.upper())
+    if effective_rt:
+        stmt = stmt.where(IngestedRecord.record_type == effective_rt)
+        count_stmt = count_stmt.where(IngestedRecord.record_type == effective_rt)
     if import_job_id:
         stmt = stmt.where(IngestedRecord.import_job_id == import_job_id)
         count_stmt = count_stmt.where(IngestedRecord.import_job_id == import_job_id)
@@ -644,11 +659,30 @@ def list_ingested_records(
 
     order_col = IngestedRecord.occurred_at.asc() if sort_dir == "asc" else IngestedRecord.occurred_at.desc()
     total = int(db.scalar(count_stmt) or 0)
-    rows = db.scalars(stmt.order_by(order_col).offset(offset).limit(limit)).all()
+    rows = list(db.scalars(stmt.order_by(order_col).offset(offset).limit(limit)).all())
+
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    schema_intel = infer_dataset_schema_and_profile(raw_dicts, record_type_filter=effective_rt)
+    schema_cols = [
+        {
+            "name": c["name"],
+            "display_name": c["display_name"],
+            "data_type": c["data_type"],
+            "semantic_type": c["semantic_type"],
+            "role": c["role"],
+            "unit": c.get("unit"),
+            "currency": c.get("currency"),
+            "allowed_aggregations": c.get("allowed_aggregations", []),
+        }
+        for c in schema_intel["columns"]
+    ]
+
     return {
         "total": total,
         "offset": offset,
         "limit": limit,
+        "dataset_id": str(dataset_id) if dataset_id else None,
+        "schema": {"columns": schema_cols},
         "items": [
             {
                 "id": str(r.id),
@@ -663,6 +697,7 @@ def list_ingested_records(
                 "description": r.description,
                 "validation_status": r.validation_status,
                 "normalized_payload": r.normalized_payload or {},
+                "raw_payload": r.raw_payload or {},
             }
             for r in rows
         ],

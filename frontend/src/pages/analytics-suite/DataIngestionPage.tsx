@@ -46,7 +46,22 @@ export default function DataIngestionPage() {
   const [recordSearch, setRecordSearch] = useState<string>('')
   const [recordSortDir, setRecordSortDir] = useState<'desc' | 'asc'>('desc')
   const [recordPage, setRecordPage] = useState<number>(0)
-  const [visibleCols, setVisibleCols] = useState<string[]>([])
+  const [visibleCols, setVisibleCols] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('aqivo_ingestion_visible_cols_v1')
+      return saved ? (JSON.parse(saved) as string[]) : []
+    } catch {
+      return []
+    }
+  })
+  const updateVisibleCols = (next: string[]) => {
+    setVisibleCols(next)
+    try {
+      localStorage.setItem('aqivo_ingestion_visible_cols_v1', JSON.stringify(next))
+    } catch {
+      /* ignore */
+    }
+  }
   const PAGE_SIZE = 10
 
   const connectorsQ = useQuery({ queryKey: ['ingestion-connectors'], queryFn: () => api.get<{ items: any[] }>('/ingestion/connectors') })
@@ -55,7 +70,7 @@ export default function DataIngestionPage() {
   const recordsQ = useQuery({
     queryKey: ['ingestion-records', recordTypeFilter, recordSearch, recordSortDir, recordPage],
     queryFn: () =>
-      api.get<{ total: number; items: any[] }>('/ingestion/records', {
+      api.get<{ total: number; schema?: { columns: Array<{ name: string; display_name: string; data_type: string; semantic_type: string; unit?: string; currency?: string }> }; items: any[] }>('/ingestion/records', {
         limit: PAGE_SIZE,
         offset: recordPage * PAGE_SIZE,
         sort_dir: recordSortDir,
@@ -161,26 +176,71 @@ export default function DataIngestionPage() {
   const jobs = jobsQ.data?.items ?? []
   const records = recordsQ.data?.items ?? []
   const totalRecords = recordsQ.data?.total ?? records.length
+  const schemaCols = recordsQ.data?.schema?.columns ?? []
+  const schemaByName = new Map(schemaCols.map((c) => [c.name, c]))
 
   const availableRecordTypes = Array.from(new Set(records.map((r) => String(r.record_type || '')).filter(Boolean)))
   const FINANCIAL_TYPES = new Set(['REVENUE', 'EXPENSE', 'TRANSACTION', 'INVOICE', 'PAYMENT'])
   const allPayloadKeys = Array.from(
-    new Set(
-      records.flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {})).filter(
-        (k) => !['record_type', 'dataset_domain', 'source', 'raw_row', '_primary_measure', 'occurred_at', 'category', 'description', 'currency', 'amount'].includes(k)
-      )
-    )
+    new Set([
+      ...schemaCols.map((c) => c.name),
+      ...records.flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {})),
+    ])
+  ).filter(
+    (k) => !['record_type', 'dataset_domain', 'source', 'raw_row', '_primary_measure', 'occurred_at', 'category', 'description', 'currency', 'amount'].includes(k)
   )
-  const preferredOrder = ['order_id', 'order_date', 'customer_id', 'product', 'region', 'quantity', 'gross_sales', 'net_order_value', 'gross_profit', 'order_status']
+  const preferredOrder = [
+    'order_id', 'order_date', 'customer_id', 'customer_segment', 'region', 'product', 'category',
+    'quantity', 'unit_price_kes', 'discount_pct', 'gross_sales', 'gross_sales_kes', 'discount_kes',
+    'net_order_value', 'recognized_revenue', 'unit_cost_kes', 'total_cost_kes', 'gross_profit',
+    'sales_channel', 'payment_method', 'order_status',
+  ]
   const sortedPayloadKeys = [
     ...preferredOrder.filter((k) => allPayloadKeys.includes(k)),
     ...allPayloadKeys.filter((k) => !preferredOrder.includes(k)),
   ]
-  const payloadKeys = (visibleCols.length > 0 ? sortedPayloadKeys.filter((k) => visibleCols.includes(k)) : sortedPayloadKeys).slice(0, 6)
+  const defaultSelected = sortedPayloadKeys.slice(0, 10)
+  const activeOrderedCols = visibleCols.length > 0
+    ? visibleCols.filter((k) => sortedPayloadKeys.includes(k))
+    : defaultSelected
+  const payloadKeys = activeOrderedCols.length > 0 ? activeOrderedCols : sortedPayloadKeys
   const useAdaptivePayloadColumns =
     payloadKeys.length > 0 &&
     (records.some((r) => !FINANCIAL_TYPES.has(String(r.record_type || '').toUpperCase())) ||
       records.some((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {}).some((k) => !['record_type', 'dataset_domain', 'currency', 'occurred_at', 'category', 'description', 'amount'].includes(k))))
+
+  const formatCellBySchema = (colKey: string, val: unknown, rowCurrency?: string): ReactNode => {
+    if (val === undefined || val === null || val === '') return '—'
+    const meta = schemaByName.get(colKey)
+    const dt = meta?.data_type || ''
+    const rawStr = String(val)
+    if (dt === 'currency' || meta?.currency) {
+      const n = Number(String(val).replace(/,/g, ''))
+      if (!Number.isNaN(n)) return <span className="tabular-nums font-medium">{money(n, meta?.currency || rowCurrency || 'KES')}</span>
+    }
+    if (dt === 'percentage' || meta?.unit === '%') {
+      const n = Number(String(val).replace(/%/g, '').trim())
+      if (!Number.isNaN(n)) return <span className="tabular-nums">{n}%</span>
+    }
+    if (meta?.unit === 'units') {
+      return <span className="tabular-nums">{rawStr} units</span>
+    }
+    if (dt === 'date' || dt === 'datetime') {
+      const d = new Date(rawStr)
+      if (!Number.isNaN(d.getTime())) return <span>{fmtDate(rawStr)}</span>
+    }
+    if (dt === 'boolean') {
+      return <span>{val === true || rawStr.toLowerCase() === 'true' ? 'Yes' : 'No'}</span>
+    }
+    if (dt === 'url' && /^https?:\/\//i.test(rawStr)) {
+      return (
+        <a href={rawStr} target="_blank" rel="noreferrer" className="text-[#0095D4] hover:underline truncate max-w-[160px] inline-block">
+          {rawStr}
+        </a>
+      )
+    }
+    return <span className="truncate max-w-[160px] inline-block">{rawStr}</span>
+  }
 
   return (
     <div className="space-y-5">
@@ -539,16 +599,32 @@ export default function DataIngestionPage() {
           </div>
           {sortedPayloadKeys.length > 0 && (
             <div className="flex flex-wrap items-center gap-1 text-[10px]">
-              <span className="text-[#718096] mr-1">Columns:</span>
-              {sortedPayloadKeys.slice(0, 12).map((k) => {
-                const active = visibleCols.length === 0 ? payloadKeys.includes(k) : visibleCols.includes(k)
+              <span className="text-[#718096] mr-1">Columns ({payloadKeys.length}/{sortedPayloadKeys.length}):</span>
+              <button
+                type="button"
+                onClick={() => updateVisibleCols(sortedPayloadKeys)}
+                className="rounded px-1.5 py-0.5 border border-[#0095D4]/40 text-[#0095D4] font-medium"
+              >
+                Show All
+              </button>
+              <button
+                type="button"
+                onClick={() => updateVisibleCols([])}
+                className="rounded px-1.5 py-0.5 border border-[#E7ECF2] dark:border-white/10 text-[#718096]"
+              >
+                Reset
+              </button>
+              {sortedPayloadKeys.map((k) => {
+                const active = payloadKeys.includes(k)
+                const label = schemaByName.get(k)?.display_name || k
                 return (
                   <button
                     key={k}
                     type="button"
+                    title={k}
                     onClick={() => {
-                      const base = visibleCols.length === 0 ? payloadKeys : visibleCols
-                      setVisibleCols(base.includes(k) ? base.filter((x) => x !== k) : [...base, k])
+                      const base = activeOrderedCols
+                      updateVisibleCols(base.includes(k) ? base.filter((x) => x !== k) : [...base, k])
                     }}
                     className={`rounded px-1.5 py-0.5 border ${
                       active
@@ -556,64 +632,72 @@ export default function DataIngestionPage() {
                         : 'border-[#E7ECF2] dark:border-white/10 text-[#718096]'
                     }`}
                   >
-                    {k}
+                    {label}
                   </button>
                 )
               })}
             </div>
           )}
-          <DataTable
-            columns={
-              useAdaptivePayloadColumns
-                ? [
-                    ...payloadKeys.map((k) => ({ key: k, label: k.replace(/_/g, ' ') })),
-                    { key: 'type', label: 'Type' },
-                    { key: 'actions', label: '', align: 'right' as const },
-                  ]
-                : [
-                    { key: 'category', label: 'Category' },
-                    { key: 'type', label: 'Type' },
-                    { key: 'amount', label: 'Amount', align: 'right' as const },
-                    { key: 'actions', label: '', align: 'right' as const },
-                  ]
-            }
-            rows={records.map((r) => {
-              const payload = (r.normalized_payload as Record<string, unknown>) || {}
-              const deleteBtn = (
-                <button
-                  type="button"
-                  title="Delete record"
-                  disabled={deleteRecordMut.isPending}
-                  onClick={() => deleteRecordMut.mutate(r.id)}
-                  className="text-[#718096] hover:text-rose-600 disabled:opacity-40"
-                >
-                  <TrashIcon className="size-3.5" />
-                </button>
-              )
-              if (useAdaptivePayloadColumns) {
-                const row: Record<string, ReactNode> = {
+          <div className="overflow-x-auto">
+            <DataTable
+              columns={
+                useAdaptivePayloadColumns
+                  ? [
+                      ...payloadKeys.map((k) => ({ key: k, label: schemaByName.get(k)?.display_name || k.replace(/_/g, ' ') })),
+                      { key: 'type', label: 'Type' },
+                      { key: 'actions', label: '', align: 'right' as const },
+                    ]
+                  : [
+                      { key: 'category', label: 'Category' },
+                      { key: 'type', label: 'Type' },
+                      { key: 'amount', label: 'Amount', align: 'right' as const },
+                      { key: 'actions', label: '', align: 'right' as const },
+                    ]
+              }
+              rows={records.map((r) => {
+                const payload = (r.normalized_payload as Record<string, unknown>) || {}
+                const rawPayload = (r.raw_payload as Record<string, unknown>) || {}
+                const deleteBtn = (
+                  <button
+                    type="button"
+                    title="Delete record"
+                    disabled={deleteRecordMut.isPending}
+                    onClick={() => deleteRecordMut.mutate(r.id)}
+                    className="text-[#718096] hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <TrashIcon className="size-3.5" />
+                  </button>
+                )
+                if (useAdaptivePayloadColumns) {
+                  const row: Record<string, ReactNode> = {
+                    type: <span className="font-mono text-[10px]">{r.record_type}</span>,
+                    actions: deleteBtn,
+                  }
+                  for (const k of payloadKeys) {
+                    const val = payload[k]
+                    const rawVal = rawPayload[k]
+                    row[k] = (
+                      <span title={rawVal !== undefined ? `Raw: ${String(rawVal)}` : undefined} className="text-xs whitespace-nowrap">
+                        {formatCellBySchema(k, val, r.currency)}
+                      </span>
+                    )
+                  }
+                  return row
+                }
+                return {
+                  category: <span className="font-medium">{r.category || r.description || '—'}</span>,
                   type: <span className="font-mono text-[10px]">{r.record_type}</span>,
+                  amount: (
+                    <span className="font-semibold tabular-nums">
+                      {r.amount !== null && r.amount !== undefined ? money(Number(r.amount), r.currency) : 'Unmapped'}
+                    </span>
+                  ),
                   actions: deleteBtn,
                 }
-                for (const k of payloadKeys) {
-                  const val = payload[k]
-                  row[k] = <span className="text-xs truncate max-w-[140px] inline-block">{val !== undefined && val !== null && val !== '' ? String(val) : '—'}</span>
-                }
-                return row
-              }
-              return {
-                category: <span className="font-medium">{r.category || r.description || '—'}</span>,
-                type: <span className="font-mono text-[10px]">{r.record_type}</span>,
-                amount: (
-                  <span className="font-semibold tabular-nums">
-                    {r.amount !== null && r.amount !== undefined ? money(Number(r.amount), r.currency) : 'Unmapped'}
-                  </span>
-                ),
-                actions: deleteBtn,
-              }
-            })}
-            emptyTitle="No ingested records yet"
-          />
+              })}
+              emptyTitle="No ingested records yet"
+            />
+          </div>
           {totalRecords > PAGE_SIZE && (
             <div className="flex items-center justify-between text-[11px] text-[#718096]">
               <span>
