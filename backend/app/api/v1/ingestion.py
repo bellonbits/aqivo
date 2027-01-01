@@ -467,9 +467,16 @@ async def upload_file_import(
         branch_id=parsed_branch,
     )
 
+    created_dataset_id: str | None = None
     if dataset_name and dataset_name.strip() and job.valid_rows > 0:
         from app.models.analytics_bi import BiDataset
+        from app.services.dataset_intelligence import infer_dataset_schema_and_profile
 
+        intel = infer_dataset_schema_and_profile(
+            raw_rows[:2000],
+            dataset_name=dataset_name.strip()[:120],
+            record_type_filter=default_record_type.upper()[:24],
+        )
         ds = BiDataset(
             business_id=ctx.business_id,
             name=dataset_name.strip()[:120],
@@ -477,15 +484,29 @@ async def upload_file_import(
             source_type=connector_type,
             record_type_filter=default_record_type.upper()[:24],
             row_count=job.valid_rows,
-            column_count=len(raw_rows[0]) if raw_rows else 0,
-            quality_score=round((job.valid_rows / max(1, job.total_rows)) * 100.0, 2),
-            profile_json={"domain": dataset_domain or "General", "schema": schema_cfg, "mapping": mapping},
+            column_count=max(1, intel["column_count"]),
+            quality_score=round(float(intel["quality"]["overall_score"]), 2),
+            profile_json={
+                "domain": dataset_domain or "General",
+                "domains": intel["domains"],
+                "columns": intel["columns"],
+                "quality": intel["quality"],
+                "capabilities": intel["capabilities"],
+                "recommended_charts": intel["recommended_charts"],
+                "financial_interpretation": intel["financial_interpretation"],
+                "schema": schema_cfg,
+                "mapping": mapping,
+            },
             owner_id=ctx.user.id,
         )
         db.add(ds)
         db.commit()
+        created_dataset_id = str(ds.id)
 
-    return _serialize_job(job)
+    payload = _serialize_job(job)
+    if created_dataset_id:
+        payload["dataset_id"] = created_dataset_id
+    return payload
 
 
 @router.get("/jobs")

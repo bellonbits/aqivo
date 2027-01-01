@@ -76,49 +76,88 @@ class WidgetIn(BaseModel):
     measure: str = "amount_usd"
 
 
+from app.services.dataset_intelligence import (
+    analyze_dataset_with_ai,
+    compute_dataset_statistics,
+    detect_dataset_relationships,
+    execute_dataset_query,
+    extract_row_dict,
+    infer_dataset_schema_and_profile,
+)
+
+
 class SemanticAskIn(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
+    dataset_id: uuid.UUID | None = None
+
+
+class SchemaOverrideIn(BaseModel):
+    domains: list[str] | None = None
+    columns: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+
+class DatasetFilterIn(BaseModel):
+    column: str
+    op: str = "eq"
+    value: Any = None
+
+
+class DatasetMeasureIn(BaseModel):
+    column: str = "*"
+    aggregation: str = "sum"
+    alias: str | None = None
+
+
+class DatasetQueryIn(BaseModel):
+    dimensions: list[str] = Field(default_factory=list)
+    measures: list[DatasetMeasureIn] = Field(default_factory=list)
+    filters: list[DatasetFilterIn] = Field(default_factory=list)
+    date_grain: str = "month"
+    sort_by: str | None = None
+    sort_dir: str = "desc"
+    limit: int = Field(default=100, ge=1, le=500)
 
 
 # ── Datasets & Profiling ─────────────────────────────────────────────────────
 
-def _profile_tenant_records(db: Session, business_id: uuid.UUID, record_type_filter: str | None) -> dict[str, Any]:
+def _load_dataset_records(db: Session, business_id: uuid.UUID, record_type_filter: str | None, limit: int = 5000) -> list[IngestedRecord]:
     stmt = select(IngestedRecord).where(IngestedRecord.business_id == business_id)
     if record_type_filter:
         stmt = stmt.where(IngestedRecord.record_type == record_type_filter)
-    rows = list(db.scalars(stmt.limit(5000)).all())
+    return list(db.scalars(stmt.order_by(desc(IngestedRecord.occurred_at)).limit(limit)).all())
 
-    row_count = len(rows)
-    if row_count == 0:
-        return {
-            "row_count": 0,
-            "column_count": 5,
-            "quality_score": Decimal("100.00"),
-            "profile": {"null_count": 0, "duplicate_hashes": 0, "distinct_categories": 0, "min_amount": 0, "max_amount": 0},
-        }
 
-    nulls = sum(1 for r in rows if not r.category or r.amount is None)
-    hashes = [r.fingerprint for r in rows if r.fingerprint]
-    dup_count = len(hashes) - len(set(hashes))
-    distinct_cats = len({r.category for r in rows if r.category})
-    amounts = [float(r.amount) for r in rows if r.amount is not None]
-    min_amt = min(amounts) if amounts else 0
-    max_amt = max(amounts) if amounts else 0
-
-    null_ratio = nulls / max(1, row_count)
-    dup_ratio = dup_count / max(1, row_count)
-    quality = max(Decimal("0.00"), Decimal("100.00") - Decimal(str(round((null_ratio * 50 + dup_ratio * 50), 2))))
-
+def _profile_tenant_records(
+    db: Session,
+    business_id: uuid.UUID,
+    record_type_filter: str | None,
+    *,
+    dataset_name: str = "Dataset",
+    schema_overrides: dict[str, dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    rows = _load_dataset_records(db, business_id, record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    statuses = [r.validation_status for r in rows]
+    intel = infer_dataset_schema_and_profile(
+        raw_dicts,
+        dataset_name=dataset_name,
+        record_type_filter=record_type_filter,
+        schema_overrides=schema_overrides,
+        validation_statuses=statuses,
+    )
+    quality_score = Decimal(str(round(float(intel["quality"]["overall_score"]), 2)))
     return {
-        "row_count": row_count,
-        "column_count": 6,
-        "quality_score": quality,
+        "row_count": intel["row_count"],
+        "column_count": max(1, intel["column_count"]),
+        "quality_score": quality_score,
         "profile": {
-            "null_count": nulls,
-            "duplicate_hashes": dup_count,
-            "distinct_categories": distinct_cats,
-            "min_amount": min_amt,
-            "max_amount": max_amt,
+            "domains": intel["domains"],
+            "columns": intel["columns"],
+            "quality": intel["quality"],
+            "capabilities": intel["capabilities"],
+            "recommended_charts": intel["recommended_charts"],
+            "financial_interpretation": intel["financial_interpretation"],
+            "schema_overrides": schema_overrides or {},
             "record_types": sorted({r.record_type for r in rows}),
         },
     }
@@ -214,20 +253,25 @@ def preview_dataset(
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
-    q = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
-    if ds.record_type_filter:
-        q = q.where(IngestedRecord.record_type == ds.record_type_filter)
-    all_rows = list(db.scalars(q.order_by(desc(IngestedRecord.occurred_at))).all())
-    sample = all_rows[:limit]
+    all_rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in all_rows]
+    overrides = (ds.profile_json or {}).get("schema_overrides") or {}
+    intel = infer_dataset_schema_and_profile(
+        raw_dicts,
+        dataset_name=ds.name,
+        record_type_filter=ds.record_type_filter,
+        schema_overrides=overrides,
+        validation_statuses=[r.validation_status for r in all_rows],
+    )
+    sample_rows = []
+    for r, d in zip(all_rows[:limit], raw_dicts[:limit]):
+        row_out = {"id": str(r.id), **d}
+        sample_rows.append(row_out)
 
     total = len(all_rows)
     valid_rows = sum(1 for r in all_rows if r.validation_status == "VALID")
-    dup_rows = sum(1 for r in all_rows if r.validation_status == "DUPLICATE")
+    dup_rows = intel["quality"]["duplicate_rows"]
     invalid_rows = sum(1 for r in all_rows if r.validation_status == "INVALID")
-    non_empty_cats = sum(1 for r in all_rows if r.category)
-    completeness_pct = round((non_empty_cats / total) * 100.0, 1) if total else 100.0
-    validity_pct = round((valid_rows / total) * 100.0, 1) if total else 100.0
-    uniqueness_pct = round(((total - dup_rows) / total) * 100.0, 1) if total else 100.0
 
     return {
         "dataset": {
@@ -236,44 +280,146 @@ def preview_dataset(
             "description": ds.description,
             "record_type_filter": ds.record_type_filter,
             "version": ds.version,
-            "row_count": ds.row_count,
-            "quality_score": float(ds.quality_score),
+            "row_count": total,
+            "quality_score": intel["quality"]["overall_score"],
             "updated_at": ds.updated_at.isoformat() if ds.updated_at else None,
+            "domains": intel["domains"],
         },
-        "columns": [
-            {"name": "occurred_at", "type": "datetime"},
-            {"name": "record_type", "type": "string"},
-            {"name": "category", "type": "string"},
-            {"name": "amount", "type": "decimal"},
-            {"name": "currency", "type": "string"},
-            {"name": "amount_usd", "type": "decimal"},
-            {"name": "validation_status", "type": "string"},
-            {"name": "description", "type": "string"},
-        ],
-        "rows": [
-            {
-                "id": str(r.id),
-                "occurred_at": r.occurred_at.isoformat() if r.occurred_at else None,
-                "record_type": r.record_type,
-                "category": r.category or "",
-                "amount": float(r.amount or 0),
-                "currency": r.currency,
-                "amount_usd": float(getattr(r, "amount_base", None) or r.amount or 0),
-                "validation_status": r.validation_status,
-                "description": r.description or "",
-            }
-            for r in sample
-        ],
+        "columns": [{"name": c["name"], "type": c["data_type"], "semantic_type": c["semantic_type"], "role": c["role"]} for c in intel["columns"]],
+        "rows": sample_rows,
         "quality": {
             "total_rows": total,
             "valid_rows": valid_rows,
             "duplicate_rows": dup_rows,
             "invalid_rows": invalid_rows,
-            "completeness_pct": completeness_pct,
-            "validity_pct": validity_pct,
-            "uniqueness_pct": uniqueness_pct,
+            "completeness_pct": intel["quality"]["completeness_pct"],
+            "validity_pct": intel["quality"]["validity_pct"],
+            "uniqueness_pct": intel["quality"]["uniqueness_pct"],
         },
     }
+
+
+@router.get("/datasets/{dataset_id}/intelligence")
+def get_dataset_intelligence(
+    dataset_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    overrides = (ds.profile_json or {}).get("schema_overrides") or {}
+    intel = infer_dataset_schema_and_profile(
+        raw_dicts,
+        dataset_name=ds.name,
+        record_type_filter=ds.record_type_filter,
+        schema_overrides=overrides,
+        validation_statuses=[r.validation_status for r in rows],
+    )
+    if (ds.profile_json or {}).get("domains_override"):
+        intel["domains"] = ds.profile_json["domains_override"]
+    relationships = detect_dataset_relationships(db, ctx.business_id, ds, intel["columns"])
+    return {
+        "dataset": {
+            "id": str(ds.id),
+            "name": ds.name,
+            "description": ds.description,
+            "source_type": ds.source_type,
+            "record_type_filter": ds.record_type_filter,
+            "version": ds.version,
+            "created_at": ds.created_at.isoformat() if ds.created_at else None,
+            "updated_at": ds.updated_at.isoformat() if ds.updated_at else None,
+        },
+        **intel,
+        "relationships": relationships,
+    }
+
+
+@router.patch("/datasets/{dataset_id}/schema")
+def update_dataset_schema(
+    dataset_id: uuid.UUID,
+    body: SchemaOverrideIn,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    prof = dict(ds.profile_json or {})
+    existing_ov = dict(prof.get("schema_overrides") or {})
+    for col, ov in body.columns.items():
+        existing_ov[col] = {**(existing_ov.get(col) or {}), **ov}
+    prof["schema_overrides"] = existing_ov
+    if body.domains is not None:
+        prof["domains_override"] = body.domains
+    ds.profile_json = prof
+    ds.version = (ds.version or 1) + 1
+    audit(db, "analytics.dataset.schema_update", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dataset", resource_id=ds.id)
+    db.commit()
+    return {"id": str(ds.id), "version": ds.version, "schema_overrides": existing_ov}
+
+
+@router.post("/datasets/{dataset_id}/query")
+def query_dataset(
+    dataset_id: uuid.UUID,
+    body: DatasetQueryIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    return execute_dataset_query(raw_dicts, body.model_dump())
+
+
+@router.get("/datasets/{dataset_id}/statistics")
+def get_dataset_statistics(
+    dataset_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    overrides = (ds.profile_json or {}).get("schema_overrides") or {}
+    intel = infer_dataset_schema_and_profile(
+        raw_dicts,
+        dataset_name=ds.name,
+        record_type_filter=ds.record_type_filter,
+        schema_overrides=overrides,
+    )
+    return compute_dataset_statistics(raw_dicts, intel["columns"])
+
+
+@router.post("/datasets/{dataset_id}/ask")
+def ask_dataset_ai(
+    dataset_id: uuid.UUID,
+    body: SemanticAskIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    raw_dicts = [extract_row_dict(r) for r in rows]
+    overrides = (ds.profile_json or {}).get("schema_overrides") or {}
+    intel = infer_dataset_schema_and_profile(
+        raw_dicts,
+        dataset_name=ds.name,
+        record_type_filter=ds.record_type_filter,
+        schema_overrides=overrides,
+    )
+    result = analyze_dataset_with_ai(raw_dicts, intel, body.question)
+    audit(db, "analytics.dataset.ai_ask", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dataset", resource_id=ds.id, meta={"question": body.question[:120]})
+    db.commit()
+    return result
 
 
 @router.post("/datasets/{dataset_id}/refresh")
@@ -407,7 +553,7 @@ def execute_safe_sql(body: SqlExecuteIn, ctx: TenantContext = Depends(require("f
     t0 = time.perf_counter()
     wrapped = f"""
     WITH tenant_records AS (
-        SELECT record_type, category, amount, currency, amount AS amount_usd, occurred_at, description
+        SELECT record_type, external_id, category, amount, currency, amount AS amount_usd, occurred_at, description, validation_status, normalized_payload
         FROM ingested_records
         WHERE business_id = :biz_id
     )

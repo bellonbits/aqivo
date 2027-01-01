@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpTrayIcon, CheckBadgeIcon, PlayIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
@@ -122,6 +123,8 @@ function mapAiType(dt: string): string {
 export function UniversalImportCard() {
   const qc = useQueryClient()
   const toast = useToast()
+  const navigate = useNavigate()
+  const [lastDatasetId, setLastDatasetId] = useState<string | null>(null)
 
   const [file, setFile] = useState<File | null>(null)
   const [domain, setDomain] = useState<string>('Sales and Commercial')
@@ -264,6 +267,7 @@ export function UniversalImportCard() {
         valid_rows: number
         duplicate_rows: number
         error_rows: number
+        dataset_id?: string
         error_summary?: Array<{ row: number; error: string }>
       }>('/ingestion/upload', fd)
     },
@@ -273,6 +277,7 @@ export function UniversalImportCard() {
         toast.err(`Import failed (${res.error_rows} errors): ${firstErr}`)
       } else {
         toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
+        if (res.dataset_id) setLastDatasetId(res.dataset_id)
         setFile(null)
         setFileSchema(null)
         setRules([])
@@ -504,6 +509,18 @@ export function UniversalImportCard() {
           {uploadMut.isPending ? 'Ingesting...' : 'Run Ingestion'}
         </button>
       </div>
+      {lastDatasetId && (
+        <div className="flex items-center justify-between rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-xs">
+          <span className="font-medium text-emerald-800 dark:text-emerald-200">Dataset registered and profiled!</span>
+          <button
+            type="button"
+            onClick={() => navigate(`/analytics-suite/data/datasets/${lastDatasetId}/analyze`)}
+            className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 text-[11px] font-semibold"
+          >
+            Open Analytical Workspace →
+          </button>
+        </div>
+      )}
     </div>
   )
 }

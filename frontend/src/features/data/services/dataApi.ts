@@ -37,6 +37,18 @@ export const dataApi = {
       {}
     ),
   refreshDataset: (datasetId: string) => api.post<any>(`/analytics-bi/datasets/${datasetId}/refresh`, {}),
+  getDatasetIntelligence: (datasetId: string) =>
+    api.get<any>(`/analytics-bi/datasets/${datasetId}/intelligence`),
+  updateDatasetSchema: (
+    datasetId: string,
+    payload: { domains?: string[]; columns: Record<string, Record<string, unknown>> }
+  ) => api.patch<any>(`/analytics-bi/datasets/${datasetId}/schema`, payload),
+  queryDataset: (datasetId: string, payload: Record<string, unknown>) =>
+    api.post<any>(`/analytics-bi/datasets/${datasetId}/query`, payload),
+  getDatasetStatistics: (datasetId: string) =>
+    api.get<any>(`/analytics-bi/datasets/${datasetId}/statistics`),
+  askDatasetAi: (datasetId: string, question: string) =>
+    api.post<any>(`/analytics-bi/datasets/${datasetId}/ask`, { question }),
   transformDataset: (
     datasetId: string,
     payload: { name: string; operation: string; config?: Record<string, unknown> }

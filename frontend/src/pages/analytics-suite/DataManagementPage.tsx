@@ -480,7 +480,10 @@ export default function DataManagementPage() {
               version: <span className="font-mono">v{d.version ?? 1}</span>,
               actions: (
                 <div className="inline-flex items-center gap-2">
-                  <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}/preview`)} className="text-[#0095D4] hover:underline inline-flex items-center gap-1">
+                  <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}/analyze`)} className="text-[#0095D4] hover:underline inline-flex items-center gap-1 font-semibold">
+                    <Play className="size-3.5" /> Analyze
+                  </button>
+                  <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}/preview`)} className="text-[#718096] hover:text-[#172033] inline-flex items-center gap-1">
                     <Eye className="size-3.5" /> Preview
                   </button>
                   <button type="button" onClick={() => refreshDsMut.mutate(d.id)} title="Refresh dataset" className="text-[#718096] hover:text-[#172033]">
@@ -530,6 +533,13 @@ export default function DataManagementPage() {
                   {sub}
                 </button>
               ))}
+              <button
+                type="button"
+                onClick={() => navigate(`/analytics-suite/data/datasets/${effectiveDatasetId}/analyze`)}
+                className="rounded-md bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 font-semibold inline-flex items-center gap-1"
+              >
+                <Play className="size-3" /> Analyze
+              </button>
             </div>
           </div>
 

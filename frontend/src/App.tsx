@@ -65,6 +65,7 @@ const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/Ente
 const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage'))
 const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
 const DataManagementPage = page(() => import('@/pages/analytics-suite/DataManagementPage'))
+const DatasetAnalyzePage = page(() => import('@/pages/analytics-suite/DatasetAnalyzePage'))
 const AnalyticsBillingPage = page(() => import('@/pages/analytics-suite/AnalyticsBillingPage'))
 const AnalyticsAcceptInvitePage = page(() => import('@/pages/analytics-suite/AnalyticsAcceptInvitePage'))
 const AnalyticsOnboardingPage = page(() => import('@/pages/analytics-suite/AnalyticsOnboardingPage'))
@@ -353,6 +354,7 @@ export default function App() {
                   <Route path="data/datasets/:datasetId/schema" element={<DataManagementPage />} />
                   <Route path="data/datasets/:datasetId/preview" element={<DataManagementPage />} />
                   <Route path="data/datasets/:datasetId/profile" element={<DataManagementPage />} />
+                  <Route path="data/datasets/:datasetId/analyze" element={<DatasetAnalyzePage />} />
                   <Route path="data/preparation" element={<DataManagementPage />} />
                   <Route path="data/transformations" element={<DataManagementPage />} />
                   <Route path="data/transformations/:transformationId" element={<DataManagementPage />} />
