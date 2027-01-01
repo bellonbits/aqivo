@@ -412,4 +412,56 @@ def test_full_schema_preservation_23_columns_including_unknown_fields():
     assert "sum" not in cols_by_name["customer_id"]["allowed_aggregations"]
 
 
+def test_phase1_parameterised_sql_non_additive_and_top_n_other():
+    import pytest
+    from app.services.dataset_intelligence import build_parameterised_dataset_sql
+
+    allowed = {"region", "order_date", "gross_sales", "discount_kes", "discount_pct", "unit_price_kes"}
+    sql_res = build_parameterised_dataset_sql(
+        allowed,
+        {
+            "dimensions": ["order_date", "region"],
+            "measures": [{"column": "gross_sales", "aggregation": "sum", "alias": "m_0"}],
+            "filters": [{"column": "region", "op": "eq", "value": "Nairobi"}],
+            "date_grain": "month",
+        },
+    )
+    assert "DATE_TRUNC('month'" in sql_res["sql"]
+    assert ":p_0" in sql_res["sql"]
+    assert sql_res["params"] == {"p_0": "Nairobi"}
+
+    with pytest.raises(ValueError):
+        build_parameterised_dataset_sql(allowed, {"dimensions": ["evil; DROP TABLE users"], "measures": []})
+
+    # Non-additive rules & weighted discount_pct
+    intel = infer_dataset_schema_and_profile(SALES_FIXTURE, dataset_name="Aqivo Sales 2026")
+    cols = {c["name"]: c for c in intel["columns"]}
+    assert "sum" not in cols["unit_price_kes"]["allowed_aggregations"]
+    assert cols["unit_price_kes"]["default_aggregation"] == "avg"
+    assert "sum" not in cols["discount_pct"]["allowed_aggregations"]
+    assert cols["discount_pct"]["default_aggregation"] == "avg"
+
+    # Weighted discount_pct = (3000 + 0 + 750 + 0) / (30000 + 20000 + 15000 + 15000) * 100 = 3750 / 80000 * 100 = 4.69%
+    w_res = execute_dataset_query(
+        SALES_FIXTURE,
+        {"dimensions": [], "measures": [{"column": "discount_pct", "aggregation": "avg", "alias": "m_0"}]},
+    )
+    assert w_res["rows"][0]["m_0"] == 4.69
+
+    # Top N with Other
+    top_res = execute_dataset_query(
+        SALES_FIXTURE,
+        {
+            "dimensions": ["region"],
+            "measures": [{"column": "gross_sales", "aggregation": "sum", "alias": "m_0"}],
+            "top_n": 1,
+            "include_other": True,
+        },
+    )
+    assert len(top_res["rows"]) == 2
+    assert top_res["rows"][1]["region"] == "Other"
+    assert top_res["rows"][1]["m_0"] == 35000.0
+
+
+
 

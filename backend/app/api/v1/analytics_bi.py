@@ -69,7 +69,7 @@ class DashboardIn(BaseModel):
 
 class WidgetIn(BaseModel):
     title: str = Field(min_length=2, max_length=140)
-    chart_type: str = Field(default="BAR", pattern="^(BAR|LINE|AREA|PIE|KPI|TABLE)$")
+    chart_type: str = Field(default="BAR")
     metric_key: str | None = None
     dataset_id: uuid.UUID | None = None
     dimension: str = "record_type"
@@ -114,6 +114,10 @@ class DatasetQueryIn(BaseModel):
     measures: list[DatasetMeasureIn] = Field(default_factory=list)
     filters: list[DatasetFilterIn] = Field(default_factory=list)
     date_grain: str = "month"
+    date_range: str = "ALL"
+    top_n: int | None = None
+    include_other: bool = False
+    compare_previous: bool = False
     sort_by: str | None = None
     sort_dir: str = "desc"
     limit: int = Field(default=100, ge=1, le=500)
@@ -404,9 +408,10 @@ def query_dataset(
     ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
     if not ds:
         raise HTTPException(status_code=404, detail="Dataset not found")
-    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000)
+    rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=5000, import_job_id=(ds.profile_json or {}).get("import_job_id"))
     raw_dicts = [extract_row_dict(r) for r in rows]
-    return execute_dataset_query(raw_dicts, body.model_dump())
+    allowed_cols = {k for r in raw_dicts[:20] for k in r.keys()}
+    return execute_dataset_query(raw_dicts, body.model_dump(), allowed_columns=allowed_cols)
 
 
 @router.get("/datasets/{dataset_id}/statistics")

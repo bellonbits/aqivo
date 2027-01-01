@@ -329,11 +329,21 @@ def infer_dataset_schema_and_profile(
             currency = "KES"
             unit = unit or "KES"
 
-        allowed_aggs = (
-            ["sum", "avg", "min", "max", "median", "stddev", "variance", "count", "distinct_count"]
-            if role == "measure"
-            else ["count", "distinct_count"]
+        low = col.strip().lower()
+        is_non_additive = (
+            data_type == "percentage"
+            or any(k in low for k in ("unit_price", "unit_cost", "rate", "ratio", "margin", "discount_pct"))
         )
+        if role == "measure":
+            if is_non_additive:
+                allowed_aggs = ["avg", "min", "max", "median", "count", "distinct_count"]
+                default_agg = "avg"
+            else:
+                allowed_aggs = ["sum", "avg", "min", "max", "median", "stddev", "variance", "count", "distinct_count"]
+                default_agg = "sum"
+        else:
+            allowed_aggs = ["count", "distinct_count"]
+            default_agg = "count"
 
         col_entry: dict[str, Any] = {
             "name": col,
@@ -348,6 +358,7 @@ def infer_dataset_schema_and_profile(
             "currency": currency,
             "nullable": null_count > 0,
             "mapping_source": "manual" if ov else "inferred",
+            "default_aggregation": default_agg,
             "allowed_aggregations": allowed_aggs,
             "business_definition": ov.get("business_definition", ""),
             "null_count": null_count,
@@ -714,13 +725,95 @@ def _aggregate_values(vals: list[Any], agg: str) -> float | int:
     return round(sum(nums), 4)
 
 
-def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any]) -> dict[str, Any]:
-    """Execute schema-aware filtering, grouping, date bucketing, aggregation, sorting, and pagination."""
+def build_parameterised_dataset_sql(allowed_columns: set[str], spec: dict[str, Any]) -> dict[str, Any]:
+    """Generate safe, parameterised PostgreSQL JSONB query from a whitelisted schema."""
+    def _safe_col(col: str) -> str:
+        if col not in allowed_columns:
+            raise ValueError(f"Column '{col}' is not in the dataset's whitelisted schema")
+        return col.replace("'", "''")
+
+    dims = [_safe_col(d) for d in (spec.get("dimensions") or []) if d][:2]
+    measures = spec.get("measures") or [{"column": "*", "aggregation": "count", "alias": "row_count"}]
+    filters = spec.get("filters") or []
+    date_grain = (spec.get("date_grain") or "month").lower()
+    if date_grain not in ("day", "week", "month", "quarter", "year"):
+        date_grain = "month"
+
+    select_parts: list[str] = []
+    group_parts: list[str] = []
+    for i, d in enumerate(dims):
+        alias = d
+        if any(h in d.lower() for h in _DATE_HINTS):
+            expr = f"DATE_TRUNC('{date_grain}', (normalized_payload->>'{d}')::timestamptz)"
+        else:
+            expr = f"normalized_payload->>'{d}'"
+        select_parts.append(f"{expr} AS \"{alias}\"")
+        group_parts.append(expr)
+
+    agg_map = {"sum": "SUM", "avg": "AVG", "count": "COUNT", "distinct_count": "COUNT(DISTINCT ", "min": "MIN", "max": "MAX"}
+    for m in measures:
+        col = m.get("column") or "*"
+        agg = (m.get("aggregation") or "count").lower()
+        alias = re.sub(r"[^a-zA-Z0-9_]", "_", str(m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")))
+        if col == "*":
+            select_parts.append(f"COUNT(*) AS \"{alias}\"")
+        else:
+            sc = _safe_col(col)
+            if agg == "distinct_count":
+                select_parts.append(f"COUNT(DISTINCT normalized_payload->>'{sc}') AS \"{alias}\"")
+            elif agg in agg_map:
+                select_parts.append(f"{agg_map[agg]}(NULLIF(normalized_payload->>'{sc}', '')::numeric) AS \"{alias}\"")
+            else:
+                select_parts.append(f"COUNT(normalized_payload->>'{sc}') AS \"{alias}\"")
+
+    where_parts = ["business_id = :business_id"]
+    params: dict[str, Any] = {}
+    for idx, f in enumerate(filters):
+        col = f.get("column")
+        if not col:
+            continue
+        sc = _safe_col(col)
+        op = (f.get("op") or "eq").lower()
+        p_name = f"p_{idx}"
+        if op == "is_null":
+            where_parts.append(f"(normalized_payload->>'{sc}') IS NULL")
+        elif op == "not_null":
+            where_parts.append(f"(normalized_payload->>'{sc}') IS NOT NULL")
+        elif op == "contains":
+            where_parts.append(f"normalized_payload->>'{sc}' ILIKE :{p_name}")
+            params[p_name] = f"%{f.get('value', '')}%"
+        elif op in ("gt", "lt"):
+            sym = ">" if op == "gt" else "<"
+            where_parts.append(f"(normalized_payload->>'{sc}')::numeric {sym} :{p_name}")
+            params[p_name] = f.get("value")
+        elif op == "neq":
+            where_parts.append(f"normalized_payload->>'{sc}' <> :{p_name}")
+            params[p_name] = str(f.get("value", ""))
+        else:
+            where_parts.append(f"normalized_payload->>'{sc}' = :{p_name}")
+            params[p_name] = str(f.get("value", ""))
+
+    sql = f"SELECT {', '.join(select_parts)} FROM ingested_records WHERE {' AND '.join(where_parts)}"
+    if group_parts:
+        sql += f" GROUP BY {', '.join(group_parts)}"
+    limit = max(1, min(int(spec.get("limit") or 100), 500))
+    sql += f" LIMIT {limit}"
+    return {"sql": sql, "params": params}
+
+
+def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any], *, allowed_columns: set[str] | None = None) -> dict[str, Any]:
+    """Execute schema-aware filtering, grouping, date bucketing, aggregation, Top-N+Other, sorting, and pagination."""
+    from datetime import timedelta
+
     t0 = time.perf_counter()
     filters = spec.get("filters") or []
-    dimensions = [d for d in (spec.get("dimensions") or []) if d]
+    dimensions = [d for d in (spec.get("dimensions") or []) if d][:2]
     measures = spec.get("measures") or [{"column": "*", "aggregation": "count", "alias": "row_count"}]
     date_grain = spec.get("date_grain") or "month"
+    date_range = (spec.get("date_range") or "ALL").upper()
+    top_n = spec.get("top_n")
+    include_other = bool(spec.get("include_other", False))
+    compare_previous = bool(spec.get("compare_previous", False))
     sort_by = spec.get("sort_by")
     sort_dir = (spec.get("sort_dir") or "desc").lower()
     limit = max(1, min(int(spec.get("limit") or 100), 500))
@@ -729,6 +822,26 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any])
         r for r in raw_dicts
         if all(_matches_filter(r.get(f.get("column")), f.get("op", "eq"), f.get("value")) for f in filters if f.get("column"))
     ]
+
+    # Date range filtering anchored to dataset max date so historical datasets work cleanly
+    prev_filtered: list[dict[str, Any]] = []
+    if date_range in ("7D", "30D", "90D", "365D") and filtered:
+        days_map = {"7D": 7, "30D": 30, "90D": 90, "365D": 365}
+        win_days = days_map[date_range]
+        date_col = next(
+            (k for k in (filtered[0].keys() if filtered else []) if any(h in k.lower() for h in _DATE_HINTS) and _try_parse_date(str(filtered[0].get(k) or ""))),
+            None,
+        )
+        if date_col:
+            parsed_pairs = [(r, _try_parse_date(str(r.get(date_col) or ""))) for r in filtered]
+            valid_dates = [d for _, d in parsed_pairs if d is not None]
+            if valid_dates:
+                max_dt = max(valid_dates)
+                curr_start = max_dt - timedelta(days=win_days)
+                prev_start = curr_start - timedelta(days=win_days)
+                filtered = [r for r, d in parsed_pairs if d is not None and d >= curr_start]
+                if compare_previous:
+                    prev_filtered = [r for r, d in parsed_pairs if d is not None and prev_start <= d < curr_start]
 
     groups: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
     for r in filtered:
@@ -742,6 +855,22 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any])
                 key_parts.append(_bucket_date(dt, date_grain) if dt is not None else str(val))
         groups[tuple(key_parts)].append(r)
 
+    def _compute_measure(grp_rows: list[dict[str, Any]], m: dict[str, Any]) -> float | int:
+        col = m.get("column") or "*"
+        agg = (m.get("aggregation") or "count").lower()
+        if col == "*":
+            return len(grp_rows)
+        # Weighted discount_pct = sum(discount_kes) / sum(gross_sales) * 100 when available
+        if col.lower() == "discount_pct" and agg == "avg" and grp_rows:
+            has_disc = any("discount_kes" in gr or "discount" in gr for gr in grp_rows[:5])
+            has_gross = any("gross_sales" in gr or "gross_sales_kes" in gr for gr in grp_rows[:5])
+            if has_disc and has_gross:
+                tot_disc = sum(_try_parse_number(gr.get("discount_kes") or gr.get("discount")) or 0.0 for gr in grp_rows)
+                tot_gross = sum(_try_parse_number(gr.get("gross_sales") or gr.get("gross_sales_kes")) or 0.0 for gr in grp_rows)
+                if tot_gross > 0:
+                    return round((tot_disc / tot_gross) * 100.0, 2)
+        return _aggregate_values([gr.get(col) for gr in grp_rows], agg)
+
     result_rows: list[dict[str, Any]] = []
     for key_tuple, grp_rows in groups.items():
         row_out: dict[str, Any] = {}
@@ -751,11 +880,14 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any])
             col = m.get("column") or "*"
             agg = m.get("aggregation") or "count"
             alias = m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")
-            if col == "*":
-                row_out[alias] = len(grp_rows)
-            else:
-                row_out[alias] = _aggregate_values([gr.get(col) for gr in grp_rows], agg)
+            row_out[alias] = _compute_measure(grp_rows, m)
         result_rows.append(row_out)
+
+    first_alias = measures[0].get("alias") or (
+        f"{measures[0].get('aggregation', 'count')}_{measures[0].get('column', '*')}"
+        if measures[0].get("column", "*") != "*"
+        else "row_count"
+    )
 
     if sort_by and result_rows and sort_by in result_rows[0]:
         result_rows.sort(
@@ -763,26 +895,54 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any])
             reverse=(sort_dir == "desc"),
         )
     elif dimensions and result_rows:
-        # Sort by first measure desc unless dimension is a date
-        first_alias = measures[0].get("alias") or (
-            f"{measures[0].get('aggregation', 'count')}_{measures[0].get('column', '*')}"
-            if measures[0].get("column", "*") != "*"
-            else "row_count"
-        )
         if any(k in dimensions[0].lower() for k in _DATE_HINTS):
             result_rows.sort(key=lambda x: str(x.get(dimensions[0], "")))
         elif first_alias in result_rows[0]:
-            result_rows.sort(key=lambda x: float(x.get(first_alias) or 0), reverse=True)
+            result_rows.sort(key=lambda x: float(x.get(first_alias) or 0), reverse=(sort_dir == "desc"))
+
+    # Top N with "Other" group (only for additive primary measures: sum or count)
+    primary_agg = (measures[0].get("aggregation") or "count").lower()
+    if top_n and isinstance(top_n, int) and top_n > 0 and len(result_rows) > top_n and dimensions:
+        top_slice = result_rows[:top_n]
+        if include_other and primary_agg in ("sum", "count"):
+            rest = result_rows[top_n:]
+            other_row: dict[str, Any] = {d: "Other" for d in dimensions}
+            for m in measures:
+                col = m.get("column") or "*"
+                agg = (m.get("aggregation") or "count").lower()
+                alias = m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")
+                if agg in ("sum", "count"):
+                    other_row[alias] = round(sum(float(r.get(alias) or 0) for r in rest), 4)
+                else:
+                    other_row[alias] = None
+            top_slice.append(other_row)
+        result_rows = top_slice
 
     out_cols = dimensions + [
         m.get("alias") or (f"{m.get('aggregation', 'count')}_{m.get('column', '*')}" if m.get("column", "*") != "*" else "row_count")
         for m in measures
     ]
+    generated_sql_info = None
+    if allowed_columns:
+        try:
+            generated_sql_info = build_parameterised_dataset_sql(allowed_columns, spec)
+        except ValueError:
+            generated_sql_info = None
+
+    comparison: dict[str, Any] | None = None
+    if compare_previous and prev_filtered:
+        prev_val = _compute_measure(prev_filtered, measures[0])
+        curr_val = _compute_measure(filtered, measures[0])
+        delta_pct = round(((float(curr_val) - float(prev_val)) / float(prev_val)) * 100.0, 2) if prev_val else None
+        comparison = {"previous_value": prev_val, "current_value": curr_val, "delta_pct": delta_pct}
+
     return {
         "columns": out_cols,
         "rows": result_rows[:limit],
         "total_groups": len(result_rows),
         "filtered_row_count": len(filtered),
+        "comparison": comparison,
+        "generated_sql": generated_sql_info,
         "execution_ms": max(1, int((time.perf_counter() - t0) * 1000)),
     }
 
