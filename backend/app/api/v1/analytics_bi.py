@@ -131,6 +131,9 @@ class DatasetQueryIn(BaseModel):
     sort_by: str | None = None
     sort_dir: str = "desc"
     limit: int = Field(default=100, ge=1, le=500)
+    query_mode: str = "standard"  # standard | histogram | boxplot | scatter | pivot
+    bins: int = Field(default=10, ge=3, le=50)
+    group_level: str | None = None
 
 
 # ── Datasets & Profiling ─────────────────────────────────────────────────────

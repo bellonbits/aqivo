@@ -12,6 +12,8 @@ import {
   Sparkles,
   FolderOpen,
   LayoutDashboard,
+  ArrowUp,
+  ArrowDown,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
@@ -23,6 +25,7 @@ import {
 import {
   CHART_PALETTES,
   suggestDefaultChart,
+  type ChartDefinition,
   type NumberFormatMode,
 } from './chartRegistry'
 import { VisualChartPicker } from './VisualChartPicker'
@@ -102,6 +105,11 @@ export default function ExploreWorkspace() {
   const [cFilterCol, setCFilterCol] = useState('')
   const [cFilterOp, setCFilterOp] = useState('eq')
   const [cFilterVal, setCFilterVal] = useState('')
+  const [promptChartDef, setPromptChartDef] = useState<ChartDefinition | null>(null)
+  const [promptDim, setPromptDim] = useState('')
+  const [promptBreakdown, setPromptBreakdown] = useState('')
+  const [promptMeasures, setPromptMeasures] = useState<Array<{ field: string; agg: string; label: string }>>([])
+  const [newFunnelStage, setNewFunnelStage] = useState('')
 
   const dsQ = useQuery({ queryKey: ['bi-datasets'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets') })
   const savedQ = useQuery({ queryKey: ['bi-saved-queries'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/queries') })
@@ -618,6 +626,23 @@ export default function ExploreWorkspace() {
             <VisualChartPicker
               value={activeCard.chartType}
               onChange={(ct) => updateSelectedCard((c) => ({ ...c, chartType: ct }))}
+              onPromptFields={(def) => {
+                setPromptDim(activeCard.dimension)
+                setPromptBreakdown(activeCard.breakdownDim)
+                const neededM = Math.max(def.minMeasures, activeCard.measures.length)
+                const seeded = [...activeCard.measures]
+                while (seeded.length < neededM && activeMeasureFields.length > 0) {
+                  const candidate =
+                    activeMeasureFields.find((f) => !seeded.some((s) => s.field === f.key)) || activeMeasureFields[0]
+                  seeded.push({
+                    field: candidate.key,
+                    agg: candidate.defaultAgg,
+                    label: cleanMeasureLabel(candidate.label, candidate.defaultAgg),
+                  })
+                }
+                setPromptMeasures(seeded)
+                setPromptChartDef(def)
+              }}
               context={selectionContext}
             />
           </div>
@@ -707,13 +732,13 @@ export default function ExploreWorkspace() {
           </div>
 
           <div className="space-y-1">
-            <label className="block text-[11px] font-medium text-[#718096]">Breakdown Series</label>
+            <label className="block text-[11px] font-medium text-[#718096]">2nd Dimension (Breakdown Series)</label>
             <select
               value={activeCard.breakdownDim}
               onChange={(e) => updateSelectedCard((c) => ({ ...c, breakdownDim: e.target.value }))}
               className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2 py-1.5"
             >
-              <option value="">(None)</option>
+              <option value="">(None — add 2nd dimension)</option>
               {activeDimensions
                 .filter((d) => d.key !== activeCard.dimension)
                 .map((d) => (
@@ -723,7 +748,29 @@ export default function ExploreWorkspace() {
           </div>
 
           <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-[#718096]">Measures ({activeCard.measures.length}/4)</label>
+            <div className="flex items-center justify-between">
+              <label className="block text-[11px] font-medium text-[#718096]">Measures ({activeCard.measures.length}/4)</label>
+              {activeCard.measures.length < 4 && activeMeasureFields.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextField =
+                      activeMeasureFields.find((f) => !activeCard.measures.some((m) => m.field === f.key)) ||
+                      activeMeasureFields[0]
+                    updateSelectedCard((c) => ({
+                      ...c,
+                      measures: [
+                        ...c.measures,
+                        { field: nextField.key, agg: nextField.defaultAgg, label: cleanMeasureLabel(nextField.label, nextField.defaultAgg) },
+                      ],
+                    }))
+                  }}
+                  className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-[#0095D4] hover:underline"
+                >
+                  <Plus className="size-3" /> Add Measure
+                </button>
+              )}
+            </div>
             {activeCard.measures.map((m, idx) => {
               const fieldMeta = activeMeasureFields.find((f) => f.key === m.field)
               const allowedAggs = fieldMeta?.allowedAggs || ['count', 'distinct_count']
@@ -804,6 +851,133 @@ export default function ExploreWorkspace() {
               />
               Group remaining into &ldquo;Other&rdquo;
             </label>
+          )}
+
+          {activeCard.chartType === 'HISTOGRAM' && (
+            <div className="space-y-1 pt-1 border-t border-[#E7ECF2] dark:border-white/10">
+              <label className="block text-[11px] font-medium text-[#718096]">Histogram Bins ({activeCard.histogramBins ?? 10})</label>
+              <select
+                value={activeCard.histogramBins ?? 10}
+                onChange={(e) => updateSelectedCard((c) => ({ ...c, histogramBins: Number(e.target.value) }))}
+                className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2 py-1 text-[11px]"
+              >
+                {[5, 8, 10, 12, 15, 20].map((b) => (
+                  <option key={b} value={b}>{b} bins</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(activeCard.chartType === 'SCATTER' || activeCard.chartType === 'BUBBLE') && (
+            <div className="space-y-1 pt-1 border-t border-[#E7ECF2] dark:border-white/10">
+              <label className="block text-[11px] font-medium text-[#718096]">Grouping Level</label>
+              <select
+                value={activeCard.scatterGroupLevel || 'row'}
+                onChange={(e) => updateSelectedCard((c) => ({ ...c, scatterGroupLevel: e.target.value }))}
+                className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2 py-1 text-[11px]"
+              >
+                <option value="row">Row / Order Level (Sampled 300)</option>
+                {activeDimensions.map((d) => (
+                  <option key={d.key} value={d.key}>Group by {d.label}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {(activeCard.chartType === 'GAUGE' || activeCard.chartType === 'BULLET') && (
+            <div className="space-y-1 pt-1 border-t border-[#E7ECF2] dark:border-white/10">
+              <label className="block text-[11px] font-medium text-[#718096]">Saved Target Value</label>
+              <input
+                type="number"
+                value={activeCard.gaugeTarget ?? ''}
+                onChange={(e) =>
+                  updateSelectedCard((c) => ({
+                    ...c,
+                    gaugeTarget: e.target.value === '' ? undefined : Number(e.target.value),
+                  }))
+                }
+                placeholder="e.g. 5000000"
+                className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2 py-1 text-[11px]"
+              />
+            </div>
+          )}
+
+          {activeCard.chartType === 'FUNNEL' && (
+            <div className="space-y-1.5 pt-1 border-t border-[#E7ECF2] dark:border-white/10">
+              <label className="block text-[11px] font-medium text-[#718096]">Ordered Funnel Stages</label>
+              <div className="flex gap-1">
+                <input
+                  value={newFunnelStage}
+                  onChange={(e) => setNewFunnelStage(e.target.value)}
+                  placeholder="Add stage name..."
+                  className="flex-1 rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2 py-1 text-[11px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const s = newFunnelStage.trim()
+                    if (!s) return
+                    updateSelectedCard((c) => ({
+                      ...c,
+                      funnelStages: [...(c.funnelStages || []), s],
+                    }))
+                    setNewFunnelStage('')
+                  }}
+                  className="rounded bg-[#0095D4] text-white px-2 py-1 text-[10px] font-semibold"
+                >
+                  Add
+                </button>
+              </div>
+              <div className="space-y-1 max-h-28 overflow-y-auto">
+                {(activeCard.funnelStages || []).map((st, idx) => (
+                  <div key={`${st}-${idx}`} className="flex items-center justify-between rounded bg-[#F7F9FC] dark:bg-white/5 px-2 py-1 text-[11px]">
+                    <span className="truncate">{idx + 1}. {st}</span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() =>
+                          updateSelectedCard((c) => {
+                            const arr = [...(c.funnelStages || [])]
+                            ;[arr[idx - 1], arr[idx]] = [arr[idx], arr[idx - 1]]
+                            return { ...c, funnelStages: arr }
+                          })
+                        }
+                        className="text-[#718096] hover:text-[#0095D4] disabled:opacity-30"
+                      >
+                        <ArrowUp className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === (activeCard.funnelStages || []).length - 1}
+                        onClick={() =>
+                          updateSelectedCard((c) => {
+                            const arr = [...(c.funnelStages || [])]
+                            ;[arr[idx], arr[idx + 1]] = [arr[idx + 1], arr[idx]]
+                            return { ...c, funnelStages: arr }
+                          })
+                        }
+                        className="text-[#718096] hover:text-[#0095D4] disabled:opacity-30"
+                      >
+                        <ArrowDown className="size-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          updateSelectedCard((c) => ({
+                            ...c,
+                            funnelStages: (c.funnelStages || []).filter((_, i) => i !== idx),
+                          }))
+                        }
+                        className="text-[#718096] hover:text-rose-600"
+                      >
+                        <X className="size-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
 
           <label className="inline-flex items-center gap-1.5 text-[11px] text-[#718096] cursor-pointer">
@@ -926,6 +1100,102 @@ export default function ExploreWorkspace() {
                 className="rounded-md bg-[#0095D4] text-white px-3 py-1.5 font-semibold disabled:opacity-50"
               >
                 {addToDashboardMut.isPending ? 'Adding...' : 'Add to Dashboard'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Field Prompt Modal when clicking a chart that needs more fields */}
+      {promptChartDef && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h3 className="text-sm font-semibold">Pick fields for {promptChartDef.name}</h3>
+              <button type="button" onClick={() => setPromptChartDef(null)} className="text-[#718096] hover:text-[#172033]">
+                <X className="size-4" />
+              </button>
+            </div>
+            <p className="text-[11px] text-[#718096]">{promptChartDef.description}</p>
+
+            {promptChartDef.minDims >= 1 && (
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-[#718096]">
+                  Primary Dimension {promptChartDef.requiresGeo ? '(Region / County)' : ''}
+                </label>
+                <select
+                  value={promptDim}
+                  onChange={(e) => setPromptDim(e.target.value)}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  <option value="">Select dimension...</option>
+                  {activeDimensions.map((d) => (
+                    <option key={d.key} value={d.key}>{d.label}</option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            {promptChartDef.minDims >= 2 && (
+              <div className="space-y-1">
+                <label className="block text-[11px] font-medium text-[#718096]">2nd Dimension (Breakdown)</label>
+                <select
+                  value={promptBreakdown}
+                  onChange={(e) => setPromptBreakdown(e.target.value)}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  <option value="">Select 2nd dimension...</option>
+                  {activeDimensions
+                    .filter((d) => d.key !== promptDim)
+                    .map((d) => (
+                      <option key={d.key} value={d.key}>{d.label}</option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {promptMeasures.map((m, idx) => (
+              <div key={idx} className="space-y-1">
+                <label className="block text-[11px] font-medium text-[#718096]">Measure {idx + 1}</label>
+                <select
+                  value={m.field}
+                  onChange={(e) => {
+                    const f = activeMeasureFields.find((x) => x.key === e.target.value)
+                    if (!f) return
+                    const next = [...promptMeasures]
+                    next[idx] = { field: f.key, agg: f.defaultAgg, label: cleanMeasureLabel(f.label, f.defaultAgg) }
+                    setPromptMeasures(next)
+                  }}
+                  className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                >
+                  {activeMeasureFields.map((f) => (
+                    <option key={f.key} value={f.key}>{f.label}</option>
+                  ))}
+                </select>
+              </div>
+            ))}
+
+            <div className="flex justify-end gap-2 pt-1">
+              <button type="button" onClick={() => setPromptChartDef(null)} className="rounded-md border px-3 py-1.5">
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const effDim = promptChartDef.maxDims === 0 ? '' : promptDim
+                  const effBreak = promptChartDef.maxDims >= 2 ? promptBreakdown : ''
+                  updateSelectedCard((c) => ({
+                    ...c,
+                    chartType: promptChartDef.id,
+                    dimension: effDim || c.dimension,
+                    breakdownDim: effBreak,
+                    measures: promptMeasures.slice(0, promptChartDef.maxMeasures),
+                  }))
+                  setPromptChartDef(null)
+                }}
+                className="rounded-md bg-[#0095D4] text-white px-3 py-1.5 font-semibold"
+              >
+                Apply & Switch to {promptChartDef.name}
               </button>
             </div>
           </div>

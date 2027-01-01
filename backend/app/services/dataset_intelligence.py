@@ -732,39 +732,19 @@ def build_parameterised_dataset_sql(allowed_columns: set[str], spec: dict[str, A
             raise ValueError(f"Column '{col}' is not in the dataset's whitelisted schema")
         return col.replace("'", "''")
 
+    query_mode = (spec.get("query_mode") or "standard").lower()
+    bins = max(3, min(int(spec.get("bins") or 10), 50))
+    group_level = spec.get("group_level")
     dims = [_safe_col(d) for d in (spec.get("dimensions") or []) if d][:2]
+    if query_mode == "scatter" and group_level and group_level != "row":
+        dims = [_safe_col(group_level)]
+    elif query_mode == "scatter" and group_level == "row":
+        dims = []
     measures = spec.get("measures") or [{"column": "*", "aggregation": "count", "alias": "row_count"}]
     filters = spec.get("filters") or []
     date_grain = (spec.get("date_grain") or "month").lower()
     if date_grain not in ("day", "week", "month", "quarter", "year"):
         date_grain = "month"
-
-    select_parts: list[str] = []
-    group_parts: list[str] = []
-    for i, d in enumerate(dims):
-        alias = d
-        if any(h in d.lower() for h in _DATE_HINTS):
-            expr = f"DATE_TRUNC('{date_grain}', (normalized_payload->>'{d}')::timestamptz)"
-        else:
-            expr = f"normalized_payload->>'{d}'"
-        select_parts.append(f"{expr} AS \"{alias}\"")
-        group_parts.append(expr)
-
-    agg_map = {"sum": "SUM", "avg": "AVG", "count": "COUNT", "distinct_count": "COUNT(DISTINCT ", "min": "MIN", "max": "MAX"}
-    for m in measures:
-        col = m.get("column") or "*"
-        agg = (m.get("aggregation") or "count").lower()
-        alias = re.sub(r"[^a-zA-Z0-9_]", "_", str(m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")))
-        if col == "*":
-            select_parts.append(f"COUNT(*) AS \"{alias}\"")
-        else:
-            sc = _safe_col(col)
-            if agg == "distinct_count":
-                select_parts.append(f"COUNT(DISTINCT normalized_payload->>'{sc}') AS \"{alias}\"")
-            elif agg in agg_map:
-                select_parts.append(f"{agg_map[agg]}(NULLIF(normalized_payload->>'{sc}', '')::numeric) AS \"{alias}\"")
-            else:
-                select_parts.append(f"COUNT(normalized_payload->>'{sc}') AS \"{alias}\"")
 
     where_parts: list[str] = []
     params: dict[str, Any] = {}
@@ -793,12 +773,65 @@ def build_parameterised_dataset_sql(allowed_columns: set[str], spec: dict[str, A
             where_parts.append(f"normalized_payload->>'{sc}' = :{p_name}")
             params[p_name] = str(f.get("value", ""))
 
-    sql = f"SELECT {', '.join(select_parts)} FROM tenant_records"
-    if where_parts:
-        sql += f" WHERE {' AND '.join(where_parts)}"
+    where_clause = f" WHERE {' AND '.join(where_parts)}" if where_parts else ""
+    limit = max(1, min(int(spec.get("limit") or 100), 500))
+
+    if query_mode == "histogram" and measures and measures[0].get("column") and measures[0].get("column") != "*":
+        sc = _safe_col(measures[0]["column"])
+        sql = (
+            f"WITH stats AS (SELECT MIN((NULLIF(normalized_payload->>'{sc}', '')::numeric)) AS min_v, "
+            f"MAX((NULLIF(normalized_payload->>'{sc}', '')::numeric)) AS max_v FROM tenant_records{where_clause}), "
+            f"binned AS (SELECT WIDTH_BUCKET((NULLIF(normalized_payload->>'{sc}', '')::numeric), stats.min_v, stats.max_v + 0.0001, {bins}) AS bin_idx, "
+            f"COUNT(*) AS count FROM tenant_records, stats{where_clause} GROUP BY bin_idx) "
+            f"SELECT bin_idx, count FROM binned ORDER BY bin_idx LIMIT {bins + 2}"
+        )
+        return {"sql": sql, "params": params}
+
+    if query_mode == "scatter" and not dims:
+        raw_cols = []
+        for m in measures:
+            col = m.get("column") or "*"
+            if col != "*":
+                sc = _safe_col(col)
+                alias = re.sub(r"[^a-zA-Z0-9_]", "_", str(m.get("alias") or col))
+                raw_cols.append(f"NULLIF(normalized_payload->>'{sc}', '')::numeric AS \"{alias}\"")
+        if not raw_cols:
+            raw_cols.append("1 AS \"row_count\"")
+        sql = f"SELECT {', '.join(raw_cols)} FROM tenant_records{where_clause} LIMIT {limit}"
+        return {"sql": sql, "params": params}
+
+    select_parts: list[str] = []
+    group_parts: list[str] = []
+    for i, d in enumerate(dims):
+        alias = d
+        if any(h in d.lower() for h in _DATE_HINTS):
+            expr = f"DATE_TRUNC('{date_grain}', (normalized_payload->>'{d}')::timestamptz)"
+        else:
+            expr = f"normalized_payload->>'{d}'"
+        select_parts.append(f"{expr} AS \"{alias}\"")
+        group_parts.append(expr)
+
+    agg_map = {"sum": "SUM", "avg": "AVG", "count": "COUNT", "distinct_count": "COUNT(DISTINCT ", "min": "MIN", "max": "MAX"}
+    for m in measures:
+        col = m.get("column") or "*"
+        agg = (m.get("aggregation") or "count").lower()
+        alias = re.sub(r"[^a-zA-Z0-9_]", "_", str(m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")))
+        if col == "*":
+            select_parts.append(f"COUNT(*) AS \"{alias}\"")
+        else:
+            sc = _safe_col(col)
+            if agg == "distinct_count":
+                select_parts.append(f"COUNT(DISTINCT normalized_payload->>'{sc}') AS \"{alias}\"")
+            elif agg == "median":
+                select_parts.append(f"PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY NULLIF(normalized_payload->>'{sc}', '')::numeric) AS \"{alias}\"")
+            elif agg in agg_map:
+                select_parts.append(f"{agg_map[agg]}(NULLIF(normalized_payload->>'{sc}', '')::numeric) AS \"{alias}\"")
+            else:
+                select_parts.append(f"COUNT(normalized_payload->>'{sc}') AS \"{alias}\"")
+
+    sql = f"SELECT {', '.join(select_parts)} FROM tenant_records{where_clause}"
     if group_parts:
         sql += f" GROUP BY {', '.join(group_parts)}"
-    limit = max(1, min(int(spec.get("limit") or 100), 500))
     sql += f" LIMIT {limit}"
     return {"sql": sql, "params": params}
 
@@ -819,6 +852,9 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any],
     sort_by = spec.get("sort_by")
     sort_dir = (spec.get("sort_dir") or "desc").lower()
     limit = max(1, min(int(spec.get("limit") or 100), 500))
+    query_mode = (spec.get("query_mode") or "standard").lower()
+    bins = max(3, min(int(spec.get("bins") or 10), 50))
+    group_level = spec.get("group_level")
 
     filtered = [
         r for r in raw_dicts
@@ -872,6 +908,190 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any],
                 if tot_gross > 0:
                     return round((tot_disc / tot_gross) * 100.0, 2)
         return _aggregate_values([gr.get(col) for gr in grp_rows], agg)
+
+    generated_sql_info = None
+    if allowed_columns:
+        try:
+            generated_sql_info = build_parameterised_dataset_sql(allowed_columns, spec)
+        except ValueError:
+            generated_sql_info = None
+
+    if query_mode == "histogram" and measures:
+        col = measures[0].get("column") or "*"
+        vals = [n for n in (_try_parse_number(r.get(col)) for r in filtered) if n is not None] if col != "*" else []
+        hist_rows: list[dict[str, Any]] = []
+        if vals:
+            mn, mx = min(vals), max(vals)
+            if mn == mx:
+                hist_rows.append({"bin_label": f"{round(mn, 2)}", "bin_start": round(mn, 2), "bin_end": round(mx, 2), "count": len(vals), "pct": 100.0})
+            else:
+                width = (mx - mn) / bins
+                counts = [0] * bins
+                for v in vals:
+                    idx_b = min(bins - 1, max(0, int((v - mn) / width)))
+                    counts[idx_b] += 1
+                total_v = len(vals)
+                for b in range(bins):
+                    b_start = mn + b * width
+                    b_end = mn + (b + 1) * width
+                    hist_rows.append({
+                        "bin_label": f"{round(b_start, 1):g}–{round(b_end, 1):g}",
+                        "bin_start": round(b_start, 2),
+                        "bin_end": round(b_end, 2),
+                        "count": counts[b],
+                        "pct": round((counts[b] / total_v) * 100.0, 2),
+                    })
+        return {
+            "columns": ["bin_label", "count", "pct"],
+            "rows": hist_rows,
+            "total_groups": len(hist_rows),
+            "filtered_row_count": len(filtered),
+            "comparison": None,
+            "generated_sql": generated_sql_info,
+            "execution_ms": max(1, int((time.perf_counter() - t0) * 1000)),
+        }
+
+    if query_mode == "boxplot" and measures:
+        col = measures[0].get("column") or "*"
+        dim_name = dimensions[0] if dimensions else "group"
+        box_groups = groups if dimensions else {("All",): filtered}
+        box_rows: list[dict[str, Any]] = []
+
+        def _quantile(sorted_vals: list[float], q: float) -> float:
+            if not sorted_vals:
+                return 0.0
+            pos = (len(sorted_vals) - 1) * q
+            lo = int(math.floor(pos))
+            hi = int(math.ceil(pos))
+            if lo == hi:
+                return sorted_vals[lo]
+            return sorted_vals[lo] + (sorted_vals[hi] - sorted_vals[lo]) * (pos - lo)
+
+        for key_tuple, grp_rows in box_groups.items():
+            nums = sorted(n for n in (_try_parse_number(gr.get(col)) for gr in grp_rows) if n is not None) if col != "*" else []
+            if not nums:
+                continue
+            q1 = _quantile(nums, 0.25)
+            med = _quantile(nums, 0.50)
+            q3 = _quantile(nums, 0.75)
+            iqr = q3 - q1
+            low_fence = q1 - 1.5 * iqr
+            high_fence = q3 + 1.5 * iqr
+            inliers = [x for x in nums if low_fence <= x <= high_fence]
+            outliers = [round(x, 2) for x in nums if x < low_fence or x > high_fence]
+            box_rows.append({
+                dim_name: key_tuple[0],
+                "min": round(nums[0], 2),
+                "whisker_low": round(inliers[0] if inliers else nums[0], 2),
+                "q1": round(q1, 2),
+                "median": round(med, 2),
+                "q3": round(q3, 2),
+                "whisker_high": round(inliers[-1] if inliers else nums[-1], 2),
+                "max": round(nums[-1], 2),
+                "outliers": outliers[:20],
+                "outlier_count": len(outliers),
+                "count": len(nums),
+            })
+        box_rows.sort(key=lambda x: float(x.get("median") or 0), reverse=(sort_dir == "desc"))
+        if top_n and isinstance(top_n, int) and top_n > 0:
+            box_rows = box_rows[:top_n]
+        return {
+            "columns": [dim_name, "min", "q1", "median", "q3", "max", "outlier_count", "count"],
+            "rows": box_rows[:limit],
+            "total_groups": len(box_rows),
+            "filtered_row_count": len(filtered),
+            "comparison": None,
+            "generated_sql": generated_sql_info,
+            "execution_ms": max(1, int((time.perf_counter() - t0) * 1000)),
+        }
+
+    if query_mode == "scatter" and measures:
+        eff_dim = group_level if (group_level and group_level != "row") else (dimensions[0] if (group_level != "row" and dimensions) else None)
+        scatter_rows: list[dict[str, Any]] = []
+        total_pts = 0
+        sample_cap = min(limit, 300)
+        if eff_dim:
+            sc_groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+            for r in filtered:
+                val = r.get(eff_dim)
+                lbl = "(Blank)" if val is None or str(val).strip() == "" else str(val)
+                sc_groups[lbl].append(r)
+            for lbl, grp_rows in sc_groups.items():
+                row_out: dict[str, Any] = {eff_dim: lbl}
+                for m in measures:
+                    alias = m.get("alias") or (f"{m.get('aggregation', 'sum')}_{m.get('column', '*')}")
+                    row_out[alias] = _compute_measure(grp_rows, m)
+                scatter_rows.append(row_out)
+            total_pts = len(scatter_rows)
+            first_a = measures[0].get("alias") or "m_0"
+            scatter_rows.sort(key=lambda x: float(x.get(first_a) or 0), reverse=True)
+            scatter_rows = scatter_rows[:sample_cap]
+        else:
+            total_pts = len(filtered)
+            step = max(1, len(filtered) // sample_cap) if len(filtered) > sample_cap else 1
+            sampled_recs = filtered[::step][:sample_cap]
+            for idx_r, r in enumerate(sampled_recs):
+                row_out = {"_row": f"Row {idx_r + 1}"}
+                for m in measures:
+                    col = m.get("column") or "*"
+                    alias = m.get("alias") or col
+                    row_out[alias] = 1 if col == "*" else (_try_parse_number(r.get(col)) or 0.0)
+                scatter_rows.append(row_out)
+        return {
+            "columns": ([eff_dim] if eff_dim else ["_row"]) + [m.get("alias") or "m_0" for m in measures],
+            "rows": scatter_rows,
+            "total_groups": total_pts,
+            "sampled": total_pts > len(scatter_rows),
+            "sample_limit": sample_cap,
+            "filtered_row_count": len(filtered),
+            "comparison": None,
+            "generated_sql": generated_sql_info,
+            "execution_ms": max(1, int((time.perf_counter() - t0) * 1000)),
+        }
+
+    pivot_payload: dict[str, Any] | None = None
+    if query_mode == "pivot" and len(dimensions) >= 2:
+        row_dim, col_dim = dimensions[0], dimensions[1]
+        row_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        col_buckets: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        for key_tuple, grp_rows in groups.items():
+            row_buckets[key_tuple[0]].extend(grp_rows)
+            col_buckets[key_tuple[1]].extend(grp_rows)
+        row_keys = sorted(row_buckets.keys())
+        col_keys = sorted(col_buckets.keys())
+        cells: dict[str, dict[str, dict[str, Any]]] = {}
+        row_totals: dict[str, dict[str, Any]] = {}
+        col_totals: dict[str, dict[str, Any]] = {}
+        grand_total: dict[str, Any] = {}
+
+        def _measure_dict(grp_rows: list[dict[str, Any]]) -> dict[str, Any]:
+            out: dict[str, Any] = {}
+            for m in measures:
+                col = m.get("column") or "*"
+                agg = m.get("aggregation") or "count"
+                alias = m.get("alias") or (f"{agg}_{col}" if col != "*" else "row_count")
+                out[alias] = _compute_measure(grp_rows, m)
+            return out
+
+        for rk in row_keys:
+            cells[rk] = {}
+            row_totals[rk] = _measure_dict(row_buckets[rk])
+            for ck in col_keys:
+                grp = groups.get((rk, ck), [])
+                cells[rk][ck] = _measure_dict(grp) if grp else {}
+        for ck in col_keys:
+            col_totals[ck] = _measure_dict(col_buckets[ck])
+        grand_total = _measure_dict(filtered)
+        pivot_payload = {
+            "row_dim": row_dim,
+            "col_dim": col_dim,
+            "row_keys": row_keys,
+            "col_keys": col_keys,
+            "cells": cells,
+            "row_totals": row_totals,
+            "col_totals": col_totals,
+            "grand_total": grand_total,
+        }
 
     result_rows: list[dict[str, Any]] = []
     for key_tuple, grp_rows in groups.items():
@@ -944,6 +1164,7 @@ def execute_dataset_query(raw_dicts: list[dict[str, Any]], spec: dict[str, Any],
         "total_groups": len(result_rows),
         "filtered_row_count": len(filtered),
         "comparison": comparison,
+        "pivot": pivot_payload,
         "generated_sql": generated_sql_info,
         "execution_ms": max(1, int((time.perf_counter() - t0) * 1000)),
     }

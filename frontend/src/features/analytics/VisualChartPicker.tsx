@@ -14,6 +14,7 @@ import {
 import {
   CHART_GROUPS,
   CHART_REGISTRY,
+  type ChartDefinition,
   type ChartGroup,
   type ChartTypeId,
   type FieldSelectionContext,
@@ -34,10 +35,12 @@ const GROUP_ICONS: Record<ChartGroup, typeof BarChart3> = {
 export function VisualChartPicker({
   value,
   onChange,
+  onPromptFields,
   context,
 }: {
   value: ChartTypeId
   onChange: (id: ChartTypeId) => void
+  onPromptFields?: (def: ChartDefinition) => void
   context: FieldSelectionContext
 }) {
   const [open, setOpen] = useState(false)
@@ -85,28 +88,34 @@ export function VisualChartPicker({
                       <button
                         key={item.id}
                         type="button"
-                        disabled={!elig.eligible}
                         title={elig.reason || item.description}
                         onClick={() => {
-                          onChange(item.id)
-                          setOpen(false)
+                          if (elig.eligible) {
+                            onChange(item.id)
+                            setOpen(false)
+                          } else if (onPromptFields) {
+                            onPromptFields(item)
+                            setOpen(false)
+                          }
                         }}
                         className={`rounded-md border p-2 text-left transition ${
                           selected
                             ? 'border-[#0095D4] bg-[#0095D4]/10 text-[#0095D4]'
                             : elig.eligible
                               ? 'border-[#E7ECF2] dark:border-white/10 hover:border-[#0095D4]/50 text-[#172033] dark:text-white'
-                              : 'border-[#E7ECF2]/60 dark:border-white/5 opacity-45 cursor-not-allowed text-[#718096]'
+                              : 'border-dashed border-[#E7ECF2] dark:border-white/15 opacity-75 hover:opacity-100 hover:border-[#0095D4]/60 text-[#718096]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-[11px] font-semibold truncate">{item.name}</span>
-                          {item.phase > 1 && (
-                            <span className="text-[9px] rounded bg-slate-100 dark:bg-white/10 px-1">P{item.phase}</span>
+                          {!elig.eligible && (
+                            <span className="text-[9px] rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 px-1 shrink-0">
+                              + Fields
+                            </span>
                           )}
                         </div>
                         <p className="text-[10px] text-[#718096] truncate mt-0.5">
-                          {elig.eligible ? item.description : elig.reason}
+                          {elig.eligible ? item.description : `${elig.reason} — click to pick`}
                         </p>
                       </button>
                     )

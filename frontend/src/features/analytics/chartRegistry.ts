@@ -283,66 +283,83 @@ export const CHART_REGISTRY: ChartDefinition[] = [
       measureCount < 1 ? { eligible: false, reason: 'Table needs at least 1 measure' } : { eligible: true },
   },
 
-  // Phase 2
+  // Part of Whole
   {
     id: 'PIE',
     name: 'Pie',
     group: 'Part of Whole',
     phase: 2,
-    description: 'Share of total (Phase 2)',
+    description: 'Share of total across categories',
     minDims: 1,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: ({ dimCount }) => (dimCount < 1 ? { eligible: false, reason: 'Pie needs 1 dimension' } : { eligible: false, reason: 'Coming in Phase 2' }),
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 1
+        ? { eligible: false, reason: 'Pie needs 1 dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Pie needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'DONUT',
     name: 'Donut',
     group: 'Part of Whole',
     phase: 2,
-    description: 'Ring share chart (Phase 2)',
+    description: 'Ring share chart with center total',
     minDims: 1,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: ({ dimCount }) => (dimCount < 1 ? { eligible: false, reason: 'Donut needs 1 dimension' } : { eligible: false, reason: 'Coming in Phase 2' }),
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 1
+        ? { eligible: false, reason: 'Donut needs 1 dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Donut needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'TREEMAP',
     name: 'Treemap',
     group: 'Part of Whole',
     phase: 2,
-    description: 'Hierarchical area blocks (Phase 2)',
+    description: 'Proportional area blocks',
     minDims: 1,
     maxDims: 2,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 2' }),
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 1
+        ? { eligible: false, reason: 'Treemap needs at least 1 dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Treemap needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'HISTOGRAM',
     name: 'Histogram',
     group: 'Distribution',
     phase: 2,
-    description: 'Value frequency bins (Phase 2)',
+    description: 'Value frequency distribution bins',
     minDims: 0,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 2' }),
+    checkEligibility: ({ measureCount }) =>
+      measureCount < 1 ? { eligible: false, reason: 'Histogram needs 1 numeric measure' } : { eligible: true },
   },
   {
     id: 'BOX_PLOT',
     name: 'Box Plot',
     group: 'Distribution',
     phase: 2,
-    description: 'Quartile & outlier spread (Phase 2)',
-    minDims: 1,
+    description: 'Min, Q1, median, Q3, max & outliers',
+    minDims: 0,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 2' }),
+    checkEligibility: ({ measureCount }) =>
+      measureCount < 1 ? { eligible: false, reason: 'Box Plot needs 1 numeric measure' } : { eligible: true },
   },
   {
     id: 'SCATTER',
@@ -355,112 +372,164 @@ export const CHART_REGISTRY: ChartDefinition[] = [
     minMeasures: 2,
     maxMeasures: 2,
     checkEligibility: ({ measureCount }) =>
-      measureCount < 2 ? { eligible: false, reason: 'Scatter needs 2 measures' } : { eligible: false, reason: 'Coming in Phase 2' },
+      measureCount < 2 ? { eligible: false, reason: 'Scatter needs 2 measures' } : { eligible: true },
   },
   {
     id: 'BUBBLE',
     name: 'Bubble',
     group: 'Relationship',
     phase: 2,
-    description: '3-measure correlation (Phase 2)',
+    description: '3-measure correlation with bubble size',
     minDims: 0,
     maxDims: 1,
     minMeasures: 3,
     maxMeasures: 3,
     checkEligibility: ({ measureCount }) =>
-      measureCount < 3 ? { eligible: false, reason: 'Bubble needs 3 measures' } : { eligible: false, reason: 'Coming in Phase 2' },
+      measureCount < 3 ? { eligible: false, reason: 'Bubble needs 3 measures' } : { eligible: true },
   },
   {
     id: 'HEATMAP',
     name: 'Heatmap',
     group: 'Relationship',
     phase: 2,
-    description: '2-dimension matrix intensity (Phase 2)',
+    description: '2-dimension matrix intensity',
     minDims: 2,
     maxDims: 2,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: ({ dimCount }) =>
-      dimCount < 2 ? { eligible: false, reason: 'Heatmap needs 2 dimensions' } : { eligible: false, reason: 'Coming in Phase 2' },
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 2
+        ? { eligible: false, reason: 'Heatmap needs 2 dimensions' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Heatmap needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'PIVOT',
     name: 'Pivot Table',
     group: 'Tabular',
     phase: 2,
-    description: 'Cross-tab with subtotals (Phase 2)',
+    description: 'Cross-tab with subtotals & grand total',
     minDims: 2,
     maxDims: 2,
     minMeasures: 1,
     maxMeasures: 4,
-    checkEligibility: ({ dimCount }) =>
-      dimCount < 2 ? { eligible: false, reason: 'Pivot needs 2 dimensions' } : { eligible: false, reason: 'Coming in Phase 2' },
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 2
+        ? { eligible: false, reason: 'Pivot needs 2 dimensions' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Pivot needs at least 1 measure' }
+          : { eligible: true },
   },
 
-  // Phase 3
+  // Single Value & Process & Geographic
   {
     id: 'GAUGE',
     name: 'Gauge',
     group: 'Single Value',
     phase: 3,
-    description: 'Progress against target (Phase 3)',
+    description: 'Progress against saved target',
     minDims: 0,
     maxDims: 0,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 3' }),
+    checkEligibility: ({ measureCount }) =>
+      measureCount < 1 ? { eligible: false, reason: 'Gauge needs 1 measure' } : { eligible: true },
   },
   {
     id: 'BULLET',
     name: 'Bullet',
     group: 'Single Value',
     phase: 3,
-    description: 'Actual vs target range (Phase 3)',
+    description: 'Actual vs target & qualitative bands',
     minDims: 0,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 3' }),
+    checkEligibility: ({ measureCount }) =>
+      measureCount < 1 ? { eligible: false, reason: 'Bullet needs 1 measure' } : { eligible: true },
   },
   {
     id: 'FUNNEL',
     name: 'Funnel',
     group: 'Process & Change',
     phase: 3,
-    description: 'Stage conversion drop-off (Phase 3)',
+    description: 'Ordered stage conversion drop-off',
     minDims: 1,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 3' }),
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 1
+        ? { eligible: false, reason: 'Funnel needs 1 dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Funnel needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'WATERFALL',
     name: 'Waterfall',
     group: 'Process & Change',
     phase: 3,
-    description: 'Positive/negative bridge (Phase 3)',
+    description: 'Positive/negative bridge to total',
     minDims: 1,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
-    checkEligibility: () => ({ eligible: false, reason: 'Coming in Phase 3' }),
+    checkEligibility: ({ dimCount, measureCount }) =>
+      dimCount < 1
+        ? { eligible: false, reason: 'Waterfall needs 1 dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Waterfall needs 1 measure' }
+          : { eligible: true },
   },
   {
     id: 'KENYA_MAP',
     name: 'Kenya Bubble Map',
     group: 'Geographic',
     phase: 3,
-    description: 'Regional bubbles across Kenya (Phase 3)',
+    description: 'Regional bubbles across Kenya',
     minDims: 1,
     maxDims: 1,
     minMeasures: 1,
     maxMeasures: 1,
     requiresGeo: true,
-    checkEligibility: ({ hasGeoDim }) =>
-      !hasGeoDim ? { eligible: false, reason: 'Map needs a region/county dimension' } : { eligible: false, reason: 'Coming in Phase 3' },
+    checkEligibility: ({ hasGeoDim, measureCount }) =>
+      !hasGeoDim
+        ? { eligible: false, reason: 'Map needs a region/county dimension' }
+        : measureCount < 1
+          ? { eligible: false, reason: 'Map needs 1 measure' }
+          : { eligible: true },
   },
 ]
+
+export const KENYA_REGION_COORDS: Record<string, { lat: number; lng: number; label: string }> = {
+  nairobi: { lat: -1.2864, lng: 36.8172, label: 'Nairobi' },
+  mombasa: { lat: -4.0435, lng: 39.6682, label: 'Mombasa' },
+  kisumu: { lat: -0.0917, lng: 34.768, label: 'Kisumu' },
+  nakuru: { lat: -0.3031, lng: 36.08, label: 'Nakuru' },
+  eldoret: { lat: 0.5143, lng: 35.2698, label: 'Eldoret' },
+  nyeri: { lat: -0.4197, lng: 36.9553, label: 'Nyeri' },
+  thika: { lat: -1.0332, lng: 37.0693, label: 'Thika' },
+  kiambu: { lat: -1.1714, lng: 36.8356, label: 'Kiambu' },
+  machakos: { lat: -1.5177, lng: 37.2634, label: 'Machakos' },
+  meru: { lat: 0.0463, lng: 37.6559, label: 'Meru' },
+  kakamega: { lat: 0.2827, lng: 34.7519, label: 'Kakamega' },
+  kisii: { lat: -0.6817, lng: 34.7667, label: 'Kisii' },
+  naivasha: { lat: -0.7172, lng: 36.431, label: 'Naivasha' },
+  malindi: { lat: -3.2192, lng: 40.1169, label: 'Malindi' },
+  kitale: { lat: 1.0157, lng: 35.0062, label: 'Kitale' },
+  nanyuki: { lat: 0.0167, lng: 37.0667, label: 'Nanyuki' },
+  kericho: { lat: -0.3677, lng: 35.2831, label: 'Kericho' },
+  embu: { lat: -0.5311, lng: 37.4506, label: 'Embu' },
+  kilifi: { lat: -3.6305, lng: 39.8499, label: 'Kilifi' },
+  bungoma: { lat: 0.5635, lng: 34.5606, label: 'Bungoma' },
+  garissa: { lat: -0.4532, lng: 39.646, label: 'Garissa' },
+  narok: { lat: -1.0875, lng: 35.8771, label: 'Narok' },
+  voi: { lat: -3.3961, lng: 38.5561, label: 'Voi' },
+  lamu: { lat: -2.2717, lng: 40.902, label: 'Lamu' },
+  isiolo: { lat: 0.3556, lng: 37.5833, label: 'Isiolo' },
+}
 
 export function suggestDefaultChart(ctx: FieldSelectionContext): ChartTypeId {
   if (ctx.dimCount === 0 && ctx.measureCount >= 1) return 'KPI'
