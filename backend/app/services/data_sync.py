@@ -51,6 +51,15 @@ def _safe_decimal(val: Any) -> Decimal | None:
         return None
 
 
+def _first_decimal(p: dict[str, Any], *keys: str) -> Decimal | None:
+    for k in keys:
+        if k in p and p[k] is not None and str(p[k]).strip() != "":
+            val = _safe_decimal(p[k])
+            if val is not None:
+                return val
+    return None
+
+
 def extract_record_financials(rec: IngestedRecord) -> dict[str, Any]:
     """Governed single source of truth for extracting financial & commercial values from an IngestedRecord.
 
@@ -64,11 +73,13 @@ def extract_record_financials(rec: IngestedRecord) -> dict[str, Any]:
     is_excluded = status_low in EXCLUDED_ORDER_STATUSES
     is_pending = status_low in PENDING_ORDER_STATUSES
 
-    gross_sales = _safe_decimal(p.get("gross_sales"))
-    net_order_value = _safe_decimal(p.get("net_order_value"))
-    recognized_rev = _safe_decimal(p.get("recognized_revenue"))
-    total_cost = _safe_decimal(p.get("total_cost_kes") if p.get("total_cost_kes") is not None else p.get("total_cost"))
-    gross_profit = _safe_decimal(p.get("gross_profit"))
+    gross_sales = _first_decimal(p, "gross_sales", "gross_sales_kes", "gross_sales_usd", "gross_amount")
+    net_order_value = _first_decimal(p, "net_order_value", "net_order_value_kes", "net_sales", "net_amount")
+    recognized_rev = _first_decimal(p, "recognized_revenue", "recognized_revenue_kes", "recognized_revenue_usd")
+    total_cost = _first_decimal(p, "total_cost_kes", "total_cost", "cogs")
+    gross_profit = _first_decimal(p, "gross_profit", "gross_profit_kes")
+    discount_amt = _first_decimal(p, "discount_kes", "discount_amount", "discount")
+    quantity = _first_decimal(p, "quantity", "qty", "units_sold")
     rec_amt = _safe_decimal(rec.amount)
 
     # Determine governed primary revenue/expense contribution
@@ -100,6 +111,8 @@ def extract_record_financials(rec: IngestedRecord) -> dict[str, Any]:
         "recognized_revenue": recognized_rev,
         "total_cost": total_cost,
         "gross_profit": gross_profit,
+        "discount_amount": discount_amt,
+        "quantity": quantity,
         "product": str(p.get("product") or p.get("product_name") or "").strip() or None,
         "category": str(p.get("category") or rec.category or "General").strip(),
         "region": str(p.get("region") or p.get("country") or p.get("location") or "").strip() or None,

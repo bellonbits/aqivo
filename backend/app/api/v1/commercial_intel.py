@@ -13,7 +13,7 @@ router = APIRouter(prefix="/commercial", tags=["Commercial Intelligence"])
 
 @router.get("/sales")
 def get_sales_intelligence(
-    days: int = Query(default=90, ge=7, le=730),
+    days: int = Query(default=0, ge=0, le=3650),
     branch_id: uuid.UUID | None = None,
     ctx: TenantContext = Depends(require("finance:read")),
     db: Session = Depends(get_db),
@@ -23,7 +23,7 @@ def get_sales_intelligence(
 
 @router.get("/expenses")
 def get_expense_intelligence(
-    days: int = Query(default=90, ge=7, le=730),
+    days: int = Query(default=0, ge=0, le=3650),
     branch_id: uuid.UUID | None = None,
     department_id: uuid.UUID | None = None,
     ctx: TenantContext = Depends(require("finance:read")),

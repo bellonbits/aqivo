@@ -1289,6 +1289,23 @@ def get_executive_overview(
             "dashboards": dashboards_count,
             "sources": len(sources),
         },
+        "diagnostics": {
+            "total_persisted_records": len(records),
+            "period_records": len(curr_recs),
+            "null_amount_records": sum(1 for r in records if r.amount is None),
+            "currencies": sorted({r.currency for r in records if r.currency}),
+            "record_types": sorted({r.record_type for r in records if r.record_type}),
+            "date_range": {
+                "min": min((r.occurred_at.date().isoformat() for r in records if r.occurred_at), default=None),
+                "max": max((r.occurred_at.date().isoformat() for r in records if r.occurred_at), default=None),
+            },
+            "financial_fields_detected": sorted({
+                k
+                for r in records[:50]
+                for k in (r.normalized_payload or {}).keys()
+                if any(h in k.lower() for h in ("sales", "revenue", "profit", "cost", "discount", "price", "amount"))
+            }),
+        },
         "series": series,
         "top_categories": top_categories,
         "budget_summary": {

@@ -78,6 +78,8 @@ export default function AnalyticsOverview() {
   }, [sections])
   const [typeFilter, setTypeFilter] = useState('ALL')
   const [search, setSearch] = useState('')
+  const [displayMeasure, setDisplayMeasure] = useState<'auto' | 'recognized_revenue' | 'net_order_value' | 'gross_sales' | 'gross_profit' | 'amount'>('auto')
+  const [diagOpen, setDiagOpen] = useState(false)
 
   const baseCurrency = business?.currency ?? 'KES'
   const firstName = (me?.user.full_name || 'Partner').split(' ')[0]
@@ -154,11 +156,15 @@ export default function AnalyticsOverview() {
       const r = Number(exec.kpis.total_revenue?.current ?? 0)
       const e = Number(exec.kpis.total_expenses?.current ?? 0)
       const n = Number(exec.kpis.net_profit?.current ?? r - e)
-      const c = (exec.series || []).map((pt: any) => ({
-        month: String(pt.date || '').slice(0, 7),
-        revenue: Number(pt.revenue || 0),
-        expense: Number(pt.expenses || 0),
-      }))
+      const monthlyMap = new Map<string, { month: string; revenue: number; expense: number }>()
+      for (const pt of exec.series || []) {
+        const mKey = String(pt.date || '').slice(0, 7) || 'Unknown'
+        const cur = monthlyMap.get(mKey) || { month: mKey, revenue: 0, expense: 0 }
+        cur.revenue += Number(pt.revenue || 0)
+        cur.expense += Number(pt.expenses || 0)
+        monthlyMap.set(mKey, cur)
+      }
+      const c = Array.from(monthlyMap.values()).sort((a, b) => a.month.localeCompare(b.month))
       return { revenue: r, expenses: e, net: n, chart: c }
     }
     let revenue = 0
@@ -316,6 +322,61 @@ export default function AnalyticsOverview() {
           status={failedJobs > 0 ? 'negative' : 'positive'}
         />
       </div>
+      )}
+
+      {/* Sales & Commercial Governed KPI Strip (shown when order/sales datasets exist) */}
+      {(exec?.commercial?.total_orders > 0 || exec?.kpis?.gross_sales?.current > 0) && (
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <MetricCard
+            label="Gross Sales"
+            value={money(exec?.kpis?.gross_sales?.current ?? 0, baseCurrency)}
+            comparison="Before discounts (active orders)"
+          />
+          <MetricCard
+            label="Net Order Value"
+            value={money(exec?.kpis?.net_order_value?.current ?? 0, baseCurrency)}
+            comparison="After discounts"
+          />
+          <MetricCard
+            label="Gross Profit"
+            value={money(exec?.kpis?.gross_profit?.current ?? 0, baseCurrency)}
+            comparison={`Avg order: ${money(exec?.commercial?.avg_order_value ?? 0, baseCurrency)}`}
+            status={(exec?.kpis?.gross_profit?.current ?? 0) >= 0 ? 'positive' : 'negative'}
+          />
+          <MetricCard
+            label="Orders & Customers"
+            value={(exec?.commercial?.total_orders ?? 0).toLocaleString()}
+            comparison={`${exec?.commercial?.total_customers ?? 0} distinct customers`}
+          />
+        </div>
+      )}
+
+      {/* Analytics Diagnostics Bar */}
+      {exec?.diagnostics && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-4 py-2.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3 text-[#718096]">
+              <span>Persisted: <strong className="text-[#172033] dark:text-white">{exec.diagnostics.total_persisted_records}</strong></span>
+              <span>Window: <strong className="text-[#172033] dark:text-white">{exec.diagnostics.period_records}</strong></span>
+              <span>Range: <strong className="text-[#172033] dark:text-white">{exec.diagnostics.date_range?.min || '—'} → {exec.diagnostics.date_range?.max || '—'}</strong></span>
+              <span>Currencies: <strong className="text-[#172033] dark:text-white">{(exec.diagnostics.currencies || []).join(', ') || '—'}</strong></span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDiagOpen((o) => !o)}
+              className="text-[#0095D4] hover:underline font-medium"
+            >
+              {diagOpen ? 'Hide Diagnostics' : 'Inspect Lineage & Fields'}
+            </button>
+          </div>
+          {diagOpen && (
+            <div className="mt-2 pt-2 border-t border-[#E7ECF2] dark:border-white/10 text-[#718096] space-y-1">
+              <div>Record types: <span className="font-mono text-[#172033] dark:text-white">{(exec.diagnostics.record_types || []).join(', ') || 'None'}</span></div>
+              <div>Financial fields detected: <span className="font-mono text-[#172033] dark:text-white">{(exec.diagnostics.financial_fields_detected || []).join(', ') || 'None'}</span></div>
+              <div>Unmapped generic amount rows: <span className="font-mono">{exec.diagnostics.null_amount_records ?? 0}</span> (resolved via semantic financial fields)</div>
+            </div>
+          )}
+        </div>
       )}
 
       {/* Business Insights & Management Attention */}
@@ -527,11 +588,24 @@ export default function AnalyticsOverview() {
               />
             </div>
             <select
+              value={displayMeasure}
+              onChange={(e) => setDisplayMeasure(e.target.value as any)}
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs outline-none"
+            >
+              <option value="auto">Measure: Auto</option>
+              <option value="recognized_revenue">Recognized Revenue</option>
+              <option value="net_order_value">Net Order Value</option>
+              <option value="gross_sales">Gross Sales</option>
+              <option value="gross_profit">Gross Profit</option>
+              <option value="amount">Primary Amount</option>
+            </select>
+            <select
               value={typeFilter}
               onChange={(e) => setTypeFilter(e.target.value)}
               className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs outline-none"
             >
               <option value="ALL">All Types</option>
+              <option value="ORDER">Order</option>
               <option value="REVENUE">Revenue</option>
               <option value="EXPENSE">Expense</option>
               <option value="TRANSACTION">Transaction</option>
@@ -546,26 +620,55 @@ export default function AnalyticsOverview() {
             { key: 'type', label: 'Type' },
             { key: 'category', label: 'Category' },
             { key: 'description', label: 'Description' },
-            { key: 'amount', label: 'Amount', align: 'right' },
+            { key: 'amount', label: 'Value', align: 'right' },
             { key: 'status', label: 'Validation', align: 'right' },
           ]}
-          rows={filteredRows.map((r) => ({
-            date: <span className="text-[11px] text-[#718096]">{fmtDate(r.occurred_at)}</span>,
-            type: (
-              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F7F9FC] dark:bg-white/5 border border-[#E7ECF2] dark:border-white/10">
-                {r.record_type}
-              </span>
-            ),
-            category: <span className="font-medium">{r.category || '—'}</span>,
-            description: <span className="text-[#718096] truncate max-w-[240px] block">{r.description || '—'}</span>,
-            amount: <span className="font-semibold tabular-nums">{money(Number(r.amount) || 0, r.currency || baseCurrency)}</span>,
-            status: (
-              <StatusIndicator
-                status={r.validation_status === 'VALID' ? 'success' : 'warning'}
-                label={r.validation_status}
-              />
-            ),
-          }))}
+          rows={filteredRows.map((r: any) => {
+            const p = (r.normalized_payload as Record<string, unknown>) || {}
+            const pickNum = (k: string): number | null => {
+              const v = p[k]
+              if (v === undefined || v === null || v === '') return null
+              const n = Number(String(v).replace(/,/g, ''))
+              return Number.isNaN(n) ? null : n
+            }
+            let resolvedVal: number | null = null
+            if (displayMeasure === 'amount') {
+              resolvedVal = r.amount !== null && r.amount !== undefined ? Number(r.amount) : null
+            } else if (displayMeasure === 'gross_sales') {
+              resolvedVal = pickNum('gross_sales') ?? pickNum('gross_sales_kes')
+            } else if (displayMeasure !== 'auto') {
+              resolvedVal = pickNum(displayMeasure)
+            } else {
+              resolvedVal =
+                (r.amount !== null && r.amount !== undefined ? Number(r.amount) : null) ??
+                pickNum('recognized_revenue') ??
+                pickNum('net_order_value') ??
+                pickNum('gross_sales') ??
+                pickNum('gross_sales_kes') ??
+                pickNum('gross_profit')
+            }
+            return {
+              date: <span className="text-[11px] text-[#718096]">{fmtDate(r.occurred_at)}</span>,
+              type: (
+                <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#F7F9FC] dark:bg-white/5 border border-[#E7ECF2] dark:border-white/10">
+                  {r.record_type}
+                </span>
+              ),
+              category: <span className="font-medium">{r.category || '—'}</span>,
+              description: <span className="text-[#718096] truncate max-w-[240px] block">{r.description || '—'}</span>,
+              amount: (
+                <span className="font-semibold tabular-nums">
+                  {resolvedVal !== null ? money(resolvedVal, r.currency || baseCurrency) : 'Unmapped'}
+                </span>
+              ),
+              status: (
+                <StatusIndicator
+                  status={r.validation_status === 'VALID' ? 'success' : 'warning'}
+                  label={r.validation_status}
+                />
+              ),
+            }
+          })}
           emptyTitle="No ingested records found"
           emptyDescription="Go to Data sources to upload CSV/Excel files or sync a connector."
         />

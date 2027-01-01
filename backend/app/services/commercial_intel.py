@@ -32,22 +32,21 @@ def compute_sales_intelligence(
         IngestedRecord.business_id == business_id,
         IngestedRecord.validation_status == "VALID",
         IngestedRecord.record_type.in_(["ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"]),
-        IngestedRecord.occurred_at >= prev_cutoff,
     )
+    if days > 0:
+        rec_q = rec_q.where(IngestedRecord.occurred_at >= prev_cutoff)
     if branch_id:
         rec_q = rec_q.where(IngestedRecord.branch_id == branch_id)
     records = list(db.scalars(rec_q).all())
 
     # Also include platform commerce Orders (non-cancelled)
-    orders = list(
-        db.scalars(
-            select(Order).where(
-                Order.business_id == business_id,
-                Order.created_at >= prev_cutoff,
-                Order.status != "CANCELLED",
-            )
-        ).all()
+    ord_q = select(Order).where(
+        Order.business_id == business_id,
+        Order.status != "CANCELLED",
     )
+    if days > 0:
+        ord_q = ord_q.where(Order.created_at >= prev_cutoff)
+    orders = list(db.scalars(ord_q).all())
 
     branches = {
         b.id: b.name
@@ -71,7 +70,7 @@ def compute_sales_intelligence(
     for r in records:
         fin = extract_record_financials(r)
         amt = fin["revenue"]
-        if r.occurred_at >= cutoff:
+        if days == 0 or r.occurred_at >= cutoff:
             if fin["is_excluded"]:
                 continue
             current_total += amt
@@ -100,7 +99,7 @@ def compute_sales_intelligence(
 
     for o in orders:
         amt = Decimal(str(o.total or 0))
-        if o.created_at >= cutoff:
+        if days == 0 or o.created_at >= cutoff:
             current_total += amt
             tx_count += 1
             by_category["Storefront Orders"] += amt

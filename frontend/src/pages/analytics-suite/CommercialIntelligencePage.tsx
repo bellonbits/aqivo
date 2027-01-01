@@ -129,7 +129,7 @@ export default function CommercialIntelligencePage() {
   const loc = useLocation()
   const navigate = useNavigate()
   const [tab, setTab] = useState<CommTab>(() => commTabFromPath(loc.pathname))
-  const [days, setDays] = useState(90)
+  const [days, setDays] = useState(0)
   const [comparison, setComparison] = useState<'PREV_PERIOD' | 'PREV_YEAR'>('PREV_PERIOD')
   const [searchTerm, setSearchTerm] = useState('')
 
@@ -209,6 +209,7 @@ export default function CommercialIntelligencePage() {
       const cust =
         payload.customer_name ||
         payload.customer ||
+        payload.customer_id ||
         payload.client ||
         payload.customer_email ||
         null
@@ -216,7 +217,10 @@ export default function CommercialIntelligencePage() {
       const key = String(cust)
       const curr = map.get(key) || { name: key, orders: 0, revenue: 0, lastSeen: r.occurred_at || '' }
       curr.orders += 1
-      curr.revenue += Number(r.amount || 0)
+      const revVal = Number(
+        r.amount ?? payload.recognized_revenue ?? payload.net_order_value ?? payload.gross_sales_kes ?? payload.gross_sales ?? 0
+      )
+      curr.revenue += Number.isNaN(revVal) ? 0 : revVal
       if (r.occurred_at && r.occurred_at > curr.lastSeen) curr.lastSeen = r.occurred_at
       map.set(key, curr)
     }
@@ -232,7 +236,10 @@ export default function CommercialIntelligencePage() {
       const key = String(rep)
       const curr = map.get(key) || { rep: key, deals: 0, revenue: 0 }
       curr.deals += 1
-      curr.revenue += Number(r.amount || 0)
+      const revVal = Number(
+        r.amount ?? payload.recognized_revenue ?? payload.net_order_value ?? payload.gross_sales_kes ?? payload.gross_sales ?? 0
+      )
+      curr.revenue += Number.isNaN(revVal) ? 0 : revVal
       map.set(key, curr)
     }
     return Array.from(map.values()).sort((a, b) => b.revenue - a.revenue)

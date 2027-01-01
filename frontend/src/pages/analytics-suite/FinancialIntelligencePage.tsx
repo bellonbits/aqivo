@@ -53,8 +53,8 @@ export default function FinancialIntelligencePage() {
 
   const stmtsQ = useQuery({ queryKey: ['fin-statements'], queryFn: () => api.get<any>('/finance/statements') })
   const reconQ = useQuery({ queryKey: ['fin-reconciliation'], queryFn: () => api.get<any>('/finance/reconciliation') })
-  const salesQ = useQuery({ queryKey: ['fin-sales'], queryFn: () => api.get<any>('/commercial-intel/sales'), enabled: tab === 'revenue' })
-  const expQ = useQuery({ queryKey: ['fin-expenses'], queryFn: () => api.get<any>('/commercial-intel/expenses'), enabled: tab === 'expenses' })
+  const salesQ = useQuery({ queryKey: ['fin-sales'], queryFn: () => api.get<any>('/commercial/sales', { days: 0 }), enabled: tab === 'revenue' })
+  const expQ = useQuery({ queryKey: ['fin-expenses'], queryFn: () => api.get<any>('/commercial/expenses', { days: 0 }), enabled: tab === 'expenses' })
   const txQ = useQuery({ queryKey: ['fin-transactions'], queryFn: () => api.get<{ items: any[] }>('/ingestion/records', { limit: 100 }), enabled: tab === 'transactions' })
   const accountsQ = useQuery({ queryKey: ['fin-accounts'], queryFn: () => api.get<{ items: any[] }>('/finance/accounts') })
   const journalsQ = useQuery({ queryKey: ['fin-journals'], queryFn: () => api.get<{ items: any[] }>('/finance/journal-entries') })
