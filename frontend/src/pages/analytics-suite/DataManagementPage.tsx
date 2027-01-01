@@ -1,37 +1,148 @@
-import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Database, Eye, GitBranch, Layers, RefreshCw, ShieldCheck, Table2 } from 'lucide-react'
-import { api } from '@/lib/api'
+import {
+  Activity,
+  ArrowLeft,
+  Clock,
+  Database,
+  Eye,
+  GitBranch,
+  Layers,
+  Play,
+  RefreshCw,
+  Settings,
+  ShieldCheck,
+  Table2,
+  Trash2,
+  Wrench,
+} from 'lucide-react'
 import { useToast } from '@/hooks/useToast'
+import { fmtDate } from '@/lib/format'
 import DataIngestionPage from './DataIngestionPage'
 import PipelinesPage from './PipelinesPage'
+import {
+  PageHeader,
+  MetricCard,
+  ChartContainer,
+  DataTable,
+  StatusIndicator,
+  EmptyState,
+} from '@/components/analytics/AnalyticsUI'
+import type { DataTab } from '@/features/data/types'
+import { dataApi } from '@/features/data/services/dataApi'
+import { DataUnavailableNotice } from '@/features/data/components/DataUnavailableNotice'
 
-type TabKey = 'sources' | 'datasets' | 'pipelines' | 'lineage'
+const DATA_NAV: Array<{ id: DataTab; label: string; path: string }> = [
+  { id: 'overview', label: 'Overview', path: '/analytics-suite/data/overview' },
+  { id: 'sources', label: 'Sources', path: '/analytics-suite/data/sources' },
+  { id: 'connectors', label: 'Connectors', path: '/analytics-suite/data/connectors' },
+  { id: 'ingestion', label: 'Ingestion', path: '/analytics-suite/data/ingestion' },
+  { id: 'datasets', label: 'Datasets', path: '/analytics-suite/data/datasets' },
+  { id: 'preparation', label: 'Preparation', path: '/analytics-suite/data/preparation' },
+  { id: 'transformations', label: 'Transformations', path: '/analytics-suite/data/transformations' },
+  { id: 'pipelines', label: 'Pipelines', path: '/analytics-suite/data/pipelines' },
+  { id: 'orchestration', label: 'Orchestration', path: '/analytics-suite/data/orchestration' },
+  { id: 'schedules', label: 'Schedules', path: '/analytics-suite/data/schedules' },
+  { id: 'refresh', label: 'Refresh', path: '/analytics-suite/data/refresh' },
+  { id: 'quality', label: 'Quality', path: '/analytics-suite/data/quality' },
+  { id: 'quality-rules', label: 'Quality Rules', path: '/analytics-suite/data/quality/rules' },
+  { id: 'quality-issues', label: 'Quality Issues', path: '/analytics-suite/data/quality/issues' },
+  { id: 'lineage', label: 'Lineage', path: '/analytics-suite/data/lineage' },
+  { id: 'monitoring', label: 'Monitoring', path: '/analytics-suite/data/monitoring' },
+  { id: 'activity', label: 'Activity', path: '/analytics-suite/data/activity' },
+  { id: 'settings', label: 'Settings', path: '/analytics-suite/data/settings' },
+]
+
+function dataTabFromPath(pathname: string): { tab: DataTab; dsSub?: 'overview' | 'schema' | 'preview' | 'profile' } {
+  if (/\/data\/sources\/[^/]+$/.test(pathname)) return { tab: 'source-detail' }
+  if (/\/data\/datasets\/[^/]+\/schema$/.test(pathname)) return { tab: 'dataset-detail', dsSub: 'schema' }
+  if (/\/data\/datasets\/[^/]+\/preview$/.test(pathname)) return { tab: 'dataset-detail', dsSub: 'preview' }
+  if (/\/data\/datasets\/[^/]+\/profile$/.test(pathname)) return { tab: 'dataset-detail', dsSub: 'profile' }
+  if (/\/data\/datasets\/[^/]+$/.test(pathname)) return { tab: 'dataset-detail', dsSub: 'overview' }
+  if (/\/data\/transformations\/[^/]+$/.test(pathname)) return { tab: 'transformation-detail' }
+  if (/\/data\/pipelines\/[^/]+\/runs$/.test(pathname)) return { tab: 'pipeline-runs' }
+  if (/\/data\/pipelines\/[^/]+$/.test(pathname)) return { tab: 'pipeline-detail' }
+  if (pathname.endsWith('/sources')) return { tab: 'sources' }
+  if (pathname.endsWith('/connectors')) return { tab: 'connectors' }
+  if (pathname.endsWith('/ingestion')) return { tab: 'ingestion' }
+  if (pathname.endsWith('/datasets')) return { tab: 'datasets' }
+  if (pathname.endsWith('/preparation')) return { tab: 'preparation' }
+  if (pathname.endsWith('/transformations')) return { tab: 'transformations' }
+  if (pathname.endsWith('/pipelines')) return { tab: 'pipelines' }
+  if (pathname.endsWith('/orchestration')) return { tab: 'orchestration' }
+  if (pathname.endsWith('/schedules')) return { tab: 'schedules' }
+  if (pathname.endsWith('/refresh')) return { tab: 'refresh' }
+  if (pathname.endsWith('/quality/rules')) return { tab: 'quality-rules' }
+  if (pathname.endsWith('/quality/issues')) return { tab: 'quality-issues' }
+  if (pathname.endsWith('/quality')) return { tab: 'quality' }
+  if (pathname.endsWith('/lineage')) return { tab: 'lineage' }
+  if (pathname.endsWith('/monitoring')) return { tab: 'monitoring' }
+  if (pathname.endsWith('/activity')) return { tab: 'activity' }
+  if (pathname.endsWith('/settings')) return { tab: 'settings' }
+  return { tab: 'overview' }
+}
 
 export default function DataManagementPage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<TabKey>('sources')
-  const [dsForm, setDsForm] = useState({ name: '', description: '', record_type_filter: '' })
-  const [previewId, setPreviewId] = useState<string | null>(null)
+  const loc = useLocation()
+  const navigate = useNavigate()
+  const { sourceId, datasetId } = useParams<{
+    sourceId?: string
+    datasetId?: string
+    transformationId?: string
+    pipelineId?: string
+  }>()
 
-  const datasetsQ = useQuery({
-    queryKey: ['analytics-bi-datasets'],
-    queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets'),
+  const parsed = useMemo(() => dataTabFromPath(loc.pathname), [loc.pathname])
+  const [tab, setTab] = useState<DataTab>(parsed.tab)
+  const [dsSub, setDsSub] = useState<'overview' | 'schema' | 'preview' | 'profile'>(parsed.dsSub || 'overview')
+
+  useEffect(() => {
+    setTab(parsed.tab)
+    if (parsed.dsSub) setDsSub(parsed.dsSub)
+  }, [parsed])
+
+  const [dsSearch, setDsSearch] = useState('')
+  const [dsForm, setDsForm] = useState({ name: '', description: '', record_type_filter: '' })
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('')
+  const [transformForm, setTransformForm] = useState({ name: '', operation: 'DEDUPLICATE' })
+  const [schemaFilter, setSchemaFilter] = useState('')
+
+  const connectorsQ = useQuery({ queryKey: ['data-connectors'], queryFn: () => dataApi.listConnectors() })
+  const sourcesQ = useQuery({ queryKey: ['data-sources'], queryFn: () => dataApi.listSources() })
+  const jobsQ = useQuery({ queryKey: ['data-jobs'], queryFn: () => dataApi.listJobs() })
+  const datasetsQ = useQuery({ queryKey: ['analytics-bi-datasets'], queryFn: () => dataApi.listDatasets() })
+  const lineageQ = useQuery({ queryKey: ['analytics-bi-lineage-dr'], queryFn: () => dataApi.getLineageAndDr() })
+  const auditQ = useQuery({
+    queryKey: ['data-audit-logs'],
+    queryFn: () => dataApi.listAuditLogs(40),
+    enabled: tab === 'activity' || tab === 'overview',
   })
 
+  const datasets = useMemo(() => datasetsQ.data?.items || [], [datasetsQ.data?.items])
+  const effectiveDatasetId = datasetId || selectedDatasetId || datasets[0]?.id || ''
+
   const previewQ = useQuery({
-    queryKey: ['analytics-bi-dataset-preview', previewId],
-    queryFn: () => api.get<any>(`/analytics-bi/datasets/${previewId}/preview`, { limit: 25 }),
-    enabled: Boolean(previewId),
+    queryKey: ['analytics-bi-dataset-preview', effectiveDatasetId],
+    queryFn: () => dataApi.previewDataset(effectiveDatasetId, 50),
+    enabled:
+      Boolean(effectiveDatasetId) &&
+      (tab === 'dataset-detail' || tab === 'preparation' || tab === 'quality' || tab === 'quality-issues'),
+  })
+
+  const sourceSchemaQ = useQuery({
+    queryKey: ['data-source-schema', sourceId],
+    queryFn: () => dataApi.getSourceSchema(sourceId!),
+    enabled: Boolean(sourceId) && tab === 'source-detail',
   })
 
   const createDsMut = useMutation({
     mutationFn: () =>
-      api.post('/analytics-bi/datasets', {
-        name: dsForm.name,
-        description: dsForm.description,
+      dataApi.createDataset({
+        name: dsForm.name.trim(),
+        description: dsForm.description.trim(),
         record_type_filter: dsForm.record_type_filter || null,
       }),
     onSuccess: () => {
@@ -43,319 +154,670 @@ export default function DataManagementPage() {
   })
 
   const refreshDsMut = useMutation({
-    mutationFn: (id: string) => api.post(`/analytics-bi/datasets/${id}/refresh`, {}),
-    onSuccess: (_, id) => {
+    mutationFn: (id: string) => dataApi.refreshDataset(id),
+    onSuccess: () => {
       toast.ok('Dataset refreshed from latest ingested records')
       void qc.invalidateQueries({ queryKey: ['analytics-bi-datasets'] })
-      if (previewId === id) void qc.invalidateQueries({ queryKey: ['analytics-bi-dataset-preview', id] })
+      void qc.invalidateQueries({ queryKey: ['analytics-bi-dataset-preview'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
 
-  const lineageQ = useQuery({
-    queryKey: ['analytics-bi-lineage-dr'],
-    queryFn: () =>
-      api.get<{
-        lineage_nodes: {
-          datasets: number
-          transformations: number
-          semantic_metrics: number
-          dashboards: number
-        }
-        disaster_recovery: {
-          tenant_isolation: string
-          immutable_raw_layer: boolean
-          backup_strategy: string
-          audit_trail: string
-        }
-      }>('/analytics-bi/enterprise/lineage-and-dr'),
+  const profileDsMut = useMutation({
+    mutationFn: (id: string) => dataApi.profileDataset(id),
+    onSuccess: () => {
+      toast.ok('Dataset profile recomputed')
+      void qc.invalidateQueries({ queryKey: ['analytics-bi-datasets'] })
+      void qc.invalidateQueries({ queryKey: ['analytics-bi-dataset-preview'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
   })
 
+  const transformMut = useMutation({
+    mutationFn: () =>
+      dataApi.transformDataset(effectiveDatasetId, {
+        name: transformForm.name.trim() || `${transformForm.operation}_STEP`,
+        operation: transformForm.operation,
+      }),
+    onSuccess: () => {
+      toast.ok('Transformation recorded & applied')
+      setTransformForm({ name: '', operation: 'DEDUPLICATE' })
+      void qc.invalidateQueries({ queryKey: ['analytics-bi-datasets'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const testSourceMut = useMutation({
+    mutationFn: (id: string) => dataApi.testSource(id),
+    onSuccess: (res) => toast.ok(res.ok ? `Connection healthy (${res.latency_ms ?? 0}ms)` : res.detail || 'Test failed'),
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const syncSourceMut = useMutation({
+    mutationFn: (id: string) => dataApi.syncSource(id),
+    onSuccess: () => {
+      toast.ok('Synchronization job triggered')
+      void qc.invalidateQueries({ queryKey: ['data-jobs'] })
+      void qc.invalidateQueries({ queryKey: ['data-sources'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const deleteSourceMut = useMutation({
+    mutationFn: (id: string) => dataApi.deleteSource(id),
+    onSuccess: () => {
+      toast.ok('Data source deleted')
+      void qc.invalidateQueries({ queryKey: ['data-sources'] })
+      navigate('/analytics-suite/data/sources')
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const sources = useMemo(() => sourcesQ.data?.items || [], [sourcesQ.data?.items])
+  const connectors = useMemo(() => connectorsQ.data?.items || [], [connectorsQ.data?.items])
+  const jobs = useMemo(() => jobsQ.data?.items || [], [jobsQ.data?.items])
   const nodes = lineageQ.data?.lineage_nodes
   const dr = lineageQ.data?.disaster_recovery
-  const datasets = datasetsQ.data?.items ?? []
+
+  const succeededJobs = jobs.filter((j) => j.status === 'COMPLETED' || j.status === 'SUCCEEDED').length
+  const failedJobs = jobs.filter((j) => j.status === 'FAILED').length
+  const avgQuality =
+    datasets.length > 0
+      ? Math.round((datasets.reduce((acc, d) => acc + Number(d.quality_score || 0), 0) / datasets.length) * 10) / 10
+      : 0
+  const activeSource = sources.find((s) => s.id === sourceId)
+  const filteredDatasets = datasets.filter(
+    (d) => !dsSearch.trim() || d.name.toLowerCase().includes(dsSearch.toLowerCase())
+  )
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight text-[#172033] dark:text-white">
-            Data Management &amp; Engineering
-          </h1>
-          <p className="text-xs text-[#718096] dark:text-slate-400">
-            Connect sources, upload files, preview &amp; refresh datasets, prepare pipelines, and inspect data lineage.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-xs">
+      <PageHeader
+        title="Data Management & Engineering"
+        description="Connect sources, ingest records, manage schemas & quality, orchestrate pipelines, and inspect end-to-end lineage."
+        actions={
           <button
             type="button"
-            onClick={() => setTab('sources')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium border ${
-              tab === 'sources'
-                ? 'bg-[#0095D4] text-white border-[#0095D4]'
-                : 'border-[#E7ECF2] dark:border-white/10 text-[#172033] dark:text-slate-200'
-            }`}
+            onClick={() => {
+              sourcesQ.refetch()
+              datasetsQ.refetch()
+              jobsQ.refetch()
+            }}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-3 py-1.5 text-xs font-medium hover:bg-[#F7F9FC] dark:hover:bg-white/5"
           >
-            <Database className="size-3.5" />
-            Sources &amp; Uploads
+            <RefreshCw className={`size-3.5 ${jobsQ.isFetching ? 'animate-spin' : ''}`} /> Refresh
           </button>
-          <button
-            type="button"
-            onClick={() => setTab('datasets')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium border ${
-              tab === 'datasets'
-                ? 'bg-[#0095D4] text-white border-[#0095D4]'
-                : 'border-[#E7ECF2] dark:border-white/10 text-[#172033] dark:text-slate-200'
-            }`}
-          >
-            <Table2 className="size-3.5" />
-            Datasets &amp; Quality ({datasets.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('pipelines')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium border ${
-              tab === 'pipelines'
-                ? 'bg-[#0095D4] text-white border-[#0095D4]'
-                : 'border-[#E7ECF2] dark:border-white/10 text-[#172033] dark:text-slate-200'
-            }`}
-          >
-            <Layers className="size-3.5" />
-            Preparation Pipelines
-          </button>
-          <button
-            type="button"
-            onClick={() => setTab('lineage')}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-medium border ${
-              tab === 'lineage'
-                ? 'bg-[#0095D4] text-white border-[#0095D4]'
-                : 'border-[#E7ECF2] dark:border-white/10 text-[#172033] dark:text-slate-200'
-            }`}
-          >
-            <GitBranch className="size-3.5" />
-            Data Lineage
-          </button>
-          <Link
-            to="/analytics-suite/bi?tab=datasets"
-            className="rounded-lg border border-[#E7ECF2] dark:border-white/10 px-3 py-1.5 font-medium text-[#0095D4] hover:border-[#0095D4]"
-          >
-            BI Datasets &rarr;
-          </Link>
-        </div>
+        }
+      />
+
+      {/* Route-synced Data Engineering Navigation */}
+      <div className="flex items-center gap-1 overflow-x-auto border-b border-[#E7ECF2] dark:border-white/10 pb-2">
+        {DATA_NAV.map((item) => {
+          const active =
+            tab === item.id ||
+            (tab === 'source-detail' && item.id === 'sources') ||
+            (tab === 'dataset-detail' && item.id === 'datasets') ||
+            (tab === 'transformation-detail' && item.id === 'transformations') ||
+            ((tab === 'pipeline-detail' || tab === 'pipeline-runs') && item.id === 'pipelines')
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setTab(item.id)
+                navigate(item.path)
+              }}
+              className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
+                active
+                  ? 'bg-[#00BFFF]/15 text-[#0095D4] dark:text-[#02CCFE]'
+                  : 'text-[#718096] hover:text-[#172033] dark:hover:text-white hover:bg-black/5 dark:hover:bg-white/5'
+              }`}
+            >
+              {item.label}
+            </button>
+          )
+        })}
       </div>
 
-      {tab === 'sources' && <DataIngestionPage />}
-
-      {tab === 'datasets' && (
-        <div className="space-y-4 text-xs">
-          <form
-            onSubmit={(e) => {
-              e.preventDefault()
-              createDsMut.mutate()
-            }}
-            className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 grid grid-cols-1 md:grid-cols-4 gap-2.5"
-          >
-            <input
-              required
-              placeholder="Dataset name (e.g. Monthly Revenue)"
-              value={dsForm.name}
-              onChange={(e) => setDsForm({ ...dsForm, name: e.target.value })}
-              className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
-            />
-            <input
-              placeholder="Description"
-              value={dsForm.description}
-              onChange={(e) => setDsForm({ ...dsForm, description: e.target.value })}
-              className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-transparent px-3 py-2"
-            />
-            <select
-              value={dsForm.record_type_filter}
-              onChange={(e) => setDsForm({ ...dsForm, record_type_filter: e.target.value })}
-              className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-3 py-2"
-            >
-              <option value="">All Record Types</option>
-              <option value="REVENUE">REVENUE</option>
-              <option value="SALE">SALE</option>
-              <option value="ORDER">ORDER</option>
-              <option value="EXPENSE">EXPENSE</option>
-            </select>
-            <button
-              type="submit"
-              disabled={createDsMut.isPending}
-              className="rounded-lg bg-[#0095D4] text-white px-4 py-2 font-semibold disabled:opacity-50"
-            >
-              {createDsMut.isPending ? 'Registering...' : 'Register & Profile Dataset'}
-            </button>
-          </form>
-
-          <div className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
-            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">
-              Registered Datasets ({datasets.length})
-            </h2>
-            {datasets.length === 0 ? (
-              <p className="text-[#718096]">No datasets registered yet. Upload data in Sources &amp; Uploads or register one above.</p>
-            ) : (
-              <div className="divide-y divide-[#E7ECF2] dark:divide-white/10">
-                {datasets.map((ds: any) => (
-                  <div key={ds.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
-                    <div>
-                      <p className="font-semibold text-[#172033] dark:text-white">
-                        {ds.name}{' '}
-                        <span className="ml-1.5 rounded bg-slate-100 dark:bg-white/10 px-1.5 py-0.5 text-[10px]">
-                          v{ds.version ?? 1}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-[#718096]">
-                        {ds.row_count} rows · Quality {ds.quality_score}% · Filter: {ds.record_type_filter || 'ALL'}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPreviewId(ds.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1.5 font-medium hover:border-[#0095D4]"
-                      >
-                        <Eye className="size-3.5" />
-                        Preview &amp; Quality
-                      </button>
-                      <button
-                        type="button"
-                        disabled={refreshDsMut.isPending}
-                        onClick={() => refreshDsMut.mutate(ds.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1.5 font-medium hover:border-[#0095D4]"
-                      >
-                        <RefreshCw className="size-3.5" />
-                        Refresh
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
+      {/* 1. OVERVIEW */}
+      {tab === 'overview' && (
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Data Sources" value={sources.length} comparison={`${connectors.length} connector types`} />
+            <MetricCard label="Managed Datasets" value={datasets.length} comparison={`Avg quality ${avgQuality}%`} />
+            <MetricCard label="Pipeline / Sync Runs" value={jobs.length} comparison={`${succeededJobs} succeeded · ${failedJobs} failed`} status={failedJobs > 0 ? 'negative' : 'positive'} />
+            <MetricCard label="Lineage Nodes" value={(nodes?.datasets ?? 0) + (nodes?.transformations ?? 0) + (nodes?.semantic_metrics ?? 0)} comparison="Datasets, transforms & metrics" />
           </div>
 
-          {previewId && previewQ.data && (
-            <div className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
-                    Preview: {previewQ.data.dataset.name}
-                  </h3>
-                  <p className="text-[11px] text-[#718096]">
-                    Showing {previewQ.data.rows.length} of {previewQ.data.quality.total_rows} records
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-[11px]">
-                  <span className="rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2.5 py-1 font-medium">
-                    Completeness: {previewQ.data.quality.completeness_pct}%
-                  </span>
-                  <span className="rounded-md bg-sky-500/10 text-sky-600 dark:text-sky-400 px-2.5 py-1 font-medium">
-                    Validity: {previewQ.data.quality.validity_pct}%
-                  </span>
-                  <span className="rounded-md bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 px-2.5 py-1 font-medium">
-                    Uniqueness: {previewQ.data.quality.uniqueness_pct}%
-                  </span>
-                </div>
-              </div>
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <ChartContainer title="Source Health" subtitle="Configured tenant data sources">
+              <DataTable
+                columns={[
+                  { key: 'name', label: 'Source' },
+                  { key: 'type', label: 'Type' },
+                  { key: 'status', label: 'Status', align: 'right' },
+                ]}
+                rows={sources.slice(0, 6).map((s) => ({
+                  name: (
+                    <button type="button" onClick={() => navigate(`/analytics-suite/data/sources/${s.id}`)} className="font-medium text-[#0095D4] hover:underline">
+                      {s.name}
+                    </button>
+                  ),
+                  type: <span className="font-mono text-[11px]">{s.connector_type}</span>,
+                  status: <StatusIndicator status={s.last_error ? 'failure' : 'success'} label={s.last_error ? 'Error' : s.status || 'Active'} />,
+                }))}
+                emptyTitle="No data sources configured"
+              />
+            </ChartContainer>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="border-b border-[#E7ECF2] dark:border-white/10 text-[11px] text-[#718096]">
-                      <th className="py-2 pr-3">Occurred</th>
-                      <th className="py-2 pr-3">Type</th>
-                      <th className="py-2 pr-3">Category</th>
-                      <th className="py-2 pr-3">Amount</th>
-                      <th className="py-2 pr-3">USD</th>
-                      <th className="py-2 pr-3">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#E7ECF2] dark:divide-white/10">
-                    {previewQ.data.rows.map((r: any) => (
-                      <tr key={r.id}>
-                        <td className="py-2 pr-3 text-[#718096]">{r.occurred_at ? r.occurred_at.slice(0, 10) : '—'}</td>
-                        <td className="py-2 pr-3 font-medium text-[#172033] dark:text-white">{r.record_type}</td>
-                        <td className="py-2 pr-3">{r.category || '—'}</td>
-                        <td className="py-2 pr-3">
-                          {r.amount} {r.currency}
-                        </td>
-                        <td className="py-2 pr-3">${r.amount_usd}</td>
-                        <td className="py-2 pr-3">{r.validation_status}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            <ChartContainer title="Recent Pipeline & Sync Jobs" subtitle="Latest ingestion executions">
+              <DataTable
+                columns={[
+                  { key: 'source', label: 'Source' },
+                  { key: 'records', label: 'Processed', align: 'right' },
+                  { key: 'status', label: 'Status', align: 'right' },
+                ]}
+                rows={jobs.slice(0, 6).map((j) => ({
+                  source: <span className="font-medium">{j.source_name || j.id.slice(0, 8)}</span>,
+                  records: (j.records_processed ?? 0).toLocaleString(),
+                  status: <StatusIndicator status={j.status === 'FAILED' ? 'failure' : 'success'} label={j.status} />,
+                }))}
+                emptyTitle="No ingestion jobs yet"
+              />
+            </ChartContainer>
+          </div>
+        </div>
+      )}
+
+      {/* 2. SOURCES & INGESTION */}
+      {(tab === 'sources' || tab === 'ingestion') && <DataIngestionPage />}
+
+      {/* 3. SOURCE DETAIL */}
+      {tab === 'source-detail' && (
+        <div className="space-y-4">
+          <button type="button" onClick={() => navigate('/analytics-suite/data/sources')} className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0095D4] hover:underline">
+            <ArrowLeft className="size-3.5" /> Back to Data Sources
+          </button>
+          {activeSource ? (
+            <div className="space-y-4">
+              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-base font-semibold text-[#172033] dark:text-white">{activeSource.name}</h2>
+                  <p className="text-xs text-[#718096]">{activeSource.connector_type} · Schedule: {activeSource.schedule_cron || 'Manual'}</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button type="button" onClick={() => testSourceMut.mutate(activeSource.id)} className="rounded-md border border-[#E7ECF2] dark:border-white/10 px-3 py-1.5 font-medium">
+                    Test Connection
+                  </button>
+                  <button type="button" onClick={() => syncSourceMut.mutate(activeSource.id)} className="rounded-md bg-[#0095D4] text-white px-3 py-1.5 font-semibold">
+                    Sync Now
+                  </button>
+                  <button type="button" onClick={() => deleteSourceMut.mutate(activeSource.id)} className="inline-flex items-center gap-1 rounded-md border border-rose-300 text-rose-600 px-3 py-1.5 font-medium">
+                    <Trash2 className="size-3.5" /> Delete
+                  </button>
+                </div>
               </div>
+              <ChartContainer title="Discovered Source Schema" subtitle="Inferred columns from /ingestion/sources/{id}/schema">
+                <DataTable
+                  columns={[
+                    { key: 'col', label: 'Column' },
+                    { key: 'type', label: 'Type' },
+                    { key: 'sample', label: 'Sample' },
+                  ]}
+                  rows={(sourceSchemaQ.data?.columns || []).map((c) => ({
+                    col: <span className="font-mono text-xs">{c.column}</span>,
+                    type: <StatusIndicator status="neutral" label={c.inferred_type} />,
+                    sample: <span className="text-[#718096] text-xs">{c.sample || '—'}</span>,
+                  }))}
+                  emptyTitle="Schema not inspected yet"
+                />
+              </ChartContainer>
             </div>
+          ) : (
+            <EmptyState title="Source not found" description="Return to Sources to select a valid data source." />
           )}
         </div>
       )}
 
-      {tab === 'pipelines' && <PipelinesPage />}
+      {/* 4. CONNECTORS */}
+      {tab === 'connectors' && (
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {connectors.map((c) => (
+            <div key={c.type} className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="font-semibold text-[#172033] dark:text-white">{c.name}</span>
+                <StatusIndicator status="success" label={c.status || 'Available'} />
+              </div>
+              <p className="text-[#718096]">{c.description || `Connector type: ${c.type}`}</p>
+              <button
+                type="button"
+                onClick={() => navigate('/analytics-suite/data/sources')}
+                className="text-[#0095D4] font-medium hover:underline"
+              >
+                Configure in Sources →
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
 
-      {tab === 'lineage' && (
+      {/* 5. DATASETS LISTING */}
+      {tab === 'datasets' && (
         <div className="space-y-4">
-          <div className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-4">
-            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">
-              End-to-End Analytics Lineage
-            </h2>
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
-              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4">
-                <p className="text-[#718096]">1. Datasets</p>
-                <p className="mt-1 text-2xl font-bold text-[#172033] dark:text-white">{nodes?.datasets ?? 0}</p>
-                <p className="mt-1 text-[11px] text-[#718096]">Curated &amp; profiled tables</p>
-              </div>
-              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4">
-                <p className="text-[#718096]">2. Transformations</p>
-                <p className="mt-1 text-2xl font-bold text-[#172033] dark:text-white">{nodes?.transformations ?? 0}</p>
-                <p className="mt-1 text-[11px] text-[#718096]">Versioned preparation steps</p>
-              </div>
-              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4">
-                <p className="text-[#718096]">3. Semantic Metrics</p>
-                <p className="mt-1 text-2xl font-bold text-[#172033] dark:text-white">{nodes?.semantic_metrics ?? 0}</p>
-                <p className="mt-1 text-[11px] text-[#718096]">Governed KPI definitions</p>
-              </div>
-              <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4">
-                <p className="text-[#718096]">4. Dashboards</p>
-                <p className="mt-1 text-2xl font-bold text-[#172033] dark:text-white">{nodes?.dashboards ?? 0}</p>
-                <p className="mt-1 text-[11px] text-[#718096]">Executive &amp; BI views</p>
-              </div>
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                <Table2 className="size-4 text-[#0095D4]" /> Register Managed Dataset
+              </h2>
+              <input
+                value={dsSearch}
+                onChange={(e) => setDsSearch(e.target.value)}
+                placeholder="Search datasets..."
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none w-52"
+              />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+              <input
+                value={dsForm.name}
+                onChange={(e) => setDsForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Dataset name"
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              />
+              <input
+                value={dsForm.description}
+                onChange={(e) => setDsForm((f) => ({ ...f, description: e.target.value }))}
+                placeholder="Description"
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              />
+              <select
+                value={dsForm.record_type_filter}
+                onChange={(e) => setDsForm((f) => ({ ...f, record_type_filter: e.target.value }))}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              >
+                <option value="">All Record Types</option>
+                <option value="REVENUE">REVENUE</option>
+                <option value="EXPENSE">EXPENSE</option>
+                <option value="INVOICE">INVOICE</option>
+              </select>
+              <button
+                type="button"
+                disabled={!dsForm.name.trim() || createDsMut.isPending}
+                onClick={() => createDsMut.mutate()}
+                className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-4 py-1.5 font-semibold disabled:opacity-50"
+              >
+                {createDsMut.isPending ? 'Creating...' : 'Create Dataset'}
+              </button>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3 text-xs">
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="size-4 text-[#00BFFF]" />
-              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">
-                Data Integrity &amp; Disaster Recovery Controls
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Dataset' },
+              { key: 'rows', label: 'Rows', align: 'right' },
+              { key: 'cols', label: 'Cols', align: 'right' },
+              { key: 'quality', label: 'Quality', align: 'right' },
+              { key: 'version', label: 'Version', align: 'right' },
+              { key: 'actions', label: 'Actions', align: 'right' },
+            ]}
+            rows={filteredDatasets.map((d) => ({
+              name: (
+                <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}`)} className="font-medium text-[#0095D4] hover:underline">
+                  {d.name}
+                </button>
+              ),
+              rows: d.row_count.toLocaleString(),
+              cols: d.column_count,
+              quality: <StatusIndicator status={d.quality_score >= 90 ? 'success' : 'warning'} label={`${d.quality_score}%`} />,
+              version: <span className="font-mono">v{d.version ?? 1}</span>,
+              actions: (
+                <div className="inline-flex items-center gap-2">
+                  <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}/preview`)} className="text-[#0095D4] hover:underline inline-flex items-center gap-1">
+                    <Eye className="size-3.5" /> Preview
+                  </button>
+                  <button type="button" onClick={() => refreshDsMut.mutate(d.id)} className="text-[#718096] hover:text-[#172033]">
+                    <RefreshCw className="size-3.5" />
+                  </button>
+                </div>
+              ),
+            }))}
+            emptyTitle="No datasets registered yet"
+          />
+        </div>
+      )}
+
+      {/* 6. DATASET DETAIL (Overview / Schema / Preview / Profile) */}
+      {tab === 'dataset-detail' && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <button type="button" onClick={() => navigate('/analytics-suite/data/datasets')} className="inline-flex items-center gap-1.5 text-xs font-medium text-[#0095D4] hover:underline">
+              <ArrowLeft className="size-3.5" /> Back to Datasets
+            </button>
+            <div className="flex items-center gap-1 text-xs">
+              {(['overview', 'schema', 'preview', 'profile'] as const).map((sub) => (
+                <button
+                  key={sub}
+                  type="button"
+                  onClick={() => {
+                    setDsSub(sub)
+                    navigate(sub === 'overview' ? `/analytics-suite/data/datasets/${effectiveDatasetId}` : `/analytics-suite/data/datasets/${effectiveDatasetId}/${sub}`)
+                  }}
+                  className={`rounded-md px-3 py-1 font-medium capitalize ${
+                    dsSub === sub ? 'bg-[#0095D4] text-white' : 'bg-white dark:bg-[#101A2B] border border-[#E7ECF2] dark:border-white/10 text-[#718096]'
+                  }`}
+                >
+                  {sub}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {previewQ.data ? (
+            <>
+              {dsSub === 'overview' && (
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                  <MetricCard label="Dataset" value={previewQ.data.dataset.name} comparison={`Version ${previewQ.data.dataset.version ?? 1}`} />
+                  <MetricCard label="Row Count" value={previewQ.data.quality.total_rows} comparison={`${previewQ.data.columns.length} columns`} />
+                  <MetricCard label="Quality Score" value={`${previewQ.data.dataset.quality_score}%`} comparison={`Validity ${previewQ.data.quality.validity_pct}%`} />
+                  <MetricCard label="Last Updated" value={previewQ.data.dataset.updated_at ? fmtDate(previewQ.data.dataset.updated_at) : '—'} comparison="Server-profiled" />
+                </div>
+              )}
+
+              {dsSub === 'schema' && (
+                <ChartContainer
+                  title="Dataset Schema"
+                  subtitle={`${previewQ.data.columns.length} columns`}
+                  actions={
+                    <input
+                      value={schemaFilter}
+                      onChange={(e) => setSchemaFilter(e.target.value)}
+                      placeholder="Filter columns..."
+                      className="rounded-md border border-[#E7ECF2] dark:border-white/10 px-2.5 py-1 text-xs outline-none"
+                    />
+                  }
+                >
+                  <DataTable
+                    columns={[
+                      { key: 'name', label: 'Column' },
+                      { key: 'type', label: 'Type', align: 'right' },
+                    ]}
+                    rows={previewQ.data.columns
+                      .filter((c) => !schemaFilter.trim() || c.name.toLowerCase().includes(schemaFilter.toLowerCase()))
+                      .map((c) => ({
+                        name: <span className="font-mono text-xs">{c.name}</span>,
+                        type: <StatusIndicator status="neutral" label={c.type} />,
+                      }))}
+                  />
+                </ChartContainer>
+              )}
+
+              {dsSub === 'preview' && (
+                <ChartContainer title="Authorized Record Preview" subtitle="Limited to 50 rows">
+                  <DataTable
+                    columns={[
+                      { key: 'occurred_at', label: 'Occurred At' },
+                      { key: 'record_type', label: 'Type' },
+                      { key: 'category', label: 'Category' },
+                      { key: 'amount', label: 'Amount', align: 'right' },
+                      { key: 'status', label: 'Validation', align: 'right' },
+                    ]}
+                    rows={previewQ.data.rows.map((r) => ({
+                      occurred_at: <span className="text-[#718096]">{r.occurred_at ? fmtDate(String(r.occurred_at)) : '—'}</span>,
+                      record_type: <span className="font-mono text-[11px]">{String(r.record_type || '')}</span>,
+                      category: String(r.category || 'General'),
+                      amount: <span className="font-semibold tabular-nums">{Number(r.amount || 0).toLocaleString()}</span>,
+                      status: <StatusIndicator status={r.validation_status === 'VALID' ? 'success' : 'warning'} label={String(r.validation_status || '')} />,
+                    }))}
+                  />
+                </ChartContainer>
+              )}
+
+              {dsSub === 'profile' && (
+                <div className="space-y-4">
+                  <div className="flex justify-end">
+                    <button type="button" onClick={() => profileDsMut.mutate(effectiveDatasetId)} className="rounded-md bg-[#0095D4] text-white px-3 py-1.5 text-xs font-semibold">
+                      Recompute Profile
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                    <MetricCard label="Completeness" value={`${previewQ.data.quality.completeness_pct}%`} />
+                    <MetricCard label="Validity" value={`${previewQ.data.quality.validity_pct}%`} comparison={`${previewQ.data.quality.invalid_rows} invalid`} />
+                    <MetricCard label="Uniqueness" value={`${previewQ.data.quality.uniqueness_pct}%`} comparison={`${previewQ.data.quality.duplicate_rows} duplicates`} />
+                    <MetricCard label="Valid Rows" value={previewQ.data.quality.valid_rows} comparison={`of ${previewQ.data.quality.total_rows} total`} />
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <EmptyState title="Select a dataset" description="Choose a dataset from the Datasets list." />
+          )}
+        </div>
+      )}
+
+      {/* 7. PREPARATION & TRANSFORMATIONS */}
+      {(tab === 'preparation' || tab === 'transformations' || tab === 'transformation-detail') && (
+        <div className="space-y-4">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-[#172033] dark:text-white flex items-center gap-1.5">
+                <Wrench className="size-4 text-[#0095D4]" /> Dataset Transformation &amp; Preparation
               </h2>
+              <StatusIndicator status="neutral" label="POST /analytics-bi/datasets/{id}/transform" />
             </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-lg bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
-                <p className="text-[#718096]">Tenant Isolation</p>
-                <p className="mt-1 font-semibold text-emerald-600 dark:text-emerald-400">
-                  {dr?.tenant_isolation ?? 'ENFORCED'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
-                <p className="text-[#718096]">Immutable Raw Layer</p>
-                <p className="mt-1 font-semibold text-[#172033] dark:text-white">
-                  {dr?.immutable_raw_layer ? 'Enabled' : 'Disabled'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
-                <p className="text-[#718096]">Backup Strategy</p>
-                <p className="mt-1 font-semibold text-[#172033] dark:text-white">
-                  {dr?.backup_strategy ?? 'PostgreSQL PITR'}
-                </p>
-              </div>
-              <div className="rounded-lg bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
-                <p className="text-[#718096]">Audit Trail</p>
-                <p className="mt-1 font-semibold text-[#172033] dark:text-white">
-                  {dr?.audit_trail ?? 'Append-only AuditLog'}
-                </p>
-              </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+              <select
+                value={effectiveDatasetId}
+                onChange={(e) => setSelectedDatasetId(e.target.value)}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              >
+                {datasets.map((d) => (
+                  <option key={d.id} value={d.id}>{d.name}</option>
+                ))}
+              </select>
+              <input
+                value={transformForm.name}
+                onChange={(e) => setTransformForm((f) => ({ ...f, name: e.target.value }))}
+                placeholder="Transformation step name"
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              />
+              <select
+                value={transformForm.operation}
+                onChange={(e) => setTransformForm((f) => ({ ...f, operation: e.target.value }))}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-1.5 outline-none"
+              >
+                <option value="DEDUPLICATE">Remove Duplicate Records</option>
+                <option value="NORMALIZE_CURRENCY">Normalize Currency</option>
+                <option value="TRIM_CATEGORIES">Trim &amp; Standardize Categories</option>
+                <option value="FILTER_VALID">Filter Validated Records Only</option>
+              </select>
+              <button
+                type="button"
+                disabled={!effectiveDatasetId || transformMut.isPending}
+                onClick={() => transformMut.mutate()}
+                className="inline-flex items-center justify-center gap-1.5 rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-4 py-1.5 font-semibold disabled:opacity-50"
+              >
+                <Play className="size-3.5" /> Apply Transform
+              </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* 8. PIPELINES, RUNS & ORCHESTRATION */}
+      {(tab === 'pipelines' || tab === 'pipeline-detail' || tab === 'pipeline-runs' || tab === 'orchestration') && (
+        <PipelinesPage />
+      )}
+
+      {/* 9. SCHEDULES */}
+      {tab === 'schedules' && (
+        <div className="space-y-4">
+          <ChartContainer title="Configured Source Sync Schedules" subtitle="Cron schedules registered on /ingestion/sources">
+            <DataTable
+              columns={[
+                { key: 'name', label: 'Source' },
+                { key: 'type', label: 'Connector' },
+                { key: 'cron', label: 'Schedule Cron' },
+                { key: 'last', label: 'Last Synced', align: 'right' },
+              ]}
+              rows={sources.map((s) => ({
+                name: <span className="font-medium">{s.name}</span>,
+                type: <span className="font-mono text-[11px]">{s.connector_type}</span>,
+                cron: <span className="font-mono text-xs text-[#0095D4]">{s.schedule_cron || 'Manual only'}</span>,
+                last: <span className="text-[#718096]">{s.last_synced_at ? fmtDate(s.last_synced_at) : 'Never'}</span>,
+              }))}
+              emptyTitle="No scheduled sources"
+            />
+          </ChartContainer>
+        </div>
+      )}
+
+      {/* 10. REFRESH MANAGEMENT */}
+      {tab === 'refresh' && (
+        <ChartContainer title="Dataset Refresh & Freshness" subtitle="Trigger manual dataset refresh via POST /analytics-bi/datasets/{id}/refresh">
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Dataset' },
+              { key: 'rows', label: 'Rows', align: 'right' },
+              { key: 'version', label: 'Version', align: 'right' },
+              { key: 'action', label: 'Refresh', align: 'right' },
+            ]}
+            rows={datasets.map((d) => ({
+              name: <span className="font-medium">{d.name}</span>,
+              rows: d.row_count.toLocaleString(),
+              version: <span className="font-mono">v{d.version ?? 1}</span>,
+              action: (
+                <button
+                  type="button"
+                  disabled={refreshDsMut.isPending}
+                  onClick={() => refreshDsMut.mutate(d.id)}
+                  className="inline-flex items-center gap-1 text-[#0095D4] hover:underline font-medium"
+                >
+                  <RefreshCw className="size-3.5" /> Refresh Now
+                </button>
+              ),
+            }))}
+            emptyTitle="No datasets registered"
+          />
+        </ChartContainer>
+      )}
+
+      {/* 11. DATA QUALITY, RULES & ISSUES */}
+      {(tab === 'quality' || tab === 'quality-rules' || tab === 'quality-issues') && (
+        <div className="space-y-4">
+          {previewQ.data && (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <MetricCard label="Completeness" value={`${previewQ.data.quality.completeness_pct}%`} />
+              <MetricCard label="Validity" value={`${previewQ.data.quality.validity_pct}%`} comparison={`${previewQ.data.quality.invalid_rows} invalid rows`} status={previewQ.data.quality.invalid_rows > 0 ? 'negative' : 'positive'} />
+              <MetricCard label="Uniqueness" value={`${previewQ.data.quality.uniqueness_pct}%`} comparison={`${previewQ.data.quality.duplicate_rows} duplicates`} />
+              <MetricCard label="Overall Quality Score" value={`${previewQ.data.dataset.quality_score}%`} />
+            </div>
+          )}
+          <DataUnavailableNotice
+            title="Custom Quality Rules & Issue Workflow"
+            description="Dataset completeness, validity, and uniqueness metrics are computed by the backend dataset profiler. Custom column-level rule definitions and issue assignment workflows await dedicated backend endpoints."
+            requiredContract="Requires backend endpoints: /api/v1/ingestion/quality/rules and /api/v1/ingestion/quality/issues"
+          />
+        </div>
+      )}
+
+      {/* 12. LINEAGE */}
+      {tab === 'lineage' && (
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Datasets" value={nodes?.datasets ?? 0} />
+            <MetricCard label="Transformations" value={nodes?.transformations ?? 0} />
+            <MetricCard label="Semantic Metrics" value={nodes?.semantic_metrics ?? 0} />
+            <MetricCard label="Dashboards" value={nodes?.dashboards ?? 0} />
+          </div>
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3 text-xs">
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold flex items-center gap-1.5">
+                <GitBranch className="size-4 text-[#0095D4]" /> End-to-End Platform Data Lineage
+              </h2>
+              <StatusIndicator status="success" label={dr?.immutable_raw_layer ? 'Immutable Raw Layer' : 'Tracked'} />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-2">
+              {[
+                { title: '1. Sources', count: `${sources.length} configured` },
+                { title: '2. Ingestion Jobs', count: `${jobs.length} runs` },
+                { title: '3. Datasets', count: `${nodes?.datasets ?? 0} registered` },
+                { title: '4. Transforms & Metrics', count: `${(nodes?.transformations ?? 0) + (nodes?.semantic_metrics ?? 0)} governed` },
+                { title: '5. Dashboards & AI', count: `${nodes?.dashboards ?? 0} dashboards` },
+              ].map((step) => (
+                <div key={step.title} className="rounded-md border border-[#0095D4]/30 bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+                  <div className="font-semibold text-[#0095D4]">{step.title}</div>
+                  <div className="text-[#718096] mt-1">{step.count}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 13. MONITORING */}
+      {tab === 'monitoring' && (
+        <DataTable
+          columns={[
+            { key: 'id', label: 'Job ID' },
+            { key: 'source', label: 'Source' },
+            { key: 'processed', label: 'Processed', align: 'right' },
+            { key: 'failed', label: 'Failed', align: 'right' },
+            { key: 'status', label: 'Status', align: 'right' },
+          ]}
+          rows={jobs.map((j) => ({
+            id: <span className="font-mono text-[11px]">{j.id.slice(0, 8)}…</span>,
+            source: j.source_name || 'Upload / Sync',
+            processed: (j.records_processed ?? 0).toLocaleString(),
+            failed: (j.records_failed ?? 0).toLocaleString(),
+            status: <StatusIndicator status={j.status === 'FAILED' ? 'failure' : 'success'} label={j.status} />,
+          }))}
+          emptyTitle="No monitoring events recorded"
+        />
+      )}
+
+      {/* 14. ACTIVITY */}
+      {tab === 'activity' && (
+        <ChartContainer title="Data Engineering Activity Log" subtitle="Recent events from /org/audit-logs">
+          <DataTable
+            columns={[
+              { key: 'action', label: 'Event' },
+              { key: 'resource', label: 'Resource' },
+              { key: 'date', label: 'Timestamp', align: 'right' },
+            ]}
+            rows={(auditQ.data?.items || []).map((a: any) => ({
+              action: (
+                <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                  <Activity className="size-3.5 text-[#0095D4]" /> {a.action}
+                </span>
+              ),
+              resource: <span className="text-[#718096]">{a.resource_type || 'data'}</span>,
+              date: <span className="text-[#718096]">{a.created_at ? fmtDate(a.created_at) : '—'}</span>,
+            }))}
+            emptyTitle="No activity recorded yet"
+          />
+        </ChartContainer>
+      )}
+
+      {/* 15. SETTINGS */}
+      {tab === 'settings' && (
+        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold flex items-center gap-1.5">
+              <Settings className="size-4 text-[#0095D4]" /> Data Engineering Governance &amp; Isolation
+            </h2>
+            <StatusIndicator status="success" label="Enforced Server-Side" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            {[
+              { icon: ShieldCheck, text: `Tenant isolation: ${dr?.tenant_isolation || 'business_id scoped'}` },
+              { icon: Database, text: `Immutable raw layer: ${dr?.immutable_raw_layer ? 'Enabled' : 'Standard'}` },
+              { icon: Layers, text: `Backup strategy: ${dr?.backup_strategy || 'Managed PostgreSQL'}` },
+              { icon: Clock, text: `Audit trail: ${dr?.audit_trail || 'Append-only audit log'}` },
+            ].map((item) => (
+              <div key={item.text} className="flex items-center gap-2 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] p-3">
+                <item.icon className="size-4 text-[#0095D4] shrink-0" />
+                <span>{item.text}</span>
+              </div>
+            ))}
           </div>
         </div>
       )}

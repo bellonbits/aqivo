@@ -281,6 +281,32 @@ export default function App() {
                   <Route path="organization/settings" element={<OrganizationAccessPage />} />
                   <Route path="organization/activity" element={<OrganizationAccessPage />} />
                   <Route path="data" element={<DataManagementPage />} />
+                  <Route path="data/overview" element={<DataManagementPage />} />
+                  <Route path="data/sources" element={<DataManagementPage />} />
+                  <Route path="data/sources/:sourceId" element={<DataManagementPage />} />
+                  <Route path="data/connectors" element={<DataManagementPage />} />
+                  <Route path="data/ingestion" element={<DataManagementPage />} />
+                  <Route path="data/datasets" element={<DataManagementPage />} />
+                  <Route path="data/datasets/:datasetId" element={<DataManagementPage />} />
+                  <Route path="data/datasets/:datasetId/schema" element={<DataManagementPage />} />
+                  <Route path="data/datasets/:datasetId/preview" element={<DataManagementPage />} />
+                  <Route path="data/datasets/:datasetId/profile" element={<DataManagementPage />} />
+                  <Route path="data/preparation" element={<DataManagementPage />} />
+                  <Route path="data/transformations" element={<DataManagementPage />} />
+                  <Route path="data/transformations/:transformationId" element={<DataManagementPage />} />
+                  <Route path="data/pipelines" element={<DataManagementPage />} />
+                  <Route path="data/pipelines/:pipelineId" element={<DataManagementPage />} />
+                  <Route path="data/pipelines/:pipelineId/runs" element={<DataManagementPage />} />
+                  <Route path="data/orchestration" element={<DataManagementPage />} />
+                  <Route path="data/schedules" element={<DataManagementPage />} />
+                  <Route path="data/refresh" element={<DataManagementPage />} />
+                  <Route path="data/quality" element={<DataManagementPage />} />
+                  <Route path="data/quality/rules" element={<DataManagementPage />} />
+                  <Route path="data/quality/issues" element={<DataManagementPage />} />
+                  <Route path="data/lineage" element={<DataManagementPage />} />
+                  <Route path="data/monitoring" element={<DataManagementPage />} />
+                  <Route path="data/activity" element={<DataManagementPage />} />
+                  <Route path="data/settings" element={<DataManagementPage />} />
                   <Route path="ingestion" element={<DataIngestionPage />} />
                   <Route path="pipelines" element={<PipelinesPage />} />
                   <Route path="bi" element={<BiExplorerPage />} />
