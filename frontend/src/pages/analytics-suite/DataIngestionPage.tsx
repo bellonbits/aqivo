@@ -32,6 +32,12 @@ export default function DataIngestionPage() {
   const [file, setFile] = useState<File | null>(null)
   const [recordType, setRecordType] = useState('REVENUE')
   const [fileSchema, setFileSchema] = useState<{ filename: string; total_rows: number; columns: SchemaCol[] } | null>(null)
+  const [colMapping, setColMapping] = useState<{
+    amount: string
+    occurred_at: string
+    category: string
+    description: string
+  }>({ amount: '', occurred_at: '', category: '', description: '' })
 
   const [srcForm, setSrcForm] = useState({
     name: '',
@@ -60,6 +66,22 @@ export default function DataIngestionPage() {
     },
     onSuccess: (res) => {
       setFileSchema(res)
+      const cols = res.columns || []
+      const findCol = (names: string[], fallbackType?: string) => {
+        const hit = cols.find((c) => names.includes(c.column.toLowerCase().replace(/[^a-z0-9]/g, '')))
+        if (hit) return hit.column
+        if (fallbackType) {
+          const byType = cols.find((c) => c.inferred_type.toLowerCase().includes(fallbackType))
+          if (byType) return byType.column
+        }
+        return ''
+      }
+      setColMapping({
+        amount: findCol(['amount', 'total', 'value', 'price', 'revenue', 'sales', 'totalamount', 'netamount', 'cost', 'spend', 'salary', 'income', 'ordervalue'], 'number'),
+        occurred_at: findCol(['occurredat', 'date', 'timestamp', 'createdat', 'orderdate', 'transactiondate', 'invoicedate'], 'date'),
+        category: findCol(['category', 'account', 'dept', 'department', 'product', 'segment', 'channel']),
+        description: findCol(['description', 'memo', 'note', 'title', 'name', 'customer', 'customername']),
+      })
       toast.ok(`Detected ${res.columns.length} columns across ${res.total_rows} rows`)
     },
     onError: (e: Error) => toast.err(e.message),
@@ -71,6 +93,10 @@ export default function DataIngestionPage() {
       const fd = new FormData()
       fd.append('file', file)
       fd.append('default_record_type', recordType)
+      const cleanMap = Object.fromEntries(Object.entries(colMapping).filter(([, v]) => Boolean(v)))
+      if (Object.keys(cleanMap).length > 0) {
+        fd.append('mapping_json', JSON.stringify(cleanMap))
+      }
       return api.upload<{
         status: string
         valid_rows: number
@@ -249,11 +275,12 @@ export default function DataIngestionPage() {
               <option value="EXPENSE">EXPENSE</option>
               <option value="TRANSACTION">TRANSACTION</option>
               <option value="INVOICE">INVOICE</option>
+              <option value="CUSTOMER">CUSTOMER</option>
             </select>
           </div>
 
           {fileSchema && (
-            <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-2">
+            <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-2.5">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold">Schema Preview: {fileSchema.filename}</span>
                 <span className="text-[#718096]">{fileSchema.total_rows} rows</span>
@@ -267,6 +294,30 @@ export default function DataIngestionPage() {
                     <span className="font-mono font-semibold">{col.column}</span>
                     <span className="text-[#0095D4]">{col.inferred_type}</span>
                   </span>
+                ))}
+              </div>
+              <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
+                {([
+                  { key: 'amount', label: 'Amount Column' },
+                  { key: 'occurred_at', label: 'Date Column' },
+                  { key: 'category', label: 'Category Column' },
+                  { key: 'description', label: 'Description Column' },
+                ] as const).map((fieldDef) => (
+                  <label key={fieldDef.key} className="space-y-0.5">
+                    <span className="text-[10px] text-[#718096]">{fieldDef.label}</span>
+                    <select
+                      value={colMapping[fieldDef.key]}
+                      onChange={(e) => setColMapping((m) => ({ ...m, [fieldDef.key]: e.target.value }))}
+                      className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none"
+                    >
+                      <option value="">Auto-detect</option>
+                      {fileSchema.columns.map((col) => (
+                        <option key={col.column} value={col.column}>
+                          {col.column} ({col.inferred_type})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
                 ))}
               </div>
             </div>

@@ -351,28 +351,54 @@ def run_ingestion_pipeline(
             rec_type = record_type_aliases.get(raw_rec_type, raw_rec_type)
             if rec_type not in VALID_RECORD_TYPES:
                 rec_type = default_record_type if default_record_type in VALID_RECORD_TYPES else "REVENUE"
-            amount = _parse_decimal(
-                field(
-                    row,
-                    "amount",
-                    "total",
-                    "value",
-                    "price",
-                    "revenue",
-                    "sales",
-                    "total_amount",
-                    "net_amount",
-                    "gross_amount",
-                    "amount_usd",
-                    "amount_kes",
-                    "subtotal",
-                    "grand_total",
-                    "cost",
-                    "spend",
-                    "expense",
-                    "balance",
-                )
+            raw_amount = field(
+                row,
+                "amount",
+                "total",
+                "value",
+                "price",
+                "revenue",
+                "sales",
+                "total_amount",
+                "net_amount",
+                "gross_amount",
+                "amount_usd",
+                "amount_kes",
+                "subtotal",
+                "grand_total",
+                "cost",
+                "spend",
+                "expense",
+                "balance",
+                "income",
+                "salary",
+                "budget",
+                "profit",
+                "fee",
+                "charge",
+                "order_value",
+                "deal_value",
+                "monthly_revenue",
+                "total_revenue",
+                "marketing_spend",
+                "clv",
+                "ltv",
+                "unit_price",
+                "total_price",
+                "sales_amount",
+                "transaction_amount",
+                "payment_amount",
+                "paid",
+                "debit",
+                "credit",
+                "quantity",
+                "qty",
+                "units",
             )
+            if (raw_amount is None or str(raw_amount).strip() == "") and rec_type == "CUSTOMER":
+                amount = Decimal("0.0000")
+            else:
+                amount = _parse_decimal(raw_amount)
             currency = str(field(row, "currency", "curr") or default_currency).strip().upper()[:8]
             occurred_at = _parse_datetime(
                 field(
