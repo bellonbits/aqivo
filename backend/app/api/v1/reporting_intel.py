@@ -15,7 +15,7 @@ from app.services.ai_analyst import answer_financial_question
 from app.services.audit import audit
 from app.services.commercial_intel import compute_expense_intelligence, compute_sales_intelligence
 from app.services.financial_engine import compute_financial_statements
-from app.services.forecasting_engine import compute_forecast, compute_risk_alerts
+from app.services.forecasting_engine import compute_demand_forecast, compute_forecast, compute_risk_alerts
 from app.services.report_exporter import export_csv, export_pdf, export_xlsx
 
 router = APIRouter(prefix="/analytics-intel", tags=["Forecasting, Reports & AI Analyst"])
@@ -39,6 +39,13 @@ class AiAskIn(BaseModel):
     question: str = Field(min_length=2, max_length=1000)
 
 
+class DemandForecastIn(BaseModel):
+    product_id: uuid.UUID | None = None
+    horizon_days: int = Field(default=30, ge=7, le=180)
+    lead_time_days: int = Field(default=7, ge=1, le=90)
+    safety_stock_days: int = Field(default=3, ge=0, le=60)
+
+
 @router.get("/forecast")
 def get_forecast(
     horizon_months: int = Query(default=6, ge=1, le=24),
@@ -47,6 +54,22 @@ def get_forecast(
     db: Session = Depends(get_db),
 ):
     return compute_forecast(db, ctx.business_id, horizon_months=horizon_months, scenario=scenario)
+
+
+@router.post("/demand/forecast")
+def run_demand_forecast(
+    body: DemandForecastIn,
+    ctx: TenantContext = Depends(require("forecasting:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_demand_forecast(
+        db,
+        ctx.business_id,
+        product_id=body.product_id,
+        horizon_days=body.horizon_days,
+        lead_time_days=body.lead_time_days,
+        safety_stock_days=body.safety_stock_days,
+    )
 
 
 @router.get("/risks")

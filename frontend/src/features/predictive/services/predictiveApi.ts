@@ -1,5 +1,6 @@
 import { api } from '@/lib/api'
 import type {
+  DemandForecastResponse,
   ForecastResponse,
   MlModelItem,
   ModelPredictResponse,
@@ -30,6 +31,12 @@ export const predictiveApi = {
       horizon_steps: horizonSteps,
     }),
   listDatasets: () => api.get<{ items: Array<{ id: string; name: string; row_count: number }> }>('/analytics-bi/datasets'),
+  runDemandForecast: (payload: {
+    product_id?: string | null
+    horizon_days: number
+    lead_time_days: number
+    safety_stock_days: number
+  }) => api.post<DemandForecastResponse>('/analytics-intel/demand/forecast', payload),
 }
 
 export function loadPredictionLogs(): PredictionLogRecord[] {

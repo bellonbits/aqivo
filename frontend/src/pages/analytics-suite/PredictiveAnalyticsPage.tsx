@@ -114,6 +114,7 @@ export default function PredictiveAnalyticsPage() {
   const [predLogs, setPredLogs] = useState<PredictionLogRecord[]>(() => loadPredictionLogs())
   const [predSearch, setPredSearch] = useState('')
   const [modelStatusFilter, setModelStatusFilter] = useState<'ALL' | 'TRAINED' | 'DEPLOYED'>('ALL')
+  const [demandCfg, setDemandCfg] = useState({ horizon_days: 30, lead_time_days: 7, safety_stock_days: 3 })
 
   const forecastQ = useQuery({
     queryKey: ['pred-forecast', horizon, scenario],
@@ -145,6 +146,11 @@ export default function PredictiveAnalyticsPage() {
   const datasetsQ = useQuery({
     queryKey: ['bi-datasets', 'predictive'],
     queryFn: () => predictiveApi.listDatasets(),
+  })
+  const demandQ = useQuery({
+    queryKey: ['pred-demand-forecast', demandCfg],
+    queryFn: () => predictiveApi.runDemandForecast(demandCfg),
+    enabled: tab === 'demand',
   })
 
   const trainMut = useMutation({
@@ -414,13 +420,155 @@ export default function PredictiveAnalyticsPage() {
         </div>
       )}
 
-      {/* 4. DEMAND, 5. CUSTOMERS, 6. CHURN, 7. CLV */}
+      {/* 4. DEMAND & INVENTORY REPLENISHMENT */}
       {tab === 'demand' && (
-        <PredictiveNotice
-          title="Product Demand & Inventory Replenishment Forecasting"
-          description="Product-level demand forecasting and stock replenishment require dedicated SKU volume, stock-on-hand, and supplier lead-time datasets. Aqivo Analytics never fabricates inventory recommendations without stock and lead-time data."
-          requiredContract="Requires backend endpoint: POST /api/v1/analytics-intel/demand/forecast"
-        />
+        <div className="space-y-5">
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+              <div className="font-semibold text-[#172033] dark:text-white">SKU Demand &amp; Replenishment Parameters</div>
+              <div className="text-[11px] text-[#718096]">
+                Computed from 90-day non-cancelled order items and tracked product stock via POST /analytics-intel/demand/forecast.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="flex items-center gap-1.5 text-[#718096]">
+                Horizon:
+                <select
+                  value={demandCfg.horizon_days}
+                  onChange={(e) => setDemandCfg((c) => ({ ...c, horizon_days: Number(e.target.value) }))}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1 text-[#172033] dark:text-white"
+                >
+                  <option value={14}>14 days</option>
+                  <option value={30}>30 days</option>
+                  <option value={60}>60 days</option>
+                  <option value={90}>90 days</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1.5 text-[#718096]">
+                Lead time (d):
+                <input
+                  type="number"
+                  min={1}
+                  max={90}
+                  value={demandCfg.lead_time_days}
+                  onChange={(e) => setDemandCfg((c) => ({ ...c, lead_time_days: Math.max(1, Number(e.target.value) || 7) }))}
+                  className="w-16 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-[#172033] dark:text-white"
+                />
+              </label>
+              <label className="flex items-center gap-1.5 text-[#718096]">
+                Safety (d):
+                <input
+                  type="number"
+                  min={0}
+                  max={60}
+                  value={demandCfg.safety_stock_days}
+                  onChange={(e) => setDemandCfg((c) => ({ ...c, safety_stock_days: Math.max(0, Number(e.target.value) || 0) }))}
+                  className="w-16 rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-[#172033] dark:text-white"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => demandQ.refetch()}
+                className="rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white px-3 py-1.5 font-semibold"
+              >
+                {demandQ.isFetching ? 'Computing...' : 'Forecast Demand'}
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Active SKUs Evaluated"
+              value={demandQ.data?.summary?.products_evaluated ?? 0}
+              comparison={`Lead time ${demandCfg.lead_time_days}d + ${demandCfg.safety_stock_days}d safety`}
+            />
+            <MetricCard
+              label="Historical 90d Units"
+              value={(demandQ.data?.summary?.total_historical_90d_units ?? 0).toLocaleString()}
+              comparison="Observed order item volume"
+            />
+            <MetricCard
+              label={`Forecasted Units (${demandCfg.horizon_days}d)`}
+              value={(demandQ.data?.summary?.total_forecasted_units ?? 0).toLocaleString()}
+              comparison="Projected order demand"
+            />
+            <MetricCard
+              label="SKUs Needing Reorder"
+              value={demandQ.data?.summary?.products_needing_reorder ?? 0}
+              comparison="Tracked stock below reorder point"
+              status={(demandQ.data?.summary?.products_needing_reorder ?? 0) > 0 ? 'negative' : 'positive'}
+            />
+          </div>
+
+          <ChartContainer title="Daily Unit Demand (Historical 30d vs Forecast)" subtitle="Aggregated SKU order volume">
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={demandQ.data?.daily_series || []}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#718096' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#718096' }} />
+                  <Tooltip />
+                  <Line type="monotone" dataKey="historical_units" name="Historical Units" stroke="#172033" strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="forecast_units" name="Forecasted Units/Day" stroke="#00BFFF" strokeWidth={2} strokeDasharray="4 4" dot={false} />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </ChartContainer>
+
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Product / SKU' },
+              { key: 'stock', label: 'Stock On Hand', align: 'right' },
+              { key: 'hist', label: '90d Units', align: 'right' },
+              { key: 'rate', label: 'Daily Rate', align: 'right' },
+              { key: 'proj', label: `${demandCfg.horizon_days}d Forecast`, align: 'right' },
+              { key: 'cover', label: 'Days Cover', align: 'right' },
+              { key: 'reorder', label: 'Reorder Qty', align: 'right' },
+              { key: 'status', label: 'Status', align: 'right' },
+            ]}
+            rows={(demandQ.data?.items || []).map((item) => ({
+              name: (
+                <div>
+                  <div className="font-medium">{item.name}</div>
+                  <div className="text-[10px] font-mono text-[#718096]">{item.sku}</div>
+                </div>
+              ),
+              stock: item.track_stock ? (
+                <span className="font-semibold tabular-nums">{item.stock_qty ?? 0}</span>
+              ) : (
+                <span className="text-[#718096]">Untracked</span>
+              ),
+              hist: <span className="tabular-nums">{item.historical_90d_units.toLocaleString()}</span>,
+              rate: <span className="tabular-nums">{item.daily_demand_rate}/d</span>,
+              proj: (
+                <span className="tabular-nums">
+                  {item.forecasted_demand_units} ({item.forecast_low}–{item.forecast_high})
+                </span>
+              ),
+              cover: item.days_of_cover !== null ? `${item.days_of_cover}d` : '—',
+              reorder:
+                item.recommended_reorder_qty !== null ? (
+                  <span className="font-semibold tabular-nums text-[#0095D4]">{item.recommended_reorder_qty}</span>
+                ) : (
+                  '—'
+                ),
+              status: (
+                <StatusIndicator
+                  status={
+                    item.status === 'REORDER_NEEDED' || item.status === 'LOW_STOCK'
+                      ? 'warning'
+                      : item.status === 'HEALTHY'
+                        ? 'success'
+                        : 'neutral'
+                  }
+                  label={item.status}
+                />
+              ),
+            }))}
+            emptyTitle="No active products found"
+            emptyDescription="Add products and orders in your storefront or inventory to compute SKU demand forecasts."
+          />
+        </div>
       )}
       {tab === 'customers' && (
         <PredictiveNotice

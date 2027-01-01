@@ -194,3 +194,143 @@ def compute_risk_alerts(db: Session, business_id: uuid.UUID) -> list[dict[str, A
             )
 
     return alerts
+
+
+def compute_demand_forecast(
+    db: Session,
+    business_id: uuid.UUID,
+    *,
+    product_id: uuid.UUID | None = None,
+    horizon_days: int = 30,
+    lead_time_days: int = 7,
+    safety_stock_days: int = 3,
+) -> dict[str, Any]:
+    """Compute SKU-level demand forecast & inventory replenishment from Orders, OrderItems, and Product stock."""
+    import math
+    from datetime import datetime, timedelta, timezone
+    from app.models.business import Product
+    from app.models.commerce import Order, OrderItem
+
+    now = datetime.now(timezone.utc)
+    cutoff_90d = now - timedelta(days=90)
+
+    prod_q = select(Product).where(
+        Product.business_id == business_id,
+        Product.deleted_at.is_(None),
+        Product.status == "ACTIVE",
+    )
+    if product_id:
+        prod_q = prod_q.where(Product.id == product_id)
+    products = list(db.scalars(prod_q.order_by(Product.name)).all())
+
+    oi_q = (
+        select(OrderItem, Order.created_at)
+        .join(Order, OrderItem.order_id == Order.id)
+        .where(
+            Order.business_id == business_id,
+            Order.status != "CANCELLED",
+            Order.created_at >= cutoff_90d,
+        )
+    )
+    if product_id:
+        oi_q = oi_q.where(OrderItem.product_id == product_id)
+    order_items = list(db.execute(oi_q).all())
+
+    units_by_prod: dict[uuid.UUID, int] = defaultdict(int)
+    daily_units: dict[str, int] = defaultdict(int)
+    for item, ordered_at in order_items:
+        qty = int(item.quantity or 0)
+        if item.product_id:
+            units_by_prod[item.product_id] += qty
+        if ordered_at:
+            daily_units[ordered_at.strftime("%Y-%m-%d")] += qty
+
+    items_out: list[dict[str, Any]] = []
+    total_hist_units = 0
+    total_forecast_units = 0.0
+    reorder_count = 0
+
+    for p in products:
+        hist_units = units_by_prod.get(p.id, 0)
+        total_hist_units += hist_units
+        daily_rate = round(hist_units / 90.0, 2)
+        proj_units = round(daily_rate * horizon_days, 1)
+        total_forecast_units += proj_units
+
+        band = round(max(1.0, proj_units * 0.15), 1) if proj_units > 0 else 0.0
+        reorder_pt = round(daily_rate * (lead_time_days + safety_stock_days), 1)
+
+        if p.track_stock:
+            days_cover = round(p.stock_qty / daily_rate, 1) if daily_rate > 0 else None
+            if p.stock_qty < reorder_pt and daily_rate > 0:
+                rec_qty = max(0, math.ceil(reorder_pt + proj_units - p.stock_qty))
+                status = "REORDER_NEEDED"
+                reorder_count += 1
+            elif p.stock_qty <= (p.low_stock_threshold or 0):
+                rec_qty = max(0, (p.low_stock_threshold or 3) * 2 - p.stock_qty)
+                status = "LOW_STOCK"
+                reorder_count += 1
+            else:
+                rec_qty = 0
+                status = "HEALTHY"
+        else:
+            days_cover = None
+            rec_qty = None
+            status = "UNTRACKED_STOCK"
+
+        items_out.append(
+            {
+                "product_id": str(p.id),
+                "name": p.name,
+                "sku": p.sku or "—",
+                "track_stock": p.track_stock,
+                "stock_qty": p.stock_qty if p.track_stock else None,
+                "historical_90d_units": hist_units,
+                "daily_demand_rate": daily_rate,
+                "forecasted_demand_units": proj_units,
+                "forecast_low": round(max(0.0, proj_units - band), 1),
+                "forecast_high": round(proj_units + band, 1),
+                "days_of_cover": days_cover,
+                "reorder_point": reorder_pt,
+                "recommended_reorder_qty": rec_qty,
+                "status": status,
+            }
+        )
+
+    items_out.sort(key=lambda x: (-x["historical_90d_units"], x["name"]))
+
+    # Build historical + forecasted daily series (last 30d historical + horizon_days forecast)
+    series: list[dict[str, Any]] = []
+    for d_off in range(29, -1, -1):
+        d_str = (now - timedelta(days=d_off)).strftime("%Y-%m-%d")
+        series.append(
+            {
+                "date": d_str,
+                "historical_units": daily_units.get(d_str, 0),
+                "forecast_units": None,
+            }
+        )
+    avg_daily_total = round(total_hist_units / 90.0, 2)
+    for f_off in range(1, min(horizon_days, 60) + 1):
+        d_str = (now + timedelta(days=f_off)).strftime("%Y-%m-%d")
+        series.append(
+            {
+                "date": d_str,
+                "historical_units": None,
+                "forecast_units": avg_daily_total,
+            }
+        )
+
+    return {
+        "summary": {
+            "products_evaluated": len(products),
+            "total_historical_90d_units": total_hist_units,
+            "total_forecasted_units": round(total_forecast_units, 1),
+            "products_needing_reorder": reorder_count,
+            "horizon_days": horizon_days,
+            "lead_time_days": lead_time_days,
+            "safety_stock_days": safety_stock_days,
+        },
+        "daily_series": series,
+        "items": items_out[:100],
+    }

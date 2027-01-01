@@ -87,3 +87,38 @@ export interface RiskAlertItem {
   description?: string
   evidence?: string
 }
+
+export interface DemandSkuItem {
+  product_id: string
+  name: string
+  sku: string
+  track_stock: boolean
+  stock_qty: number | null
+  historical_90d_units: number
+  daily_demand_rate: number
+  forecasted_demand_units: number
+  forecast_low: number
+  forecast_high: number
+  days_of_cover: number | null
+  reorder_point: number
+  recommended_reorder_qty: number | null
+  status: 'REORDER_NEEDED' | 'LOW_STOCK' | 'HEALTHY' | 'UNTRACKED_STOCK' | string
+}
+
+export interface DemandForecastResponse {
+  summary: {
+    products_evaluated: number
+    total_historical_90d_units: number
+    total_forecasted_units: number
+    products_needing_reorder: number
+    horizon_days: number
+    lead_time_days: number
+    safety_stock_days: number
+  }
+  daily_series: Array<{
+    date: string
+    historical_units: number | null
+    forecast_units: number | null
+  }>
+  items: DemandSkuItem[]
+}
