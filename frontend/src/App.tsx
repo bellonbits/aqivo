@@ -262,6 +262,19 @@ export default function App() {
                   <Route path="bi/builder" element={<BiExplorerPage />} />
                   <Route path="bi/reports/builder" element={<BiExplorerPage />} />
                   <Route path="advanced" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/explore" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/statistics" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/distributions" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/correlation" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/regression" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/hypothesis-testing" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/time-series" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/cohorts" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/anomalies" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/outliers" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/comparisons" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/workspaces" element={<AdvancedAnalyticsPage />} />
+                  <Route path="advanced/history" element={<AdvancedAnalyticsPage />} />
                   <Route
                     path="*"
                     element={
