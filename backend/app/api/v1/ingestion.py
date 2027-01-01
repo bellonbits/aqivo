@@ -586,7 +586,7 @@ def delete_import_job(
         business_id=ctx.business_id,
         resource_type="import_job",
         resource_id=job_id,
-        metadata={"deleted_records": deleted_records, "filename": job.filename},
+        meta={"deleted_records": deleted_records, "filename": job.filename},
     )
     db.commit()
     return {"deleted_job_id": str(job_id), "deleted_records": deleted_records}
@@ -636,7 +636,7 @@ def clear_ingested_records(
         user_id=ctx.user.id,
         business_id=ctx.business_id,
         resource_type="ingested_record",
-        metadata={"deleted": deleted_count, "record_type": record_type, "import_job_id": str(import_job_id) if import_job_id else None},
+        meta={"deleted": deleted_count, "record_type": record_type, "import_job_id": str(import_job_id) if import_job_id else None},
     )
     db.commit()
     return {"deleted": deleted_count}
