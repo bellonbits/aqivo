@@ -95,3 +95,46 @@ def test_explore_histogram_boxplot_scatter_and_pivot(owner):
     # Nairobi has 3 rows: 1000, 1500, 2000 -> underlying avg = 1500.0 (NOT (1250 + 2000)/2 = 1625)
     assert p["row_totals"]["Nairobi"]["m_0"] == 1500.0
     assert round(p["grand_total"]["m_0"], 2) == round((1000 + 1500 + 2000 + 800 + 1200 + 5000 + 600) / 7, 2)
+
+    # 5. Dashboard widget persistence & 90D vs ALL totals parity
+    dash = owner.post("/api/v1/analytics-bi/dashboards", json={"name": "Kisumu"}).json()
+    w = owner.post(
+        f"/api/v1/analytics-bi/dashboards/{dash['id']}/widgets",
+        json={
+            "title": "Gross Sales (KES) (SUM)",
+            "chart_type": "KPI",
+            "dataset_id": ds_id,
+            "dimension": "",
+            "measure": "gross_sales_kes",
+            "config_json": {
+                "id": "w1",
+                "datasetId": ds_id,
+                "chartType": "KPI",
+                "dimension": "",
+                "measures": [{"field": "gross_sales_kes", "agg": "sum", "label": "Gross Sales (KES) (SUM)"}],
+            },
+        },
+    )
+    assert w.status_code == 201
+    detail = owner.get(f"/api/v1/analytics-bi/dashboards/{dash['id']}").json()
+    assert detail["widgets"][0]["dataset_id"] == ds_id
+
+    for dr in ("90D", "ALL"):
+        q_kpi = owner.post(
+            f"/api/v1/analytics-bi/datasets/{ds_id}/query",
+            json={
+                "dimensions": [],
+                "measures": [{"column": "gross_sales_kes", "aggregation": "sum", "alias": "m_0"}],
+                "date_range": dr,
+            },
+        ).json()
+        q_cat = owner.post(
+            f"/api/v1/analytics-bi/datasets/{ds_id}/query",
+            json={
+                "dimensions": ["category"],
+                "measures": [{"column": "gross_sales_kes", "aggregation": "sum", "alias": "m_0"}],
+                "date_range": dr,
+            },
+        ).json()
+        assert q_kpi["rows"][0]["m_0"] == 12100.0
+        assert round(sum(r["m_0"] for r in q_cat["rows"]), 2) == 12100.0

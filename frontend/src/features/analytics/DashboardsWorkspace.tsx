@@ -1,6 +1,5 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ResponsiveContainer, BarChart, Bar, LineChart, Line, XAxis, Tooltip } from 'recharts'
 import {
   LayoutGrid,
   List,
@@ -13,6 +12,7 @@ import {
   Pencil,
   Check,
   RefreshCw,
+  X,
 } from 'lucide-react'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
@@ -26,6 +26,74 @@ import {
   ExportMenu,
   type DateRangePreset,
 } from '@/components/analytics/AnalyticsUI'
+import { CHART_REGISTRY, type ChartTypeId } from './chartRegistry'
+import { VisualChartPicker } from './VisualChartPicker'
+import { ExploreChartCard, type ExploreChartConfig } from './ExploreChartCard'
+
+function hydrateWidgetToExploreConfig(w: any, fallbackDatasetId: string, wideOverride?: boolean): ExploreChartConfig {
+  const cfg = w.config && typeof w.config === 'object' ? w.config : {}
+  const chartType = ((cfg.chartType || w.chart_type || 'COLUMN') as ChartTypeId)
+  const isSingleVal = chartType === 'KPI' || chartType === 'GAUGE' || chartType === 'BULLET'
+
+  if (Array.isArray(cfg.measures) && cfg.measures.length > 0) {
+    return {
+      ...cfg,
+      id: w.id,
+      datasetId: cfg.datasetId || w.dataset_id || fallbackDatasetId,
+      chartType,
+      dimension: isSingleVal ? '' : (cfg.dimension ?? w.dimension ?? ''),
+      breakdownDim: cfg.breakdownDim ?? '',
+      dateGrain: cfg.dateGrain || 'month',
+      dateRangeOverride: cfg.dateRangeOverride || '',
+      topN: cfg.topN ?? 0,
+      includeOther: Boolean(cfg.includeOther),
+      sortOrder: cfg.sortOrder || 'DESC',
+      filters: Array.isArray(cfg.filters) ? cfg.filters : [],
+      crossFilterEnabled: cfg.crossFilterEnabled ?? true,
+      colSpan: wideOverride !== undefined ? (wideOverride ? 12 : 6) : (cfg.colSpan || 6),
+      options: {
+        title: (cfg.options?.title || w.title || '').trim(),
+        xAxisLabel: cfg.options?.xAxisLabel || '',
+        yAxisLabel: cfg.options?.yAxisLabel || '',
+        showLegend: cfg.options?.showLegend ?? true,
+        showDataLabels: cfg.options?.showDataLabels ?? false,
+        paletteName: cfg.options?.paletteName || 'Aqivo Cyan',
+        numberFormat: cfg.options?.numberFormat || 'AUTO',
+        targetLine: cfg.options?.targetLine || '',
+      },
+    }
+  }
+
+  // Legacy saved widget without full Explore config_json
+  const rawMeasure = w.measure || '*'
+  const cleanLabel = rawMeasure === '*' ? 'Record Count' : rawMeasure.replace(/_/g, ' ').replace(/\b\w/g, (ch: string) => ch.toUpperCase())
+  return {
+    id: w.id,
+    datasetId: w.dataset_id || fallbackDatasetId,
+    chartType,
+    dimension: isSingleVal ? '' : (w.dimension || 'category'),
+    breakdownDim: '',
+    measures: [{ field: rawMeasure, agg: rawMeasure === '*' ? 'count' : 'sum', label: cleanLabel }],
+    dateGrain: 'month',
+    dateRangeOverride: '',
+    topN: 0,
+    includeOther: false,
+    sortOrder: 'DESC',
+    filters: [],
+    crossFilterEnabled: true,
+    colSpan: wideOverride ? 12 : 6,
+    options: {
+      title: w.title || '',
+      xAxisLabel: '',
+      yAxisLabel: '',
+      showLegend: true,
+      showDataLabels: false,
+      paletteName: 'Aqivo Cyan',
+      numberFormat: 'AUTO',
+      targetLine: '',
+    },
+  }
+}
 
 export default function DashboardsWorkspace() {
   const qc = useQueryClient()
@@ -40,9 +108,12 @@ export default function DashboardsWorkspace() {
   const [activeDashId, setActiveDashId] = useState<string | null>(null)
   const [editMode, setEditMode] = useState(true)
   const [dateRange, setDateRange] = useState<DateRangePreset>('90D')
+  const [crossFilters, setCrossFilters] = useState<Array<{ column: string; value: string }>>([])
 
   const [widgetTitle, setWidgetTitle] = useState('')
-  const [widgetType, setWidgetType] = useState<'BAR' | 'LINE' | 'KPI' | 'TABLE' | 'TEXT'>('BAR')
+  const [widgetType, setWidgetType] = useState<ChartTypeId>('COLUMN')
+  const [widgetDim, setWidgetDim] = useState('category')
+  const [widgetMeasure, setWidgetMeasure] = useState('')
   const [configWidget, setConfigWidget] = useState<any | null>(null)
   const [deleteTarget, setDeleteTarget] = useState<any | null>(null)
   const [renameOpen, setRenameOpen] = useState(false)
@@ -51,18 +122,44 @@ export default function DashboardsWorkspace() {
   const [wideWidgets, setWideWidgets] = useState<Record<string, boolean>>({})
 
   const dashQ = useQuery({ queryKey: ['bi-dashboards'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/dashboards') })
+  const dsQ = useQuery({ queryKey: ['bi-datasets'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets') })
+  const defaultDatasetId = dsQ.data?.items?.[0]?.id || ''
+
+  const fieldsQ = useQuery({
+    queryKey: ['field-registry', 'dashboards', defaultDatasetId],
+    queryFn: () =>
+      api.get<{ items: any[] }>('/analytics-bi/fields', defaultDatasetId ? { dataset_id: defaultDatasetId } : undefined),
+    enabled: Boolean(defaultDatasetId),
+  })
+
   const dashDetailQ = useQuery({
     queryKey: ['bi-dash-detail', activeDashId],
     queryFn: () => api.get<any>(`/analytics-bi/dashboards/${activeDashId}`),
     enabled: Boolean(activeDashId),
   })
-  const liveDataQ = useQuery({
-    queryKey: ['bi-dash-live-data', dateRange],
-    queryFn: () =>
-      api.post<any>('/analytics-bi/queries/execute', {
-        sql: 'SELECT category AS label, SUM(amount_usd) AS total_usd FROM tenant_records GROUP BY category ORDER BY total_usd DESC',
-      }),
-  })
+
+  const dimFields = useMemo(
+    () => (fieldsQ.data?.items || []).filter((f: any) => f.role === 'dimension'),
+    [fieldsQ.data?.items]
+  )
+  const measureFields = useMemo(
+    () => (fieldsQ.data?.items || []).filter((f: any) => f.role === 'measure'),
+    [fieldsQ.data?.items]
+  )
+
+  const resolvedWidgetDim = widgetDim || dimFields[0]?.field_key || 'category'
+  const resolvedWidgetMeasure = widgetMeasure || measureFields[0]?.field_key || '*'
+
+  const pickerContext = useMemo(() => {
+    const hasDateDim = /date|time|month|year|day|created/i.test(resolvedWidgetDim)
+    const hasGeoDim = /region|county|city|location|branch|country/i.test(resolvedWidgetDim)
+    return {
+      dimCount: resolvedWidgetDim ? 1 : 0,
+      measureCount: measureFields.length >= 3 ? 3 : measureFields.length >= 2 ? 2 : 1,
+      hasDateDim,
+      hasGeoDim,
+    }
+  }, [resolvedWidgetDim, measureFields.length])
 
   const createDash = useMutation({
     mutationFn: () => api.post<any>('/analytics-bi/dashboards', { name: dashName }),
@@ -108,7 +205,48 @@ export default function DashboardsWorkspace() {
   })
 
   const addWidget = useMutation({
-    mutationFn: () => api.post(`/analytics-bi/dashboards/${activeDashId}/widgets`, { title: widgetTitle, chart_type: widgetType }),
+    mutationFn: () => {
+      const mMeta = measureFields.find((f: any) => f.field_key === resolvedWidgetMeasure)
+      const mLabel = mMeta?.display_name || (resolvedWidgetMeasure === '*' ? 'Record Count' : resolvedWidgetMeasure)
+      const isSingle = widgetType === 'KPI' || widgetType === 'GAUGE' || widgetType === 'BULLET'
+      const title =
+        widgetTitle.trim() ||
+        (isSingle ? mLabel : `${mLabel}${resolvedWidgetDim ? ` by ${resolvedWidgetDim}` : ''}`)
+      const config: ExploreChartConfig = {
+        id: `w-${Date.now()}`,
+        datasetId: defaultDatasetId,
+        chartType: widgetType,
+        dimension: isSingle ? '' : resolvedWidgetDim,
+        breakdownDim: '',
+        measures: [{ field: resolvedWidgetMeasure, agg: resolvedWidgetMeasure === '*' ? 'count' : 'sum', label: mLabel }],
+        dateGrain: 'month',
+        dateRangeOverride: '',
+        topN: 0,
+        includeOther: false,
+        sortOrder: 'DESC',
+        filters: [],
+        crossFilterEnabled: true,
+        colSpan: 6,
+        options: {
+          title,
+          xAxisLabel: '',
+          yAxisLabel: '',
+          showLegend: true,
+          showDataLabels: false,
+          paletteName: 'Aqivo Cyan',
+          numberFormat: 'AUTO',
+          targetLine: '',
+        },
+      }
+      return api.post(`/analytics-bi/dashboards/${activeDashId}/widgets`, {
+        title,
+        chart_type: widgetType,
+        dataset_id: defaultDatasetId || null,
+        dimension: isSingle ? '' : resolvedWidgetDim,
+        measure: resolvedWidgetMeasure,
+        config_json: config,
+      })
+    },
     onSuccess: () => {
       toast.ok('Widget added')
       setWidgetTitle('')
@@ -148,11 +286,17 @@ export default function DashboardsWorkspace() {
 
   const activeDash = dashDetailQ.data?.dashboard
   const widgets = dashDetailQ.data?.widgets || []
-  const liveRows = liveDataQ.data?.rows || []
-  const totalLive = liveRows.reduce((acc: number, r: any) => acc + (Number(r.total_usd) || 0), 0)
 
   const toggleFav = (id: string) => {
     setFavorites((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
+  }
+
+  const toggleCrossFilter = (column: string, value: string) => {
+    setCrossFilters((prev) => {
+      const exists = prev.some((cf) => cf.column === column && cf.value === value)
+      if (exists) return prev.filter((cf) => !(cf.column === column && cf.value === value))
+      return [...prev.filter((cf) => cf.column !== column), { column, value }]
+    })
   }
 
   return (
@@ -229,7 +373,10 @@ export default function DashboardsWorkspace() {
           {dashboards.map((d) => (
             <div
               key={d.id}
-              onClick={() => setActiveDashId(d.id)}
+              onClick={() => {
+                setActiveDashId(d.id)
+                setCrossFilters([])
+              }}
               className={`cursor-pointer rounded-lg border p-3.5 transition-colors ${
                 activeDashId === d.id
                   ? 'border-[#0095D4] bg-[#00BFFF]/8'
@@ -287,11 +434,14 @@ export default function DashboardsWorkspace() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => liveDataQ.refetch()}
+                    onClick={() => {
+                      void qc.invalidateQueries({ queryKey: ['bi-explore-card'] })
+                      void dashDetailQ.refetch()
+                    }}
                     aria-label="Refresh dashboard"
                     className="rounded-md border border-[#E7ECF2] dark:border-white/10 p-1.5 text-[#718096]"
                   >
-                    <RefreshCw className="size-3.5" />
+                    <RefreshCw className={`size-3.5 ${dashDetailQ.isFetching ? 'animate-spin' : ''}`} />
                   </button>
                   <button
                     type="button"
@@ -339,6 +489,21 @@ export default function DashboardsWorkspace() {
                 </div>
               </div>
 
+              {crossFilters.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {crossFilters.map((cf) => (
+                    <button
+                      key={`${cf.column}:${cf.value}`}
+                      type="button"
+                      onClick={() => toggleCrossFilter(cf.column, cf.value)}
+                      className="inline-flex items-center gap-1 rounded-full bg-[#00BFFF]/15 text-[#0095D4] px-2.5 py-0.5 font-semibold"
+                    >
+                      Cross-filter: {cf.column} = {cf.value} <X className="size-3" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
               {editMode && (
                 <form
                   onSubmit={(e) => {
@@ -348,83 +513,103 @@ export default function DashboardsWorkspace() {
                   className="flex flex-wrap items-center gap-2 rounded-md bg-[#F7F9FC] dark:bg-[#0B1220] p-2.5 border border-[#E7ECF2] dark:border-white/10"
                 >
                   <input
-                    required
-                    placeholder="Add widget title..."
+                    placeholder="Add widget title (optional)..."
                     value={widgetTitle}
                     onChange={(e) => setWidgetTitle(e.target.value)}
-                    className="flex-1 min-w-[160px] rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 outline-none"
+                    className="flex-1 min-w-[140px] rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 outline-none"
                   />
-                  <select
+                  {dimFields.length > 0 && (
+                    <select
+                      value={resolvedWidgetDim}
+                      onChange={(e) => setWidgetDim(e.target.value)}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1.5 text-[11px]"
+                    >
+                      {dimFields.map((d: any) => (
+                        <option key={d.field_key} value={d.field_key}>{d.display_name}</option>
+                      ))}
+                    </select>
+                  )}
+                  {measureFields.length > 0 && (
+                    <select
+                      value={resolvedWidgetMeasure}
+                      onChange={(e) => setWidgetMeasure(e.target.value)}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1.5 text-[11px]"
+                    >
+                      {measureFields.map((m: any) => (
+                        <option key={m.field_key} value={m.field_key}>{m.display_name}</option>
+                      ))}
+                      <option value="*">Record Count</option>
+                    </select>
+                  )}
+                  <VisualChartPicker
                     value={widgetType}
-                    onChange={(e) => setWidgetType(e.target.value as any)}
-                    className="rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5"
-                  >
-                    <option value="BAR">Bar Chart</option>
-                    <option value="LINE">Line Chart</option>
-                    <option value="KPI">KPI Card</option>
-                    <option value="TABLE">Table</option>
-                    <option value="TEXT">Text Note</option>
-                  </select>
+                    onChange={(ct) => setWidgetType(ct)}
+                    onPromptFields={(def) => {
+                      const fallback = CHART_REGISTRY.find((c) => c.id === def.id)
+                      if (fallback) setWidgetType(fallback.id)
+                    }}
+                    context={pickerContext}
+                  />
                   <button type="submit" className="rounded bg-[#0095D4] text-white px-3 py-1.5 font-medium">
                     Add Widget
                   </button>
                 </form>
               )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {widgets.map((w: any) => (
-                  <div
-                    key={w.id}
-                    className={`rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4 space-y-2 ${
-                      wideWidgets[w.id] ? 'sm:col-span-2' : ''
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="font-semibold">{w.title}</p>
-                      <div className="flex items-center gap-1.5">
-                        <StatusIndicator status="neutral" label={w.chart_type} />
-                        {editMode && (
-                          <button
-                            type="button"
-                            onClick={() => setConfigWidget(w)}
-                            className="rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-0.5 text-[10px] text-[#718096]"
-                          >
-                            Configure
-                          </button>
-                        )}
+              <div className="grid grid-cols-12 gap-3">
+                {widgets.map((w: any) => {
+                  if (w.chart_type === 'TEXT') {
+                    return (
+                      <div
+                        key={w.id}
+                        className={`rounded-lg border border-[#E7ECF2] dark:border-white/10 p-4 space-y-2 ${
+                          wideWidgets[w.id] ? 'col-span-12' : 'col-span-12 md:col-span-6'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="font-semibold">{w.title}</p>
+                          {editMode && (
+                            <button
+                              type="button"
+                              onClick={() => setConfigWidget(w)}
+                              className="rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-0.5 text-[10px] text-[#718096]"
+                            >
+                              Configure
+                            </button>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#718096]">Executive commentary &amp; dashboard annotations.</p>
                       </div>
-                    </div>
+                    )
+                  }
 
-                    {w.chart_type === 'KPI' ? (
-                      <p className="text-2xl font-bold tabular-nums text-[#0095D4]">{totalLive.toLocaleString()} USD</p>
-                    ) : w.chart_type === 'TEXT' ? (
-                      <p className="text-[11px] text-[#718096]">Executive commentary &amp; dashboard annotations.</p>
-                    ) : w.chart_type === 'LINE' ? (
-                      <div className="h-32">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <LineChart data={liveRows.slice(0, 6)}>
-                            <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#718096' }} />
-                            <Tooltip />
-                            <Line type="monotone" dataKey="total_usd" stroke="#00BFFF" strokeWidth={2} />
-                          </LineChart>
-                        </ResponsiveContainer>
-                      </div>
-                    ) : (
-                      <div className="h-32">
-                        <ResponsiveContainer width="100%" height="100%">
-                          <BarChart data={liveRows.slice(0, 6)}>
-                            <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#718096' }} />
-                            <Tooltip />
-                            <Bar dataKey="total_usd" fill="#0095D4" radius={[3, 3, 0, 0]} />
-                          </BarChart>
-                        </ResponsiveContainer>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                  const cardConfig = hydrateWidgetToExploreConfig(w, defaultDatasetId, wideWidgets[w.id])
+                  const hasDateDim = /date|time|month|year|day|created/i.test(cardConfig.dimension)
+
+                  return (
+                    <ExploreChartCard
+                      key={w.id}
+                      card={cardConfig}
+                      fallbackDatasetId={defaultDatasetId}
+                      globalDateRange={dateRange}
+                      globalFilters={[]}
+                      crossFilters={crossFilters}
+                      isSelected={false}
+                      canDelete={editMode}
+                      hasDateDim={hasDateDim}
+                      showAddToDashboard={false}
+                      draggableCard={false}
+                      onSelect={() => {}}
+                      onDelete={() => deleteWidget.mutate(w.id)}
+                      onToggleSize={() => setWideWidgets((p) => ({ ...p, [w.id]: !p[w.id] }))}
+                      onConfigure={editMode ? () => setConfigWidget(w) : undefined}
+                      onCrossFilter={toggleCrossFilter}
+                    />
+                  )
+                })}
                 {widgets.length === 0 && (
-                  <div className="sm:col-span-2">
-                    <EmptyState title="No widgets on this dashboard yet" description="Use the bar above to add KPIs, charts, tables, or text blocks." />
+                  <div className="col-span-12">
+                    <EmptyState title="No widgets on this dashboard yet" description="Use the bar above to add KPIs, charts, or tables." />
                   </div>
                 )}
               </div>
@@ -448,7 +633,7 @@ export default function DashboardsWorkspace() {
                 checked={Boolean(wideWidgets[configWidget.id])}
                 onChange={(e) => setWideWidgets((p) => ({ ...p, [configWidget.id]: e.target.checked }))}
               />
-              Full-width (2-column span)
+              Full width (2 columns)
             </label>
             <button
               type="button"
@@ -461,16 +646,24 @@ export default function DashboardsWorkspace() {
         )}
       </ConfigurationDrawer>
 
-      {/* Rename Modal */}
-      {renameOpen && activeDashId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4" onClick={() => setRenameOpen(false)}>
+      <ConfirmationModal
+        open={Boolean(deleteTarget)}
+        title="Delete Dashboard"
+        description={`Delete "${deleteTarget?.name}" and all its widgets?`}
+        confirmLabel="Delete"
+        destructive
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={() => deleteTarget && deleteDash.mutate(deleteTarget.id)}
+      />
+
+      {renameOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              patchDash.mutate({ id: activeDashId, body: { name: renameVal } })
+              if (activeDashId) patchDash.mutate({ id: activeDashId, body: { name: renameVal } })
             }}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3"
+            className="w-full max-w-sm rounded-xl border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-5 space-y-3"
           >
             <h3 className="text-sm font-semibold">Rename Dashboard</h3>
             <input
@@ -479,31 +672,15 @@ export default function DashboardsWorkspace() {
               onChange={(e) => setRenameVal(e.target.value)}
               className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-3 py-2 text-xs"
             />
-            <div className="flex justify-end gap-2 text-xs">
-              <button type="button" onClick={() => setRenameOpen(false)} className="px-3 py-1.5 text-[#718096]">Cancel</button>
-              <button type="submit" className="rounded-md bg-[#0095D4] text-white px-3 py-1.5 font-medium">Save</button>
+            <div className="flex justify-end gap-2">
+              <button type="button" onClick={() => setRenameOpen(false)} className="rounded border px-3 py-1.5">Cancel</button>
+              <button type="submit" className="rounded bg-[#0095D4] text-white px-3 py-1.5 font-medium">Save</button>
             </div>
           </form>
         </div>
       )}
 
-      <ConfirmationModal
-        open={Boolean(deleteTarget)}
-        title="Delete Dashboard?"
-        description={`This will permanently delete "${deleteTarget?.name || ''}" and all of its widgets.`}
-        confirmLabel="Delete"
-        destructive
-        onConfirm={() => deleteTarget && deleteDash.mutate(deleteTarget.id)}
-        onCancel={() => setDeleteTarget(null)}
-      />
-
-      <ShareDialog
-        open={Boolean(shareData)}
-        title="Share & Embed Dashboard"
-        shareUrl={shareData?.url || ''}
-        embedSnippet={shareData?.snippet}
-        onClose={() => setShareData(null)}
-      />
+      <ShareDialog open={Boolean(shareData)} title="Share Dashboard" shareUrl={shareData?.url || ''} embedSnippet={shareData?.snippet} onClose={() => setShareData(null)} />
     </div>
   )
 }

@@ -109,11 +109,14 @@ export function ExploreChartCard({
   onDelete,
   onToggleSize,
   onAddToDashboard,
+  onConfigure,
   onCrossFilter,
   onDragStart,
   onDragOver,
   onDrop,
   onSqlGenerated,
+  showAddToDashboard = true,
+  draggableCard = true,
 }: {
   card: ExploreChartConfig
   fallbackDatasetId: string
@@ -124,15 +127,18 @@ export function ExploreChartCard({
   canDelete: boolean
   hasDateDim: boolean
   onSelect: () => void
-  onDuplicate: () => void
+  onDuplicate?: () => void
   onDelete: () => void
   onToggleSize: () => void
-  onAddToDashboard: () => void
+  onAddToDashboard?: () => void
+  onConfigure?: () => void
   onCrossFilter: (column: string, value: string) => void
-  onDragStart: () => void
-  onDragOver: (e: React.DragEvent) => void
-  onDrop: () => void
+  onDragStart?: () => void
+  onDragOver?: (e: React.DragEvent) => void
+  onDrop?: () => void
   onSqlGenerated?: (sql: string) => void
+  showAddToDashboard?: boolean
+  draggableCard?: boolean
 }) {
   const toast = useToast()
   const svgWrapRef = useRef<HTMLDivElement>(null)
@@ -286,8 +292,19 @@ export function ExploreChartCard({
   }, [queryQ.data?.rows, card.dimension, card.breakdownDim, card.measures, card.chartType])
 
   const palette = CHART_PALETTES[card.options.paletteName] || CHART_PALETTES['Aqivo Cyan']
-  const effectiveFmt: NumberFormatMode = card.chartType === 'STACKED_100_BAR' ? 'PCT' : card.options.numberFormat
-  const fmtVal = (v: number) => formatChartValue(v, effectiveFmt)
+  const primaryFieldText = `${card.measures[0]?.field || ''} ${card.measures[0]?.label || ''}`.toLowerCase()
+  const detectedCurrency = primaryFieldText.includes('kes') || primaryFieldText.includes('ksh')
+    ? 'KES'
+    : primaryFieldText.includes('usd')
+      ? 'USD'
+      : ''
+  const effectiveFmt: NumberFormatMode =
+    card.chartType === 'STACKED_100_BAR'
+      ? 'PCT'
+      : card.options.numberFormat === 'AUTO' && detectedCurrency === 'KES' && card.chartType === 'KPI'
+        ? 'KES'
+        : card.options.numberFormat
+  const fmtVal = (v: number) => formatChartValue(v, effectiveFmt, detectedCurrency || 'KES')
   const targetNum =
     card.options.targetLine.trim() !== '' && !Number.isNaN(Number(card.options.targetLine))
       ? Number(card.options.targetLine)
@@ -343,8 +360,8 @@ export function ExploreChartCard({
     }
     if (queryQ.isLoading) return <LoadingSkeleton rows={4} />
     if (queryQ.isError) return <ErrorState message={(queryQ.error as Error).message} onRetry={() => queryQ.refetch()} />
-    if (!chartData.length) {
-      return <EmptyState title="No matching rows" description="Adjust filters or date range." />
+    if (!chartData.length || (queryQ.data && queryQ.data.filtered_row_count === 0)) {
+      return <EmptyState title="No data for this period" description="Adjust filters or date range." />
     }
 
     if (card.chartType === 'KPI') {
@@ -1090,13 +1107,15 @@ export function ExploreChartCard({
     )
   }
 
-  const displayTitle =
-    card.options.title.trim() ||
-    `${card.measures.map((m) => m.label).join(' & ')}${card.dimension ? ` by ${card.dimension}` : ''}`
+  const isSingleVal = card.chartType === 'KPI' || card.chartType === 'GAUGE' || card.chartType === 'BULLET'
+  const rawTitle = card.options.title.trim()
+  const displayTitle = isSingleVal
+    ? (rawTitle ? rawTitle.replace(/\s+by\s+.+$/i, '') : card.measures.map((m) => m.label).join(' & '))
+    : rawTitle || `${card.measures.map((m) => m.label).join(' & ')}${card.dimension ? ` by ${card.dimension}` : ''}`
 
   return (
     <div
-      draggable
+      draggable={draggableCard}
       onDragStart={onDragStart}
       onDragOver={onDragOver}
       onDrop={onDrop}
@@ -1139,9 +1158,11 @@ export function ExploreChartCard({
           <button type="button" onClick={() => queryQ.refetch()} title="Refresh chart" className="p-1 text-[#718096] hover:text-[#0095D4]">
             <RefreshCw className={`size-3.5 ${queryQ.isFetching ? 'animate-spin' : ''}`} />
           </button>
-          <button type="button" onClick={onDuplicate} title="Duplicate chart" className="p-1 text-[#718096] hover:text-[#0095D4]">
-            <Copy className="size-3.5" />
-          </button>
+          {onDuplicate && (
+            <button type="button" onClick={onDuplicate} title="Duplicate chart" className="p-1 text-[#718096] hover:text-[#0095D4]">
+              <Copy className="size-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleSize}
@@ -1150,9 +1171,16 @@ export function ExploreChartCard({
           >
             <LayoutGrid className="size-3.5" />
           </button>
-          <button type="button" onClick={onAddToDashboard} title="Add to Dashboard" className="px-1.5 py-0.5 rounded border border-[#E7ECF2] dark:border-white/10 text-[10px] font-medium text-[#0095D4] hover:border-[#0095D4]">
-            +Dashboard
-          </button>
+          {showAddToDashboard && onAddToDashboard && (
+            <button type="button" onClick={onAddToDashboard} title="Add to Dashboard" className="px-1.5 py-0.5 rounded border border-[#E7ECF2] dark:border-white/10 text-[10px] font-medium text-[#0095D4] hover:border-[#0095D4]">
+              +Dashboard
+            </button>
+          )}
+          {onConfigure && (
+            <button type="button" onClick={onConfigure} title="Configure widget" className="px-1.5 py-0.5 rounded border border-[#E7ECF2] dark:border-white/10 text-[10px] font-medium text-[#718096] hover:text-[#0095D4]">
+              Configure
+            </button>
+          )}
           <button type="button" onClick={exportCsv} title="Export CSV" className="p-1 text-[#718096] hover:text-[#172033]">
             <Download className="size-3.5" />
           </button>

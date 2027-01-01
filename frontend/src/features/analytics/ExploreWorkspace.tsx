@@ -287,7 +287,11 @@ export default function ExploreWorkspace() {
       for (let i = 0; i < toAdd.length; i++) {
         const c = toAdd[i]
         await api.post(`/analytics-bi/dashboards/${dashId}/widgets`, {
-          title: c.options.title.trim() || `${c.measures.map((m) => m.label).join(' & ')} by ${c.dimension || 'All'}`,
+          title:
+            c.options.title.trim() ||
+            (c.chartType === 'KPI' || c.chartType === 'GAUGE' || c.chartType === 'BULLET'
+              ? c.measures.map((m) => m.label).join(' & ')
+              : `${c.measures.map((m) => m.label).join(' & ')}${c.dimension ? ` by ${c.dimension}` : ''}`),
           chart_type: c.chartType,
           dataset_id: c.datasetId || activeDatasetId || null,
           dimension: c.dimension || 'month',

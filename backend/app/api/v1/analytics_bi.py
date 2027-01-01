@@ -700,6 +700,7 @@ def get_dashboard(dashboard_id: uuid.UUID, ctx: TenantContext = Depends(require(
                 "title": w.title,
                 "chart_type": w.chart_type,
                 "metric_key": w.metric_key,
+                "dataset_id": str(w.dataset_id) if w.dataset_id else None,
                 "dimension": w.dimension,
                 "measure": w.measure,
                 "config": w.config_json or {},
