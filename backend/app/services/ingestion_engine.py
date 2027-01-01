@@ -317,9 +317,10 @@ def _validate_typed_value(raw: Any, field_type: str, required: bool = False) -> 
     if ft in ("date", "datetime"):
         return _parse_datetime(raw).isoformat()
     if ft == "email":
-        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val_str):
+        cleaned_email = val_str.lower()
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", cleaned_email):
             raise ValueError(f"Invalid email: {raw!r}")
-        return val_str
+        return cleaned_email
     if ft == "url":
         if not re.match(r"^https?://", val_str, re.IGNORECASE):
             raise ValueError(f"Invalid URL: {raw!r}")
@@ -329,7 +330,7 @@ def _validate_typed_value(raw: Any, field_type: str, required: bool = False) -> 
             return json.loads(val_str)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON: {raw!r}") from exc
-    return val_str
+    return re.sub(r"\s+", " ", val_str).strip()
 
 
 def _prepare_universal_rows(
@@ -535,6 +536,196 @@ def validate_ingestion_rows(
         "error_rows": err_count,
         "errors": errors,
         "sample_mapped": [p["normalized_payload"] for p in prepared[:10]],
+    }
+
+
+_AI_SUPPORTED_TYPES = {
+    "string",
+    "integer",
+    "float",
+    "currency",
+    "boolean",
+    "date",
+    "datetime",
+    "email",
+    "url",
+    "categorical",
+    "json",
+}
+
+_PREFIXED_ID_RE = re.compile(r"^[A-Za-z]{1,10}[-_][0-9A-Za-z]+$")
+
+
+def _deterministic_ai_fallback(raw_rows: list[dict[str, Any]], filename: str | None = None) -> dict[str, Any]:
+    """Deterministic fallback when no LLM provider is configured or returns invalid output."""
+    headers = list(raw_rows[0].keys()) if raw_rows else []
+    sample = raw_rows[:25]
+    columns: list[dict[str, Any]] = []
+    issues: list[str] = []
+
+    for col in headers:
+        vals = [str(r.get(col)).strip() for r in sample if r.get(col) is not None and str(r.get(col)).strip() != ""]
+        lower_col = col.strip().lower()
+        target_field = re.sub(r"[^a-z0-9]+", "_", lower_col).strip("_") or "field"
+        dtype = "string"
+        cleaning_action = "Trim whitespace"
+
+        if vals and all(_PREFIXED_ID_RE.match(v) for v in vals):
+            dtype = "string"
+            cleaning_action = "Preserve prefixed identifier as string"
+        elif any(k in lower_col for k in ("email", "e_mail")):
+            dtype = "email"
+            cleaning_action = "Trim and lowercase email"
+        elif any(k in lower_col for k in ("url", "website", "link")):
+            dtype = "url"
+            cleaning_action = "Trim and validate URL scheme"
+        elif any(k in lower_col for k in ("amount", "price", "revenue", "cost", "total", "balance", "salary")):
+            dtype = "currency"
+            cleaning_action = "Strip currency symbols and commas"
+        elif any(k in lower_col for k in ("date", "created", "updated", "timestamp")) and not any(
+            k in lower_col for k in ("id", "code", "sku", "ref")
+        ):
+            dtype = "date"
+            cleaning_action = "Standardize to ISO-8601 date"
+        elif vals and all(re.match(r"^-?\d+$", v.replace(",", "")) for v in vals):
+            dtype = "integer"
+            cleaning_action = "Parse integer and strip commas"
+        elif vals and all(re.match(r"^-?\d+(\.\d+)?$", v.replace(",", "")) for v in vals):
+            dtype = "float"
+            cleaning_action = "Parse decimal number"
+        elif vals and all(v.lower() in ("true", "false", "yes", "no", "1", "0") for v in vals):
+            dtype = "boolean"
+            cleaning_action = "Normalize boolean values"
+
+        if any("  " in str(r.get(col, "")) for r in sample):
+            issues.append(f"Column '{col}' contains extra internal whitespace that will be normalized.")
+
+        columns.append(
+            {
+                "source_col": col,
+                "target_field": target_field,
+                "data_type": dtype,
+                "required": target_field in {"id", "external_id", "email", "date", "amount"},
+                "cleaning_action": cleaning_action,
+            }
+        )
+
+    col_names = " ".join(c["target_field"] for c in columns)
+    domain = "general"
+    record_type = "CUSTOM"
+    if any(k in col_names for k in ("amount", "invoice", "revenue", "expense")):
+        domain = "financial"
+        record_type = "REVENUE" if "revenue" in col_names else "TRANSACTION"
+    elif any(k in col_names for k in ("customer", "lead", "order", "product")):
+        domain = "sales_commercial"
+        record_type = "CUSTOMERS" if "customer" in col_names else "ORDERS"
+    elif any(k in col_names for k in ("employee", "staff", "department", "salary")):
+        domain = "operations_hr"
+        record_type = "EMPLOYEES"
+
+    return {
+        "engine": "deterministic_fallback",
+        "domain": domain,
+        "record_type": record_type,
+        "summary": f"Analyzed {len(headers)} columns from {filename or 'uploaded dataset'} using deterministic schema rules.",
+        "issues": issues[:6],
+        "columns": columns,
+    }
+
+
+def ai_analyze_and_clean_schema(raw_rows: list[dict[str, Any]], filename: str | None = None) -> dict[str, Any]:
+    """Use configured LLM (Groq/Anthropic) to infer schema, domain, and cleaning rules with safe fallback."""
+    if not raw_rows:
+        return {
+            "engine": "deterministic_fallback",
+            "domain": "general",
+            "record_type": "CUSTOM",
+            "summary": "No sample rows provided.",
+            "issues": [],
+            "columns": [],
+        }
+
+    fallback = _deterministic_ai_fallback(raw_rows, filename)
+    headers = list(raw_rows[0].keys())
+    sample_rows = raw_rows[:12]
+
+    system = (
+        "You are an enterprise data engineering and data quality assistant. "
+        "Analyze the CSV/Excel sample rows and return ONLY valid JSON with keys: "
+        "domain (one of: financial, sales_commercial, operations_hr, marketing, product_analytics, general), "
+        "record_type (short uppercase identifier like CUSTOMERS, ORDERS, EMPLOYEES, INVENTORY, REVENUE, CUSTOM), "
+        "summary (1-2 concise sentences), "
+        "issues (array of up to 5 concrete data-quality observations), "
+        "columns (array of objects with keys: source_col, target_field, data_type, required, cleaning_action). "
+        "Allowed data_type values: string, integer, float, currency, boolean, date, datetime, email, url, categorical, json. "
+        "CRITICAL: Never classify prefixed IDs like AQV-01106, ORD-102, INV-2025 as date or datetime; classify them as string."
+    )
+    prompt = json.dumps(
+        {
+            "filename": filename or "dataset.csv",
+            "headers": headers,
+            "sample_rows": sample_rows,
+        },
+        ensure_ascii=False,
+        default=str,
+    )
+
+    try:
+        from app.services.llm import call_llm_json
+
+        ai_resp = call_llm_json(system=system, prompt=prompt, max_tokens=2000)
+    except Exception:
+        ai_resp = None
+
+    if not isinstance(ai_resp, dict) or not isinstance(ai_resp.get("columns"), list):
+        return fallback
+
+    sample_by_col = {
+        h: [str(r.get(h)).strip() for r in sample_rows if r.get(h) is not None and str(r.get(h)).strip() != ""]
+        for h in headers
+    }
+    ai_col_map = {
+        str(c.get("source_col")): c
+        for c in ai_resp.get("columns", [])
+        if isinstance(c, dict) and c.get("source_col")
+    }
+
+    merged_columns: list[dict[str, Any]] = []
+    for fb_col in fallback["columns"]:
+        src = fb_col["source_col"]
+        ai_col = ai_col_map.get(src, {})
+        dtype = str(ai_col.get("data_type") or fb_col["data_type"]).strip().lower()
+        if dtype not in _AI_SUPPORTED_TYPES:
+            dtype = fb_col["data_type"]
+        # Guardrail: never allow prefixed IDs like AQV-01106 to be classified as date/datetime
+        vals = sample_by_col.get(src, [])
+        if dtype in ("date", "datetime") and vals and all(_PREFIXED_ID_RE.match(v) for v in vals):
+            dtype = "string"
+
+        target_field = re.sub(
+            r"[^a-z0-9]+",
+            "_",
+            str(ai_col.get("target_field") or fb_col["target_field"]).strip().lower(),
+        ).strip("_") or fb_col["target_field"]
+
+        merged_columns.append(
+            {
+                "source_col": src,
+                "target_field": target_field,
+                "data_type": dtype,
+                "required": bool(ai_col.get("required", fb_col["required"])),
+                "cleaning_action": str(ai_col.get("cleaning_action") or fb_col["cleaning_action"]),
+            }
+        )
+
+    issues = [str(i) for i in (ai_resp.get("issues") or []) if i][:6]
+    return {
+        "engine": "ai",
+        "domain": str(ai_resp.get("domain") or fallback["domain"]),
+        "record_type": str(ai_resp.get("record_type") or fallback["record_type"]).upper(),
+        "summary": str(ai_resp.get("summary") or fallback["summary"]),
+        "issues": issues,
+        "columns": merged_columns,
     }
 
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowUpTrayIcon, CheckBadgeIcon, PlayIcon } from '@heroicons/react/24/outline'
+import { ArrowUpTrayIcon, CheckBadgeIcon, PlayIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { DataTable, StatusIndicator } from '@/components/analytics/AnalyticsUI'
@@ -89,6 +89,36 @@ function inferDefaultType(inferred: string, colName: string): string {
   return 'string'
 }
 
+interface AiAnalyzeResult {
+  engine: string
+  domain: string
+  record_type: string
+  summary: string
+  issues: string[]
+  columns: Array<{
+    source_col: string
+    target_field: string
+    data_type: string
+    required: boolean
+    cleaning_action: string
+  }>
+}
+
+const AI_DOMAIN_MAP: Record<string, string> = {
+  financial: 'Financial',
+  sales_commercial: 'Sales and Commercial',
+  marketing: 'Marketing',
+  operations_hr: 'Human Resources',
+  product_analytics: 'Customer Intelligence',
+  general: 'Other',
+}
+
+function mapAiType(dt: string): string {
+  const norm = dt.toLowerCase()
+  if (norm === 'float') return 'decimal'
+  return DATA_TYPES.includes(norm) ? norm : 'string'
+}
+
 export function UniversalImportCard() {
   const qc = useQueryClient()
   const toast = useToast()
@@ -102,6 +132,7 @@ export function UniversalImportCard() {
 
   const [fileSchema, setFileSchema] = useState<{ filename: string; total_rows: number; columns: SchemaCol[] } | null>(null)
   const [rules, setRules] = useState<ColumnRule[]>([])
+  const [aiAnalysis, setAiAnalysis] = useState<AiAnalyzeResult | null>(null)
   const [validationResult, setValidationResult] = useState<{
     total_rows: number
     valid_rows: number
@@ -135,6 +166,48 @@ export function UniversalImportCard() {
         }))
       )
       toast.ok(`Detected ${res.columns.length} columns across ${res.total_rows} rows`)
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const aiAnalyzeMut = useMutation({
+    mutationFn: async () => {
+      if (!file) throw new Error('Select a CSV or Excel (.xlsx) file first')
+      const fd = new FormData()
+      fd.append('file', file)
+      return api.upload<AiAnalyzeResult>('/ingestion/ai-analyze', fd)
+    },
+    onSuccess: (res) => {
+      setAiAnalysis(res)
+      const mappedDomain =
+        res.record_type === 'INVENTORY'
+          ? 'Operations'
+          : AI_DOMAIN_MAP[res.domain] || 'Other'
+      setDomain(mappedDomain)
+      const options = DOMAIN_CATEGORIES[mappedDomain] || DOMAIN_CATEGORIES.Other
+      const rt = res.record_type.replace(/S$/, '')
+      const matched =
+        options.find((o) => o.recordType === res.record_type || o.recordType === rt) || options[0]
+      if (matched) setSubCategory(matched.recordType)
+
+      if (res.columns?.length) {
+        const aiByCol = new Map(res.columns.map((c) => [c.source_col, c]))
+        setRules((prev) =>
+          prev.map((r) => {
+            const c = aiByCol.get(r.sourceCol)
+            if (!c) return r
+            return {
+              ...r,
+              targetField: c.target_field || r.targetField,
+              dataType: mapAiType(c.data_type),
+              required: Boolean(c.required),
+              ignore: false,
+            }
+          })
+        )
+      }
+      setValidationResult(null)
+      toast.ok(`AI standardized ${res.columns.length} columns (${res.engine === 'ai' ? 'LLM' : 'Smart Rules'})`)
     },
     onError: (e: Error) => toast.err(e.message),
   })
@@ -203,6 +276,7 @@ export function UniversalImportCard() {
         setFile(null)
         setFileSchema(null)
         setRules([])
+        setAiAnalysis(null)
         setValidationResult(null)
       }
       void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
@@ -290,6 +364,7 @@ export function UniversalImportCard() {
           setFile(picked)
           setFileSchema(null)
           setRules([])
+          setAiAnalysis(null)
           setValidationResult(null)
           if (picked) inspectMut.mutate(picked)
         }}
@@ -299,10 +374,39 @@ export function UniversalImportCard() {
       {/* Step 5-7: Dynamic Column Mapping & Data Type Configuration */}
       {fileSchema && rules.length > 0 && (
         <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-2.5">
-          <div className="flex items-center justify-between text-[11px]">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
             <span className="font-semibold">Column Mapping &amp; Schema: {fileSchema.filename}</span>
-            <span className="text-[#718096]">{fileSchema.total_rows} rows · {domain}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[#718096]">{fileSchema.total_rows} rows · {domain}</span>
+              <button
+                type="button"
+                disabled={aiAnalyzeMut.isPending}
+                onClick={() => aiAnalyzeMut.mutate()}
+                className="inline-flex items-center gap-1 rounded-md bg-gradient-to-r from-[#0095D4] to-[#00BFFF] px-2.5 py-1 text-[11px] font-semibold text-white hover:opacity-95 disabled:opacity-50"
+              >
+                <SparklesIcon className="size-3.5" />
+                {aiAnalyzeMut.isPending ? 'Analyzing...' : 'AI Clean & Standardize'}
+              </button>
+            </div>
           </div>
+          {aiAnalysis && (
+            <div className="rounded border border-[#0095D4]/30 bg-[#0095D4]/5 p-2 text-[11px] space-y-1">
+              <div className="flex items-center justify-between font-medium text-[#172033] dark:text-white">
+                <span>AI Data Quality &amp; Schema Summary</span>
+                <span className="text-[10px] uppercase tracking-wide text-[#0095D4]">
+                  {aiAnalysis.engine === 'ai' ? 'AI Verified' : 'Smart Rules'}
+                </span>
+              </div>
+              <p className="text-[#4A5568] dark:text-slate-300">{aiAnalysis.summary}</p>
+              {aiAnalysis.issues.length > 0 && (
+                <ul className="list-disc pl-4 text-amber-700 dark:text-amber-300 space-y-0.5">
+                  {aiAnalysis.issues.map((issue, i) => (
+                    <li key={i}>{issue}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
           <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
             {rules.map((r, idx) => (
               <div key={r.sourceCol} className="grid grid-cols-[1fr_1fr_96px_auto] gap-1.5 items-center text-[11px]">

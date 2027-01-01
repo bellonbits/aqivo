@@ -13,7 +13,13 @@ from app.api.deps import TenantContext, require
 from app.core.db import get_db
 from app.models import DataSource, ImportJob, IngestedRecord
 from app.services.audit import audit
-from app.services.ingestion_engine import ConnectorError, registry, run_ingestion_pipeline, validate_ingestion_rows
+from app.services.ingestion_engine import (
+    ConnectorError,
+    ai_analyze_and_clean_schema,
+    registry,
+    run_ingestion_pipeline,
+    validate_ingestion_rows,
+)
 from app.services.vault import seal, unseal
 
 router = APIRouter(prefix="/ingestion", tags=["data-ingestion"])
@@ -284,6 +290,26 @@ async def discover_file_schema(
         "columns": _summarize_schema(rows),
         "preview_rows": rows[:5],
     }
+
+
+@router.post("/ai-analyze")
+async def ai_analyze_file(
+    file: UploadFile = File(...),
+    _ctx: TenantContext = Depends(require("ingestion:read")),
+):
+    filename = (file.filename or "import.csv").strip()
+    ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in {"csv", "xlsx"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only .csv and .xlsx files are supported")
+    payload = await file.read()
+    if len(payload) > 10 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File size exceeds 10 MB limit")
+    connector_type = "EXCEL" if ext == "xlsx" else "CSV"
+    try:
+        rows = registry.get(connector_type).extract({}, payload)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+    return ai_analyze_and_clean_schema(rows, filename)
 
 
 @router.post("/sources/{source_id}/sync")
