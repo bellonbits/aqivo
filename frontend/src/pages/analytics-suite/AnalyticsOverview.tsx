@@ -462,10 +462,22 @@ export default function AnalyticsOverview() {
             ) : (
               <div className="h-[240px]">
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={metrics.chart} margin={{ top: 8, right: 8, left: -12, bottom: 0 }}>
+                  <BarChart data={metrics.chart} margin={{ top: 8, right: 12, left: 10, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7ECF2" />
                     <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#718096' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: '#718096' }} axisLine={false} tickLine={false} />
+                    <YAxis
+                      width={56}
+                      tick={{ fontSize: 11, fill: '#718096' }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: number) =>
+                        v >= 1_000_000
+                          ? `${(v / 1_000_000).toFixed(1)}M`
+                          : v >= 1_000
+                            ? `${(v / 1_000).toFixed(0)}K`
+                            : String(v)
+                      }
+                    />
                     <Tooltip
                       contentStyle={{
                         backgroundColor: '#101A2B',
@@ -500,7 +512,9 @@ export default function AnalyticsOverview() {
                   <CircleStackIcon className="size-3.5 text-[#0095D4]" />
                   Data Freshness
                 </span>
-                <span className="font-medium">{lastSync ? fmtDate(lastSync) : 'Awaiting sync'}</span>
+                <span className="font-medium">
+                  {(exec?.freshness?.last_record_at || lastSync) ? fmtDate(exec?.freshness?.last_record_at || lastSync) : 'Awaiting sync'}
+                </span>
               </div>
               <div className="flex items-center justify-between py-1 border-b border-[#E7ECF2] dark:border-white/5">
                 <span className="text-[#718096] flex items-center gap-1.5">
@@ -528,12 +542,20 @@ export default function AnalyticsOverview() {
             </div>
             <p className="text-[11px] text-[#718096] dark:text-slate-400 leading-relaxed">
               {metrics.revenue > 0
-                ? `Net margin is ${(((metrics.net) / metrics.revenue) * 100).toFixed(1)}% across ${dateFilteredRecords.length} records. Ask the AI Analyst for variance explanations or SQL breakdowns.`
+                ? (() => {
+                    const totalRecs = exec?.counts?.records ?? dateFilteredRecords.length
+                    const gp = Number(exec?.kpis?.gross_profit?.current ?? 0)
+                    if (metrics.expenses === 0 && gp > 0) {
+                      const gm = ((gp / metrics.revenue) * 100).toFixed(1)
+                      return `Gross margin is ${gm}% across ${totalRecs.toLocaleString()} records. Ask the AI Analyst for product, region, or channel breakdowns.`
+                    }
+                    return `Net margin is ${((metrics.net / metrics.revenue) * 100).toFixed(1)}% across ${totalRecs.toLocaleString()} records. Ask the AI Analyst for variance explanations or SQL breakdowns.`
+                  })()
                 : 'Connect a data source or import a CSV to unlock semantic AI queries, anomaly detection, and cash-flow forecasts.'}
             </p>
             <div className="flex items-center gap-2 pt-1">
               <Link
-                to="/analytics-suite/forecast-ai"
+                to="/analytics-suite/ai-analyst"
                 className="rounded-md bg-[#172033] dark:bg-white text-white dark:text-[#172033] px-3 py-1.5 text-[11px] font-medium"
               >
                 Open AI Analyst

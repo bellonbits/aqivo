@@ -490,8 +490,8 @@ export default function DataIngestionPage() {
         />
       </div>
 
-      {/* Job Monitoring + Records Preview */}
-      <div className="grid gap-5 lg:grid-cols-2">
+      {/* Job Monitoring + Full-Width Records Preview */}
+      <div className="space-y-5">
         <div className="space-y-2.5">
           <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Ingestion Job Monitoring</h2>
           <DataTable
