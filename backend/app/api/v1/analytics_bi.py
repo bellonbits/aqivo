@@ -86,7 +86,15 @@ class WidgetIn(BaseModel):
     position_order: int = 0
 
 
-from app.services.data_sync import emit_sync_event, extract_record_financials, get_sync_status
+from app.services.advanced_analytics import (
+    compute_advanced_analyze,
+    compute_advanced_anomalies,
+    compute_advanced_summary,
+    compute_correlation_matrix,
+    compute_distributions,
+    compute_hypothesis_test,
+    compute_regression_model,
+)
 from app.services.dataset_intelligence import (
     analyze_dataset_with_ai,
     compute_dataset_statistics,
@@ -952,81 +960,12 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
 
 @router.get("/advanced/summary")
 def get_advanced_analytics(
+    dataset_id: uuid.UUID | None = None,
+    column: str | None = None,
     ctx: TenantContext = Depends(require("finance:read")),
     db: Session = Depends(get_db),
 ):
-    records = list(
-        db.scalars(select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id).limit(3000)).all()
-    )
-    total = len(records)
-    valid_rows = [r for r in records if r.validation_status == "VALID"]
-    rev_rows = [r for r in valid_rows if r.record_type == "REVENUE"]
-    high_val = [r for r in rev_rows if float(r.amount or 0) >= 100]
-
-    funnel = [
-        {"stage": "1. Records Ingested", "count": total, "conversion_pct": 100.0 if total else 0.0},
-        {"stage": "2. Validated & Clean", "count": len(valid_rows), "conversion_pct": round((len(valid_rows) / total) * 100, 1) if total else 0.0},
-        {"stage": "3. Revenue Events", "count": len(rev_rows), "conversion_pct": round((len(rev_rows) / total) * 100, 1) if total else 0.0},
-        {"stage": "4. High-Value (>= $100)", "count": len(high_val), "conversion_pct": round((len(high_val) / total) * 100, 1) if total else 0.0},
-    ]
-
-    # Group by category for segmentation & attribution
-    by_cat: dict[str, float] = {}
-    for r in rev_rows:
-        cat = r.category or "General"
-        by_cat[cat] = by_cat.get(cat, 0.0) + float(r.amount or 0)
-    total_rev = sum(by_cat.values())
-    segments = [
-        {"segment": k, "revenue": round(v, 2), "share_pct": round((v / total_rev) * 100, 1) if total_rev > 0 else 0.0}
-        for k, v in sorted(by_cat.items(), key=lambda kv: kv[1], reverse=True)
-    ][:8]
-
-    # Statistical analysis & Z-score anomaly detection
-    amounts = [float(r.amount or 0) for r in valid_rows]
-    n = len(amounts)
-    mean = sum(amounts) / n if n else 0.0
-    variance = sum((x - mean) ** 2 for x in amounts) / n if n else 0.0
-    stddev = variance ** 0.5
-    anomalies = []
-    if stddev > 0:
-        for r in valid_rows:
-            val = float(r.amount or 0)
-            z = (val - mean) / stddev
-            if abs(z) >= 2.0:
-                anomalies.append(
-                    {
-                        "id": str(r.id),
-                        "category": r.category,
-                        "record_type": r.record_type,
-                        "amount": val,
-                        "z_score": round(z, 2),
-                        "severity": "HIGH" if abs(z) >= 3.0 else "MEDIUM",
-                        "occurred_at": r.occurred_at.isoformat() if r.occurred_at else None,
-                    }
-                )
-
-    # Monthly cohort retention summary
-    by_month: dict[str, int] = {}
-    for r in valid_rows:
-        if r.occurred_at:
-            mk = r.occurred_at.strftime("%Y-%m")
-            by_month[mk] = by_month.get(mk, 0) + 1
-    cohorts = [{"cohort": k, "records": v, "retention_pct": 100.0 if i == 0 else round(min(100.0, (v / max(1, list(by_month.values())[0])) * 100), 1)} for i, (k, v) in enumerate(sorted(by_month.items()))]
-
-    return {
-        "funnel": funnel,
-        "segments": segments,
-        "cohorts": cohorts,
-        "statistics": {
-            "sample_size": n,
-            "mean": round(mean, 2),
-            "std_dev": round(stddev, 2),
-            "min": round(min(amounts), 2) if amounts else 0.0,
-            "max": round(max(amounts), 2) if amounts else 0.0,
-            "note": "Statistical correlation and outlier Z-scores do not imply causation.",
-        },
-        "anomalies": anomalies[:20],
-    }
+    return compute_advanced_summary(db, ctx.business_id, dataset_id=dataset_id, column=column)
 
 
 # ── Phase 8: Lineage & Enterprise Readiness ──────────────────────────────────
@@ -1489,6 +1428,43 @@ def list_field_registry(
 class AdvancedAnalyzeIn(BaseModel):
     dataset_id: uuid.UUID | None = None
     record_type: str | None = None
+    column: str | None = None
+
+
+class AdvancedDistributionsIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    column: str | None = None
+    bins: int = Field(default=16, ge=4, le=40)
+
+
+class AdvancedCorrelationIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    columns: list[str] | None = None
+    method: str = Field(default="pearson", pattern="^(pearson|spearman|kendall)$")
+
+
+class AdvancedRegressionIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    target_column: str | None = None
+    feature_columns: list[str] | None = None
+    model_type: str = Field(default="ols", pattern="^(ols|polynomial|ridge|lasso|logistic)$")
+    degree: int = Field(default=2, ge=2, le=3)
+    alpha: float = Field(default=1.0, ge=0.0, le=100.0)
+
+
+class AdvancedHypothesisIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    test_type: str = Field(default="anova", pattern="^(welch_t|anova|chi_square|mann_whitney|wilcoxon|kruskal_wallis)$")
+    value_column: str | None = None
+    group_column: str | None = None
+    second_group_column: str | None = None
+
+
+class AdvancedAnomaliesIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    column: str | None = None
+    method: str = Field(default="zscore", pattern="^(zscore|mad|lof|isolation|seasonal)$")
+    threshold: float = Field(default=2.0, ge=0.5, le=10.0)
 
 
 @router.post("/advanced/analyze")
@@ -1497,126 +1473,79 @@ def run_advanced_analysis(
     ctx: TenantContext = Depends(require("finance:read")),
     db: Session = Depends(get_db),
 ):
-    import math
-    import statistics
-
-    filter_type = body.record_type
-    dataset_name = "All Tenant Records"
-    if body.dataset_id:
-        ds = db.scalar(select(BiDataset).where(BiDataset.id == body.dataset_id, BiDataset.business_id == ctx.business_id))
-        if not ds:
-            raise HTTPException(status_code=404, detail="Dataset not found")
-        dataset_name = ds.name
-        if ds.record_type_filter:
-            filter_type = ds.record_type_filter
-
-    q = select(IngestedRecord).where(
-        IngestedRecord.business_id == ctx.business_id,
-        IngestedRecord.validation_status == "VALID",
+    return compute_advanced_analyze(
+        db,
+        ctx.business_id,
+        dataset_id=body.dataset_id,
+        record_type=body.record_type,
+        column=body.column,
     )
-    if filter_type:
-        q = q.where(IngestedRecord.record_type == filter_type)
-    rows = list(db.scalars(q.order_by(IngestedRecord.occurred_at)).all())
 
-    vals = [float(r.amount or 0) for r in rows]
-    n = len(vals)
-    if n == 0:
-        return {
-            "dataset_name": dataset_name,
-            "sample_size": 0,
-            "descriptive": {"mean": 0.0, "median": 0.0, "std_dev": 0.0, "variance": 0.0, "min": 0.0, "max": 0.0, "p25": 0.0, "p75": 0.0, "p95": 0.0},
-            "regression": {"slope": 0.0, "intercept": 0.0, "r_squared": 0.0, "rmse": 0.0, "correlation_r": 0.0, "trend": "flat"},
-            "hypothesis_test": {"group_a": "REVENUE", "group_b": "EXPENSE", "t_stat": 0.0, "significant_at_05": False, "note": "Insufficient data"},
-            "time_series": [],
-        }
 
-    sorted_vals = sorted(vals)
-    def _pct(p: float) -> float:
-        idx = min(n - 1, max(0, int(round((p / 100.0) * (n - 1)))))
-        return round(sorted_vals[idx], 2)
+@router.post("/advanced/distributions")
+def run_advanced_distributions(
+    body: AdvancedDistributionsIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_distributions(db, ctx.business_id, dataset_id=body.dataset_id, column=body.column, bins=body.bins)
 
-    mean_v = statistics.mean(vals)
-    median_v = statistics.median(vals)
-    std_v = statistics.stdev(vals) if n >= 2 else 0.0
-    var_v = statistics.variance(vals) if n >= 2 else 0.0
 
-    # OLS linear regression y = slope * t + intercept
-    xs = list(range(n))
-    mean_x = sum(xs) / n
-    sxx = sum((x - mean_x) ** 2 for x in xs)
-    sxy = sum((x - mean_x) * (y - mean_v) for x, y in zip(xs, vals))
-    syy = sum((y - mean_v) ** 2 for y in vals)
-    slope = (sxy / sxx) if sxx > 0 else 0.0
-    intercept = mean_v - slope * mean_x
-    preds = [slope * x + intercept for x in xs]
-    sse = sum((y - yp) ** 2 for y, yp in zip(vals, preds))
-    rmse = math.sqrt(sse / n)
-    r_squared = (1.0 - (sse / syy)) if syy > 0 else 0.0
-    corr_r = (sxy / math.sqrt(sxx * syy)) if (sxx > 0 and syy > 0) else 0.0
+@router.post("/advanced/correlation")
+def run_advanced_correlation(
+    body: AdvancedCorrelationIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_correlation_matrix(db, ctx.business_id, dataset_id=body.dataset_id, columns=body.columns, method=body.method)
 
-    # Welch's t-test: REVENUE vs EXPENSE (or first half vs second half)
-    rev_vals = [float(r.amount or 0) for r in rows if r.record_type in ("REVENUE", "SALE", "ORDER")]
-    exp_vals = [float(r.amount or 0) for r in rows if r.record_type == "EXPENSE"]
-    if len(rev_vals) >= 2 and len(exp_vals) >= 2:
-        ga, gb = rev_vals, exp_vals
-        la, lb = "REVENUE", "EXPENSE"
-    else:
-        mid = max(1, n // 2)
-        ga, gb = vals[:mid], vals[mid:]
-        la, lb = "Early Period", "Recent Period"
 
-    ma = statistics.mean(ga) if ga else 0.0
-    mb = statistics.mean(gb) if gb else 0.0
-    va = statistics.variance(ga) if len(ga) >= 2 else 0.0
-    vb = statistics.variance(gb) if len(gb) >= 2 else 0.0
-    denom = math.sqrt((va / max(1, len(ga))) + (vb / max(1, len(gb))))
-    t_stat = ((ma - mb) / denom) if denom > 0 else 0.0
+@router.post("/advanced/regression")
+def run_advanced_regression(
+    body: AdvancedRegressionIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_regression_model(
+        db,
+        ctx.business_id,
+        dataset_id=body.dataset_id,
+        target_column=body.target_column,
+        feature_columns=body.feature_columns,
+        model_type=body.model_type,
+        degree=body.degree,
+        alpha=body.alpha,
+    )
 
-    # 3-point moving average
-    ts = []
-    for i, r in enumerate(rows[-60:]):
-        v = float(r.amount or 0)
-        window = vals[max(0, i - 2) : i + 1]
-        ts.append(
-            {
-                "date": r.occurred_at.strftime("%Y-%m-%d") if r.occurred_at else f"T{i+1}",
-                "actual": round(v, 2),
-                "moving_avg_3": round(sum(window) / len(window), 2),
-            }
-        )
 
-    return {
-        "dataset_name": dataset_name,
-        "sample_size": n,
-        "descriptive": {
-            "mean": round(mean_v, 2),
-            "median": round(median_v, 2),
-            "std_dev": round(std_v, 2),
-            "variance": round(var_v, 2),
-            "min": round(min(vals), 2),
-            "max": round(max(vals), 2),
-            "p25": _pct(25),
-            "p75": _pct(75),
-            "p95": _pct(95),
-        },
-        "regression": {
-            "slope": round(slope, 4),
-            "intercept": round(intercept, 2),
-            "r_squared": round(max(0.0, min(1.0, r_squared)), 4),
-            "rmse": round(rmse, 2),
-            "correlation_r": round(corr_r, 4),
-            "trend": "upward" if slope > 0.01 else ("downward" if slope < -0.01 else "flat"),
-        },
-        "hypothesis_test": {
-            "group_a": la,
-            "group_b": lb,
-            "group_a_mean": round(ma, 2),
-            "group_b_mean": round(mb, 2),
-            "group_a_n": len(ga),
-            "group_b_n": len(gb),
-            "t_stat": round(t_stat, 4),
-            "significant_at_05": abs(t_stat) >= 1.96,
-            "note": "Welch's two-sample t-test (|t| >= 1.96 threshold). Correlation and group differences do not imply causation.",
-        },
-        "time_series": ts,
-    }
+@router.post("/advanced/hypothesis-test")
+def run_advanced_hypothesis_test(
+    body: AdvancedHypothesisIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_hypothesis_test(
+        db,
+        ctx.business_id,
+        dataset_id=body.dataset_id,
+        test_type=body.test_type,
+        value_column=body.value_column,
+        group_column=body.group_column,
+        second_group_column=body.second_group_column,
+    )
+
+
+@router.post("/advanced/anomalies")
+def run_advanced_anomalies(
+    body: AdvancedAnomaliesIn,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_advanced_anomalies(
+        db,
+        ctx.business_id,
+        dataset_id=body.dataset_id,
+        column=body.column,
+        method=body.method,
+        threshold=body.threshold,
+    )

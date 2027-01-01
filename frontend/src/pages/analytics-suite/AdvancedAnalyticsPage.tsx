@@ -123,17 +123,18 @@ export default function AdvancedAnalyticsPage() {
   const [anomalySeverity, setAnomalySeverity] = useState<'ALL' | 'HIGH' | 'MEDIUM'>('ALL')
   const [analysisResult, setAnalysisResult] = useState<AdvancedAnalyzeResponse | null>(null)
 
+  const [selectedColumn, setSelectedColumn] = useState<string>('')
+  const [corrMethod, setCorrMethod] = useState<'pearson' | 'spearman' | 'kendall'>('pearson')
+  const [regModelType, setRegModelType] = useState<'ols' | 'polynomial' | 'ridge' | 'lasso' | 'logistic'>('ols')
+  const [hypTestType, setHypTestType] = useState<'anova' | 'welch_t' | 'chi_square' | 'mann_whitney' | 'wilcoxon' | 'kruskal_wallis'>('anova')
+  const [anomMethod, setAnomMethod] = useState<'zscore' | 'mad' | 'lof' | 'isolation' | 'seasonal'>('zscore')
+
   const [savedCohorts, setSavedCohorts] = useState<{ name: string; type: string }[]>([])
   const [saveCohortOpen, setSaveCohortOpen] = useState(false)
   const [workspaces, setWorkspaces] = useState<AnalyticalWorkspaceItem[]>(() => loadLocalWorkspaces())
   const [history, setHistory] = useState<AnalysisRunHistoryItem[]>(() => loadLocalHistory())
   const [wsForm, setWsForm] = useState({ name: '', description: '', notes: '' })
   const [historySearch, setHistorySearch] = useState('')
-
-  const summaryQ = useQuery({
-    queryKey: ['bi-advanced', dateRange],
-    queryFn: () => advancedApi.getSummary(),
-  })
 
   const datasetsQ = useQuery({
     queryKey: ['bi-datasets', 'advanced'],
@@ -142,6 +143,56 @@ export default function AdvancedAnalyticsPage() {
 
   const datasets = useMemo(() => datasetsQ.data?.items || [], [datasetsQ.data?.items])
   const effectiveDatasetId = selectedDatasetId || datasets[0]?.id || ''
+
+  const summaryQ = useQuery({
+    queryKey: ['bi-advanced', dateRange, effectiveDatasetId, selectedColumn],
+    queryFn: () => advancedApi.getSummary(effectiveDatasetId || null, selectedColumn || null),
+  })
+
+  const distQ = useQuery({
+    queryKey: ['bi-adv-dist', effectiveDatasetId, selectedColumn],
+    queryFn: () => advancedApi.runDistributions({ dataset_id: effectiveDatasetId || null, column: selectedColumn || null }),
+    enabled: tab === 'distributions',
+  })
+
+  const corrQ = useQuery({
+    queryKey: ['bi-adv-corr', effectiveDatasetId, corrMethod],
+    queryFn: () => advancedApi.runCorrelation({ dataset_id: effectiveDatasetId || null, method: corrMethod }),
+    enabled: tab === 'correlation',
+  })
+
+  const regQ = useQuery({
+    queryKey: ['bi-adv-reg', effectiveDatasetId, regModelType, selectedColumn],
+    queryFn: () =>
+      advancedApi.runRegression({
+        dataset_id: effectiveDatasetId || null,
+        target_column: selectedColumn || null,
+        model_type: regModelType,
+      }),
+    enabled: tab === 'regression',
+  })
+
+  const hypQ = useQuery({
+    queryKey: ['bi-adv-hyp', effectiveDatasetId, hypTestType, selectedColumn],
+    queryFn: () =>
+      advancedApi.runHypothesisTest({
+        dataset_id: effectiveDatasetId || null,
+        test_type: hypTestType,
+        value_column: selectedColumn || null,
+      }),
+    enabled: tab === 'hypothesis-testing',
+  })
+
+  const anomQ = useQuery({
+    queryKey: ['bi-adv-anom', effectiveDatasetId, anomMethod, selectedColumn],
+    queryFn: () =>
+      advancedApi.runAnomalies({
+        dataset_id: effectiveDatasetId || null,
+        column: selectedColumn || null,
+        method: anomMethod,
+      }),
+    enabled: tab === 'anomalies',
+  })
 
   const previewQ = useQuery({
     queryKey: ['bi-dataset-preview', effectiveDatasetId],
@@ -163,6 +214,7 @@ export default function AdvancedAnalyticsPage() {
     mutationFn: (dsId?: string) =>
       advancedApi.runAnalyze({
         dataset_id: (dsId !== undefined ? dsId : selectedDatasetId) || null,
+        column: selectedColumn || null,
       }),
     onSuccess: (res, dsId) => {
       setAnalysisResult(res)
@@ -655,11 +707,34 @@ export default function AdvancedAnalyticsPage() {
               )}
             </ChartContainer>
           </div>
-          <UnavailableMethodNotice
-            title="Kernel Density (KDE), Skewness, Kurtosis & Violin Plots"
-            description="Server-side skewness, excess kurtosis, and binned density curve endpoints are not yet exposed by /analytics-bi/advanced/analyze."
-            requiredContract="Requires backend endpoint: POST /api/v1/analytics-bi/advanced/distributions"
-          />
+          <ChartContainer
+            title="Kernel Density Estimate (KDE), Skewness & Kurtosis"
+            subtitle={distQ.data?.column ? `Column: ${distQ.data.column} (n = ${distQ.data.sample_size})` : 'Server-side distribution shape'}
+          >
+            {distQ.data?.reason ? (
+              <EmptyState title="Distribution unavailable" description={distQ.data.reason} />
+            ) : distQ.data ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <MetricCard label="Skewness" value={String(distQ.data.skewness ?? 0)} comparison="Asymmetry (>0 right-skewed)" />
+                  <MetricCard label="Excess Kurtosis" value={String(distQ.data.excess_kurtosis ?? 0)} comparison="Tail heaviness vs Normal" />
+                  <MetricCard label="Median" value={(distQ.data.median ?? 0).toLocaleString()} comparison={`Mean: ${(distQ.data.mean ?? 0).toLocaleString()}`} />
+                  <MetricCard label="IQR (Q3 - Q1)" value={((distQ.data.quantiles?.q3 ?? 0) - (distQ.data.quantiles?.q1 ?? 0)).toLocaleString()} comparison={`P05–P95: ${(distQ.data.quantiles?.p05 ?? 0).toLocaleString()} – ${(distQ.data.quantiles?.p95 ?? 0).toLocaleString()}`} />
+                </div>
+                <div className="h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={distQ.data.kde || []}>
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
+                      <XAxis dataKey="x" tick={{ fontSize: 10, fill: '#718096' }} />
+                      <YAxis tick={{ fontSize: 10, fill: '#718096' }} />
+                      <Tooltip />
+                      <Area type="monotone" dataKey="density" name="KDE Density" stroke="#0095D4" fill="#00BFFF" fillOpacity={0.22} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+            ) : null}
+          </ChartContainer>
         </div>
       )}
 
@@ -696,11 +771,43 @@ export default function AdvancedAnalyticsPage() {
           ) : (
             <EmptyState title="Run correlation analysis" description="Execute server-side analysis to compute Pearson r." />
           )}
-          <UnavailableMethodNotice
-            title="Multi-Variable Correlation Matrix, Spearman & Kendall Rank Correlation"
-            description="Pairwise multi-column correlation matrices and rank-based correlation coefficients (Spearman/Kendall) require a dedicated multi-column correlation endpoint."
-            requiredContract="Requires backend endpoint: POST /api/v1/analytics-bi/advanced/correlation"
-          />
+          <ChartContainer
+            title="Multi-Variable Correlation Matrix"
+            subtitle="Pairwise associations across all numeric columns"
+            actions={
+              <select
+                value={corrMethod}
+                onChange={(e) => setCorrMethod(e.target.value as 'pearson' | 'spearman' | 'kendall')}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs"
+              >
+                <option value="pearson">Pearson r</option>
+                <option value="spearman">Spearman ρ</option>
+                <option value="kendall">Kendall τ</option>
+              </select>
+            }
+          >
+            {corrQ.data?.reason ? (
+              <EmptyState title="Correlation unavailable" description={corrQ.data.reason} />
+            ) : (
+              <DataTable
+                columns={[
+                  { key: 'pair', label: 'Variable Pair' },
+                  { key: 'pearson', label: 'Pearson r', align: 'right' },
+                  { key: 'spearman', label: 'Spearman ρ', align: 'right' },
+                  { key: 'kendall', label: 'Kendall τ', align: 'right' },
+                  { key: 'strength', label: 'Strength', align: 'right' },
+                ]}
+                rows={(corrQ.data?.pairs || []).slice(0, 15).map((p: any) => ({
+                  pair: <span className="font-medium">{p.col_x} × {p.col_y}</span>,
+                  pearson: <span className="font-mono">{p.pearson}</span>,
+                  spearman: <span className="font-mono">{p.spearman}</span>,
+                  kendall: <span className="font-mono">{p.kendall}</span>,
+                  strength: <StatusIndicator status={p.strength === 'strong' ? 'success' : 'neutral'} label={p.strength} />,
+                }))}
+                emptyTitle="No numeric pairs available"
+              />
+            )}
+          </ChartContainer>
         </div>
       )}
 
@@ -734,11 +841,46 @@ export default function AdvancedAnalyticsPage() {
           ) : (
             <EmptyState title="No regression model fitted yet" description="Run OLS Linear Regression above to view R², slope, intercept, and RMSE." />
           )}
-          <UnavailableMethodNotice
-            title="Multiple Linear, Polynomial, Ridge, Lasso & Logistic Regression"
-            description="Only Simple OLS Linear Regression is currently implemented by /analytics-bi/advanced/analyze. Multi-feature regression, residual diagnostics, p-values, and classification metrics await dedicated backend support."
-            requiredContract="Requires backend endpoint: POST /api/v1/analytics-bi/advanced/regression"
-          />
+          <ChartContainer
+            title="Multi-Feature Regression & Classification"
+            subtitle={regQ.data?.target_column ? `Target: ${regQ.data.target_column} (n = ${regQ.data.sample_size})` : 'OLS, Polynomial, Ridge, Lasso & Logistic'}
+            actions={
+              <select
+                value={regModelType}
+                onChange={(e) => setRegModelType(e.target.value as any)}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs"
+              >
+                <option value="ols">Multiple OLS</option>
+                <option value="polynomial">Polynomial (deg 2)</option>
+                <option value="ridge">Ridge (L2)</option>
+                <option value="lasso">Lasso (L1)</option>
+                <option value="logistic">Logistic (Binary)</option>
+              </select>
+            }
+          >
+            {regQ.data?.reason ? (
+              <EmptyState title="Regression unavailable" description={regQ.data.reason} />
+            ) : regQ.data ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  <MetricCard label={regModelType === 'logistic' ? 'Accuracy' : 'R²'} value={String(regQ.data.r_squared ?? 0)} comparison={`Adj R²: ${regQ.data.adj_r_squared ?? 0}`} />
+                  <MetricCard label="RMSE" value={(regQ.data.rmse ?? 0).toLocaleString()} comparison={`n = ${regQ.data.sample_size}`} />
+                  <MetricCard label="Intercept" value={String(regQ.data.intercept ?? 0)} comparison={regQ.data.model_type?.toUpperCase()} />
+                  <MetricCard label="Features" value={String((regQ.data.feature_columns || []).length)} comparison={(regQ.data.feature_columns || []).join(', ')} />
+                </div>
+                <DataTable
+                  columns={[
+                    { key: 'feature', label: 'Feature' },
+                    { key: 'weight', label: 'Coefficient', align: 'right' },
+                  ]}
+                  rows={(regQ.data.coefficients || []).map((c: any) => ({
+                    feature: <span className="font-mono text-xs">{c.feature}</span>,
+                    weight: <span className="font-mono font-semibold">{c.weight}</span>,
+                  }))}
+                />
+              </div>
+            ) : null}
+          </ChartContainer>
         </div>
       )}
 
@@ -778,11 +920,57 @@ export default function AdvancedAnalyticsPage() {
           ) : (
             <EmptyState title="No hypothesis test executed yet" description="Run Welch's Two-Sample t-Test above." />
           )}
-          <UnavailableMethodNotice
-            title="ANOVA, Chi-Square, Mann–Whitney U, Wilcoxon & Kruskal–Wallis Tests"
-            description="Additional parametric and non-parametric tests require dedicated SciPy-backed backend endpoints."
-            requiredContract="Requires backend endpoint: POST /api/v1/analytics-bi/advanced/hypothesis-test"
-          />
+          <ChartContainer
+            title="Parametric & Non-Parametric Hypothesis Tests"
+            subtitle={hypQ.data?.test_name || 'ANOVA, Chi-Square, Mann–Whitney U, Wilcoxon & Kruskal–Wallis'}
+            actions={
+              <select
+                value={hypTestType}
+                onChange={(e) => setHypTestType(e.target.value as any)}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs"
+              >
+                <option value="anova">One-Way ANOVA</option>
+                <option value="welch_t">Welch&apos;s t-Test</option>
+                <option value="chi_square">Chi-Square</option>
+                <option value="mann_whitney">Mann-Whitney U</option>
+                <option value="wilcoxon">Wilcoxon Signed-Rank</option>
+                <option value="kruskal_wallis">Kruskal-Wallis H</option>
+              </select>
+            }
+          >
+            {hypQ.data?.reason ? (
+              <EmptyState title="Hypothesis test unavailable" description={hypQ.data.reason} />
+            ) : hypQ.data ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+                  <MetricCard label="Test Statistic" value={String(hypQ.data.statistic ?? 0)} comparison={hypQ.data.df ? `df = ${hypQ.data.df}` : hypQ.data.test_type} />
+                  <MetricCard label="p-value" value={String(hypQ.data.p_value ?? 1)} comparison={hypQ.data.significant_at_05 ? 'Significant (p < 0.05)' : 'Not significant (p >= 0.05)'} status={hypQ.data.significant_at_05 ? 'positive' : 'neutral'} />
+                  <MetricCard label="Groups Compared" value={String((hypQ.data.groups || []).length)} comparison={hypQ.data.test_name} />
+                </div>
+                {hypQ.data.conclusion && (
+                  <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-4 py-3 text-xs text-[#172033] dark:text-white">
+                    {hypQ.data.conclusion}
+                  </div>
+                )}
+                <DataTable
+                  columns={[
+                    { key: 'name', label: 'Group' },
+                    { key: 'n', label: 'n', align: 'right' },
+                    { key: 'mean', label: 'Mean', align: 'right' },
+                    { key: 'median', label: 'Median', align: 'right' },
+                    { key: 'std', label: 'Std Dev', align: 'right' },
+                  ]}
+                  rows={(hypQ.data.groups || []).map((g: any) => ({
+                    name: <span className="font-medium">{g.name}</span>,
+                    n: g.n,
+                    mean: Number(g.mean || 0).toLocaleString(),
+                    median: Number(g.median || 0).toLocaleString(),
+                    std: Number(g.std_dev || 0).toLocaleString(),
+                  }))}
+                />
+              </div>
+            ) : null}
+          </ChartContainer>
         </div>
       )}
 
@@ -946,23 +1134,81 @@ export default function AdvancedAnalyticsPage() {
             emptyDescription="All validated records fall within 2 standard deviations of the mean."
           />
 
-          <UnavailableMethodNotice
-            title="Isolation Forest, Local Outlier Factor (LOF) & Seasonal Anomaly Detection"
-            description="Only Z-score anomaly detection is currently computed by the backend. ML-based multivariate anomaly detectors require scikit-learn backend endpoints."
-            requiredContract="Requires backend endpoint: POST /api/v1/analytics-bi/advanced/anomalies"
-          />
+          <ChartContainer
+            title="Anomaly Detector Engine"
+            subtitle={anomQ.data?.column ? `Column: ${anomQ.data.column} · ${anomQ.data.anomaly_count ?? 0} flagged (${anomQ.data.anomaly_rate_pct ?? 0}%)` : 'Select detector method'}
+            actions={
+              <select
+                value={anomMethod}
+                onChange={(e) => setAnomMethod(e.target.value as any)}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-1 text-xs"
+              >
+                <option value="zscore">Z-Score</option>
+                <option value="mad">Robust MAD</option>
+                <option value="lof">Local Outlier Factor (LOF)</option>
+                <option value="isolation">IQR Isolation</option>
+                <option value="seasonal">Seasonal Residual</option>
+              </select>
+            }
+          >
+            {anomQ.data?.reason ? (
+              <EmptyState title="Anomaly detection unavailable" description={anomQ.data.reason} />
+            ) : (
+              <DataTable
+                columns={[
+                  { key: 'category', label: 'Category' },
+                  { key: 'value', label: 'Observed Value', align: 'right' },
+                  { key: 'score', label: 'Score', align: 'right' },
+                  { key: 'reason', label: 'Reason' },
+                  { key: 'severity', label: 'Severity', align: 'right' },
+                ]}
+                rows={(anomQ.data?.items || []).map((item: any) => ({
+                  category: <span className="font-medium">{item.category || '—'}</span>,
+                  value: <span className="font-semibold tabular-nums">{Number(item.value || 0).toLocaleString()}</span>,
+                  score: <span className="font-mono">{item.score}</span>,
+                  reason: <span className="text-xs text-[#718096]">{item.reason}</span>,
+                  severity: <StatusIndicator status={item.severity === 'HIGH' ? 'failure' : 'warning'} label={item.severity} />,
+                }))}
+                emptyTitle="No anomalies flagged by this detector"
+              />
+            )}
+          </ChartContainer>
         </div>
       )}
 
       {/* 11. OUTLIER ANALYSIS */}
       {tab === 'outliers' && (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <MetricCard label="Population Mean" value={(stats?.mean ?? 0).toLocaleString()} comparison={`n = ${stats?.sample_size ?? 0}`} />
-            <MetricCard label="Std Dev (σ)" value={(stats?.std_dev ?? 0).toLocaleString()} comparison="±2σ threshold for flagging" />
-            <MetricCard label="Flagged Outliers" value={(d?.anomalies || []).length} comparison="Never silently deleted" />
-            <MetricCard label="Observed Range" value={`${(stats?.min ?? 0).toLocaleString()} – ${(stats?.max ?? 0).toLocaleString()}`} comparison="Min to Max" />
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-[#172033] dark:text-white">Numeric Column:</span>
+              <select
+                value={stats?.column || selectedColumn || ''}
+                onChange={(e) => setSelectedColumn(e.target.value)}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 text-xs"
+              >
+                {(stats?.available_columns || []).map((col) => (
+                  <option key={col} value={col}>{col}</option>
+                ))}
+              </select>
+              {stats?.column && (
+                <span className="rounded bg-[#00BFFF]/15 text-[#0095D4] px-2 py-0.5 font-medium">
+                  In use: {stats.column} (n = {stats.sample_size})
+                </span>
+              )}
+            </div>
           </div>
+
+          {stats?.reason ? (
+            <EmptyState title="No valid numeric data for Outliers" description={stats.reason} />
+          ) : (
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              <MetricCard label="Population Mean" value={(stats?.mean ?? 0).toLocaleString()} comparison={`Column: ${stats?.column || '—'} · n = ${stats?.sample_size ?? 0}`} />
+              <MetricCard label="Std Dev (σ)" value={(stats?.std_dev ?? 0).toLocaleString()} comparison="±2σ threshold for flagging" />
+              <MetricCard label="Flagged Outliers" value={(d?.anomalies || []).length} comparison="Never silently deleted" />
+              <MetricCard label="Observed Range" value={`${(stats?.min ?? 0).toLocaleString()} – ${(stats?.max ?? 0).toLocaleString()}`} comparison="Min to Max" />
+            </div>
+          )}
 
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Outlier Inspection Table</h2>

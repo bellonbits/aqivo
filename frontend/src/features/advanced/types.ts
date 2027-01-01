@@ -62,11 +62,15 @@ export interface AdvancedSummaryResponse {
   segments: Array<{ segment: string; revenue: number; share_pct: number }>
   cohorts: Array<{ cohort: string; records: number; retention_pct: number }>
   statistics: {
+    column?: string | null
+    available_columns?: string[]
     sample_size: number
+    missing_count?: number
     mean: number
     std_dev: number
     min: number
     max: number
+    reason?: string | null
     note: string
   }
   anomalies: Array<{
@@ -82,7 +86,11 @@ export interface AdvancedSummaryResponse {
 
 export interface AdvancedAnalyzeResponse {
   dataset_name: string
+  column?: string | null
+  available_columns?: string[]
   sample_size: number
+  missing_count?: number
+  reason?: string | null
   descriptive: {
     mean: number
     median: number
