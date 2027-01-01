@@ -1,72 +1,55 @@
-# Aqivo Analytics — System Architecture, PRD & Engineering Specification
+# Aqivo Analytics — Platform Architecture & Production Readiness Guide
 
-> **Turn business data into intelligence.**
+## A. Application Architecture
+- **Stack**: React 19 + TypeScript + Vite (`frontend/`), FastAPI + SQLAlchemy 2 + PostgreSQL (`backend/`), TanStack Query, React Router v7, Recharts, Tailwind CSS.
+- **Entry & Shell**:
+  - Routing: `frontend/src/App.tsx` (lazy-loaded route chunks via `page()`).
+  - Shell: `frontend/src/layouts/AnalyticsLayout.tsx` (collapsible sidebar, mobile drawer, org/workspace switcher, command palette `⌘K`, breadcrumb trail, profile & logout).
+  - Shared UI primitives: `frontend/src/components/analytics/AnalyticsUI.tsx` (`PageHeader`, `MetricCard`, `ChartContainer`, `DataTable`, `StatusIndicator`, `ConfirmationModal`, `EmptyState`, `DateRangePicker`, `SaveDialog`).
+- **Feature Modules (`frontend/src/features/` & `frontend/src/pages/analytics-suite/`)**:
+  - Phases 1–3: `AnalyticsOverview.tsx`, `AnalyticsLayout.tsx`
+  - Phase 2A/2B: `OrganizationAccessPage.tsx`, `AuthContext.tsx`
+  - Phase 4 (BI): `BiExplorerPage.tsx`, `ReportsWorkspace.tsx`
+  - Phase 5 (Financial Intelligence): `FinancialIntelligencePage.tsx`
+  - Phase 6 (Commercial Intelligence): `CommercialIntelligencePage.tsx`
+  - Phase 7 (Advanced Analytics): `AdvancedAnalyticsPage.tsx`, `features/advanced/`
+  - Phase 8 (Predictive Analytics & ML): `PredictiveAnalyticsPage.tsx`, `features/predictive/`
+  - Phase 9 (AI Analyst): `AiAnalystPage.tsx`, `features/ai-analyst/`
+  - Phase 10 (Data Management & Engineering): `DataManagementPage.tsx`, `DataIngestionPage.tsx`, `PipelinesPage.tsx`, `features/data/`
+  - Phase 11 (Enterprise Governance & Security): `EnterpriseGovernancePage.tsx`, `features/enterprise/`
+  - Phase 12 (Usage & Billing): `AnalyticsBillingPage.tsx`, `features/billing/`
 
-## 1. Existing System Assessment & Gap Analysis
+## B. API Integration & Tenant Isolation
+- Central API client: `frontend/src/lib/api.ts` (cookie + bearer token handling, automatic refresh, file upload support).
+- Tenant & workspace isolation:
+  - Backend enforces `business_id` scoping via `TenantContext` (`backend/app/api/deps.py`) on all endpoints.
+  - Switching organization in `AnalyticsLayout.tsx` invalidates all TanStack Query caches (`qc.invalidateQueries()`).
+  - Logging out or switching impersonation in `AuthContext.tsx` clears tokens and calls `qc.clear()`.
 
-### Already Implemented in Repository
-- **Data Ingestion (`app/api/v1/ingestion.py`, `DataIngestionPage.tsx`)**: CSV/Excel upload, PostgreSQL/MySQL/REST connector configs, job status tracking, SHA-256 deduplication, `IngestedRecord` storage.
-- **Financial Intelligence (`app/api/v1/finance_intel.py`, `FinancialIntelligencePage.tsx`)**: Chart of Accounts, double-entry journal entries, P&L / Balance Sheet / Cash Flow statements, AR/AP aging, budgets, period closing.
-- **Commercial, Forecasting, Reports & AI (`commercial_intel.py`, `reporting_intel.py`, `enterprise_intel.py`)**: Sales/Expense intelligence, forecasting, PDF/XLSX/CSV export, `/ai/ask`, multi-branch consolidation, alerts, webhooks, API keys.
-- **Independent Auth (`portfolio.py`, `AnalyticsAuthPage.tsx`)**: Standalone registration, login, password recovery, guest mode, and `aud == aqivo-analytics` JWT isolation.
+## C. Authentication & Permissions
+- Centralized in `frontend/src/features/auth/AuthContext.tsx` and `/api/v1/auth/*` + `/api/v1/iam/*`.
+- RBAC roles, permissions, sessions, and policies are evaluated authoritatively by the backend.
 
-### Identified Gaps (Addressed in This Delivery)
-1. **Dataset Registry & Data Profiling (`bi_datasets`)**: Transparent row/column profiling, null/duplicate counts, freshness, and quality score calculation.
-2. **Non-Destructive Transformations (`bi_transformations`)**: Immutable raw-data preservation with versioned transformation steps and lineage.
-3. **Governed Semantic Layer (`bi_semantic_metrics`)**: Unique metric keys per tenant, formulas, aggregation rules, ownership, and approval status preventing conflicting metric definitions.
-4. **Safe Analytical SQL Workspace (`bi_saved_queries`)**: Read-only `SELECT` validation, DDL/DML blocking, tenant-scoped execution, and timing telemetry.
-5. **Interactive Dashboard Builder (`bi_dashboards`, `bi_dashboard_widgets`)**: Persistent custom dashboards with configurable charts, KPIs, and tables.
+## D. Testing & Verification
+- **Frontend**:
+  - TypeScript check: `cd frontend && npx tsc --noEmit`
+  - Lint: `cd frontend && npm run lint` (`oxlint`)
+  - Production build: `cd frontend && npm run build` (`tsc -b && vite build`)
+- **Backend E2E / Integration Suite**:
+  - `cd backend && .venv/bin/pytest tests/test_analytics_bi_e2e.py tests/test_aqivo_iam.py tests/test_auth_401_regression.py tests/test_org_and_ingestion.py tests/test_phase4_to_6.py tests/test_flowpilot_billing_api_e2e.py -q`
 
-## 2. System & Data Flow Architecture
-
-```mermaid
-flowchart TB
-    User["Analyst / Executive / Admin"] --> UI["Aqivo Analytics Frontend (React + TypeScript)"]
-    UI --> API["FastAPI Gateway (/api/v1)"]
-    API --> Auth["Tenant & RBAC Guard"]
-    Auth --> BI["BI Engine (Datasets, Semantic Layer, SQL, Dashboards)"]
-    Auth --> Ing["Ingestion & Connectors"]
-    Auth --> Fin["Financial Ledger & Statements"]
-    Auth --> AI["AI Decision Intelligence"]
-    BI --> PG["PostgreSQL (Tenant-Isolated)"]
-    Ing --> PG
-    Fin --> PG
-    AI --> BI
+## E. Deployment
+```bash
+git pull && docker compose up -d --build
 ```
 
-## 3. Data Ingestion & AI Question-Answering Sequence
-
-```mermaid
-sequenceDiagram
-    participant U as User
-    participant API as Aqivo Analytics API
-    participant Prof as Dataset Profiler
-    participant Sem as Semantic Metric Registry
-    participant SQL as Safe Query Engine
-    U->>API: Upload CSV / Sync Source
-    API->>Prof: Profile rows, nulls, duplicates
-    Prof-->>API: Dataset Quality Score + Schema
-    U->>API: Define & Approve Metric (e.g. gross_margin)
-    API->>Sem: Validate unique metric_key per tenant
-    U->>API: Ask AI Question
-    API->>Sem: Resolve approved metric definitions
-    API->>SQL: Execute validated tenant-scoped query
-    SQL-->>API: Deterministic numbers + row count
-    API-->>U: Grounded answer traceable to query
-```
-
-## 4. Security, Threat Model & Failure Modes
-
-- **SQL Injection / Arbitrary Execution**: SQL Workspace enforces single-statement `SELECT` allowlisting, blocks `DROP`, `DELETE`, `UPDATE`, `INSERT`, `ALTER`, `GRANT`, `COPY`, and scopes queries to `ctx.business_id`.
-- **Cross-Tenant Leakage**: Every `bi_*` table carries `business_id` FK (`businesses.id`), and all queries filter strictly by `ctx.business_id` verified from the JWT session.
-- **Credential Exposure**: Source credentials are sealed in the backend vault and never returned to the frontend.
-- **AI Hallucination Guard**: AI answers resolve approved `bi_semantic_metrics` and deterministic SQL/ledger aggregations; recommendations are separated from factual figures.
-- **Failure Modes**:
-  - *Database/Redis outage*: Circuit breakers & health probes return structured `503` without corrupting partial transactions.
-  - *Corrupted CSV/Excel*: Rejected rows are isolated in `IngestionJob` error logs without dropping valid records.
-  - *Query timeout*: Statement timeouts protect operational database latency.
-
-## 5. Phased Roadmap
-
-- **Phases 1–4 (Delivered)**: Auth & Tenancy, CSV/Excel/DB Ingestion, Dataset Registry & Profiling, Non-Destructive Transformations, Governed Semantic Layer, Safe SQL Engine, Interactive Dashboard Builder, Financial Statements, Forecasting, Exports, and Semantic AI Q&A.
-- **Phases 5–8 (Enterprise Scale)**: Cohort/Funnel builders, DuckDB/Parquet columnar offload for >10M row tables, OpenTelemetry tracing, and scheduled email report delivery workers.
+## F. Known Limitations & Backend Dependencies
+- **Frontend unit/E2E runner**: `frontend/package.json` does not currently include Vitest or Playwright; frontend verification relies on `oxlint`, `tsc -b`, `vite build`, and backend FastAPI `TestClient` E2E suites.
+- **Capabilities awaiting dedicated backend endpoints** (explicitly surfaced in UI with honest unavailable notices rather than fabricated data):
+  - Phase 6: Marketing campaign ROAS/CAC attribution, dedicated CRM customer churn/renewal tables.
+  - Phase 7: Multi-variable correlation matrix (Spearman/Kendall), Polynomial/Ridge/Lasso/Logistic regression, ANOVA/Chi-square/non-parametric tests, ACF/PACF/ADF, Isolation Forest/LOF, server-side analytical workspaces.
+  - Phase 8: ARIMA/SARIMA/Prophet, SKU demand/inventory replenishment, customer-level churn/CLV scoring, SHAP/permutation explainability, data/concept drift telemetry.
+  - Phase 9: Token-level SSE streaming, server-side AI conversation/knowledge persistence, backend AI settings & token metering UI endpoints.
+  - Phase 10: Custom quality rules & issue assignment CRUD endpoints.
+  - Phase 11: Column classification/ownership/stewardship CRUD, security risk register & investigation timelines, compliance framework/control/evidence/privacy CRUD, retention rules & governance approvals queue.
+  - Phase 12: Byte-level object storage metering (`/billing/usage/storage`) and KRA PIN tax profile endpoint (`/billing/tax-profile`).
