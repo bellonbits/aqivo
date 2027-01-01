@@ -1325,6 +1325,85 @@ def get_synchronisation_status(
     return get_sync_status(db, ctx.business_id)
 
 
+@router.get("/fields")
+def list_field_registry(
+    dataset_id: uuid.UUID | None = Query(default=None),
+    search: str | None = Query(default=None),
+    data_type: str | None = Query(default=None),
+    role: str | None = Query(default=None),
+    domain: str | None = Query(default=None),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    """Central Field Registry & Field Visibility Diagnostics across all authorised datasets."""
+    ds_q = select(BiDataset).where(BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False))
+    if dataset_id:
+        ds_q = ds_q.where(BiDataset.id == dataset_id)
+    datasets = list(db.scalars(ds_q.order_by(desc(BiDataset.updated_at))).all())
+
+    items: list[dict[str, Any]] = []
+    diagnostics: list[dict[str, Any]] = []
+    q_search = search.strip().lower() if search and search.strip() else None
+
+    for ds in datasets:
+        prof = ds.profile_json or {}
+        cols = prof.get("columns") or []
+        domains = prof.get("domains_override") or prof.get("domains") or []
+
+        # If profile_json lacks column definitions, compute live from persisted records
+        rows = _load_dataset_records(db, ctx.business_id, ds.record_type_filter, limit=500)
+        raw_dicts = [extract_row_dict(r) for r in rows]
+        if not cols and raw_dicts:
+            intel = infer_dataset_schema_and_profile(
+                raw_dicts,
+                dataset_name=ds.name,
+                record_type_filter=ds.record_type_filter,
+                schema_overrides=prof.get("schema_overrides") or {},
+            )
+            cols = intel["columns"]
+            domains = intel["domains"]
+
+        source_cols_count = len((rows[0].raw_payload or {}).keys()) if rows else len(cols)
+        persisted_cols_count = len(raw_dicts[0].keys()) if raw_dicts else len(cols)
+        registry_cols_count = len(cols)
+        diagnostics.append({
+            "dataset_id": str(ds.id),
+            "dataset_name": ds.name,
+            "source_columns": source_cols_count,
+            "parsed_columns": source_cols_count,
+            "stored_columns": persisted_cols_count,
+            "registry_columns": registry_cols_count,
+            "api_columns": registry_cols_count,
+            "status": "SYNCED" if source_cols_count == persisted_cols_count == registry_cols_count else "DISCREPANCY",
+        })
+
+        if domain and domain.lower() not in [str(d).lower() for d in domains]:
+            continue
+
+        for c in cols:
+            if data_type and str(c.get("data_type", "")).lower() != data_type.lower():
+                continue
+            if role and str(c.get("role", "")).lower() != role.lower():
+                continue
+            if q_search:
+                hay = f"{c.get('name', '')} {c.get('display_name', '')} {c.get('semantic_type', '')}".lower()
+                if q_search not in hay:
+                    continue
+            items.append({
+                "dataset_id": str(ds.id),
+                "dataset_name": ds.name,
+                "dataset_version": ds.version,
+                "domains": domains,
+                **c,
+            })
+
+    return {
+        "total": len(items),
+        "items": items,
+        "diagnostics": diagnostics,
+    }
+
+
 class AdvancedAnalyzeIn(BaseModel):
     dataset_id: uuid.UUID | None = None
     record_type: str | None = None

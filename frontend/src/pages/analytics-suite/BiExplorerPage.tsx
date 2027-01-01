@@ -84,6 +84,7 @@ export default function BiExplorerPage() {
   const [transformForm, setTransformForm] = useState({ name: '', operation: 'FILTER_VALID', target_column: 'amount_usd' })
 
   const dsQ = useQuery({ queryKey: ['bi-datasets'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets') })
+  const fieldsQ = useQuery({ queryKey: ['field-registry', 'bi'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/fields') })
 
   const createDs = useMutation({
     mutationFn: () => api.post('/analytics-bi/datasets', { ...dsForm, record_type_filter: dsForm.record_type_filter || null }),
@@ -177,10 +178,15 @@ export default function BiExplorerPage() {
               </ul>
             </div>
             <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2">
-              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">Standard Dimensions</h3>
-              <div className="flex flex-wrap gap-1.5">
-                {['occurred_at (time)', 'record_type', 'category', 'currency', 'validation_status'].map((dim) => (
-                  <span key={dim} className="rounded bg-[#F7F9FC] dark:bg-white/10 px-2.5 py-1 font-mono text-[11px]">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">
+                Discovered Dataset Fields ({fieldsQ.data?.items?.length ?? 0})
+              </h3>
+              <div className="flex flex-wrap gap-1.5 max-h-40 overflow-y-auto">
+                {(fieldsQ.data?.items?.length
+                  ? fieldsQ.data.items.map((f: any) => `${f.name} (${f.data_type})`)
+                  : ['occurred_at (time)', 'record_type', 'category', 'currency', 'validation_status']
+                ).map((dim: string, idx: number) => (
+                  <span key={`${dim}-${idx}`} className="rounded bg-[#F7F9FC] dark:bg-white/10 px-2.5 py-1 font-mono text-[11px]">
                     {dim}
                   </span>
                 ))}

@@ -303,3 +303,113 @@ def test_governed_financial_extraction_respects_order_status():
     assert f1["customer_id"] == "CUST-0199"
 
 
+def test_full_schema_preservation_23_columns_including_unknown_fields():
+    import uuid
+    from datetime import datetime, timezone
+    from app.models.ingestion import IngestedRecord
+    from app.services.dataset_intelligence import extract_row_dict
+    from app.services.ingestion_engine import _prepare_universal_rows
+
+    sample_rows = [
+        {
+            "order_id": "ORD-9001",
+            "customer_id": "CUST-501",
+            "customer_name": "Jane Doe",
+            "product_name": "Router X",
+            "product_category": "Networking",
+            "quantity": 3,
+            "unit_price": "1200.50",
+            "gross_sales": "3601.50",
+            "discount": "101.50",
+            "net_sales": "3500.00",
+            "currency": "KES",
+            "payment_status": "Paid",
+            "order_status": "Completed",
+            "order_date": "2026-06-15",
+            "region": "Nairobi",
+            "country": "Kenya",
+            "sales_channel": "Web",
+            "conversion_rate": "4.2%",
+            "profit_margin": "28.5%",
+            "delivery_days": 2,
+            "is_returned": "false",
+            "custom_reference": "REF-77",
+            "custom_loyalty_tier": "Platinum",
+        },
+        {
+            "order_id": "ORD-9002",
+            "customer_id": "CUST-502",
+            "customer_name": "John Smith",
+            "product_name": "Switch Y",
+            "product_category": "Networking",
+            "quantity": 0,
+            "unit_price": "0",
+            "gross_sales": "0",
+            "discount": None,
+            "net_sales": "0",
+            "currency": "KES",
+            "payment_status": "Unpaid",
+            "order_status": "Cancelled",
+            "order_date": "2026-06-16",
+            "region": "Kisumu",
+            "country": "Kenya",
+            "sales_channel": "Direct",
+            "conversion_rate": None,
+            "profit_margin": "0%",
+            "delivery_days": None,
+            "is_returned": "true",
+            "custom_reference": "REF-78",
+            "custom_loyalty_tier": "Gold",
+        },
+    ]
+
+    prepared, _, err_cnt, errors = _prepare_universal_rows(
+        business_id=uuid.uuid4(),
+        raw_rows=sample_rows,
+        mapping={},
+        schema_config={},
+        existing_fps=set(),
+        default_currency="KES",
+        default_record_type="GENERAL",
+        dataset_domain="Sales and Commercial",
+    )
+    assert err_cnt == 0, errors
+    assert len(prepared) == 2
+
+    recs = [
+        IngestedRecord(
+            business_id=uuid.uuid4(),
+            import_job_id=uuid.uuid4(),
+            record_type=p["rec_type"],
+            external_id=p["external_id"],
+            fingerprint=p["fp"],
+            occurred_at=p["occurred_at"],
+            amount=p["amount"],
+            currency=p["currency"],
+            category=p["category"],
+            description=p["description"],
+            raw_payload=p["raw_payload"],
+            normalized_payload=p["normalized_payload"],
+        )
+        for p in prepared
+    ]
+
+    extracted = [extract_row_dict(r) for r in recs]
+    assert list(extracted[0].keys()) == list(sample_rows[0].keys())
+    assert "custom_loyalty_tier" in extracted[0]
+    assert "currency" in extracted[0]
+    assert extracted[1]["discount"] is None
+    assert extracted[1]["quantity"] == 0
+
+    intel = infer_dataset_schema_and_profile(extracted, dataset_name="Full 23 Cols")
+    assert intel["column_count"] == 23
+    cols_by_name = {c["name"]: c for c in intel["columns"]}
+    assert cols_by_name["custom_loyalty_tier"]["original_name"] == "custom_loyalty_tier"
+    assert cols_by_name["conversion_rate"]["data_type"] == "percentage"
+    assert cols_by_name["is_returned"]["data_type"] == "boolean"
+    assert cols_by_name["delivery_days"]["nullable"] is True
+    assert "sum" in cols_by_name["quantity"]["allowed_aggregations"]
+    assert "sum" not in cols_by_name["customer_id"]["allowed_aggregations"]
+
+
+

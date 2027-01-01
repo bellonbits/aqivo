@@ -31,7 +31,7 @@ _DATE_FORMATS = (
     "%Y-%m-%dT%H:%M:%S%z",
 )
 
-_INTERNAL_KEYS = {"record_type", "source", "raw_row"}
+_INTERNAL_KEYS = {"_source_columns", "_primary_measure", "dataset_domain", "source", "raw_row"}
 
 _GEO_HINTS = {"region", "country", "city", "state", "province", "county", "location", "branch", "territory", "zone"}
 _STATUS_HINTS = {"status", "order_status", "state", "stage", "lifecycle"}
@@ -116,8 +116,11 @@ def extract_row_dict(rec: IngestedRecord) -> dict[str, Any]:
     """Return the richest flat dict representation of an IngestedRecord without mutating source values."""
     payload = dict(rec.normalized_payload or {})
     if payload:
-        # Remove internal-only keys if user columns exist
-        cleaned = {k: v for k, v in payload.items() if k not in _INTERNAL_KEYS}
+        src_cols = payload.get("_source_columns")
+        if isinstance(src_cols, list) and src_cols:
+            # Preserve exact source columns (even if named currency, category, amount, record_type, etc.)
+            return {str(k): payload.get(str(k)) for k in src_cols if str(k) not in _INTERNAL_KEYS}
+        cleaned = {k: v for k, v in payload.items() if k not in _INTERNAL_KEYS and k != "record_type"}
         if cleaned:
             return cleaned
     return {
@@ -290,10 +293,10 @@ def infer_dataset_schema_and_profile(
             "financial_interpretation": None,
         }
 
-    # Collect ordered column names across sample
+    # Collect ordered column names across all rows so late-appearing fields are never missed
     col_names: list[str] = []
     seen_cols: set[str] = set()
-    for row in raw_dicts[:200]:
+    for row in raw_dicts:
         for k in row.keys():
             if k not in seen_cols:
                 seen_cols.add(k)
@@ -303,7 +306,7 @@ def infer_dataset_schema_and_profile(
     total_cells = total_rows * max(1, len(col_names))
     total_nulls = 0
 
-    for col in col_names:
+    for pos, col in enumerate(col_names):
         vals = [r.get(col) for r in raw_dicts]
         non_null = [v for v in vals if v is not None and str(v).strip() != ""]
         null_count = total_rows - len(non_null)
@@ -334,12 +337,17 @@ def infer_dataset_schema_and_profile(
 
         col_entry: dict[str, Any] = {
             "name": col,
+            "original_name": col,
+            "field_key": re.sub(r"[^a-z0-9]+", "_", col.strip().lower()).strip("_") or f"col_{pos}",
+            "source_position": pos,
             "display_name": display_name,
             "data_type": data_type,
             "semantic_type": semantic_type,
             "role": role,
             "unit": unit,
             "currency": currency,
+            "nullable": null_count > 0,
+            "mapping_source": "manual" if ov else "inferred",
             "allowed_aggregations": allowed_aggs,
             "business_definition": ov.get("business_definition", ""),
             "null_count": null_count,

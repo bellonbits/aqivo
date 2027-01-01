@@ -464,7 +464,9 @@ def _prepare_universal_rows(
             ).strip()[:255]
 
             # Build normalized payload preserving all original columns; never inject fake amount=0
+            source_cols = list(row.keys())
             normalized: dict[str, Any] = {
+                "_source_columns": source_cols,
                 "record_type": rec_type,
                 "dataset_domain": dataset_domain or ("Financial" if is_financial else "General"),
                 "currency": currency,

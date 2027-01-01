@@ -181,14 +181,15 @@ export default function DataIngestionPage() {
 
   const availableRecordTypes = Array.from(new Set(records.map((r) => String(r.record_type || '')).filter(Boolean)))
   const FINANCIAL_TYPES = new Set(['REVENUE', 'EXPENSE', 'TRANSACTION', 'INVOICE', 'PAYMENT'])
-  const allPayloadKeys = Array.from(
-    new Set([
-      ...schemaCols.map((c) => c.name),
-      ...records.flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {})),
-    ])
-  ).filter(
-    (k) => !['record_type', 'dataset_domain', 'source', 'raw_row', '_primary_measure', 'occurred_at', 'category', 'description', 'currency', 'amount'].includes(k)
-  )
+  const allPayloadKeys = schemaCols.length > 0
+    ? schemaCols.map((c) => c.name)
+    : Array.from(
+        new Set(
+          records.flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {}))
+        )
+      ).filter(
+        (k) => !['_source_columns', '_primary_measure', 'dataset_domain', 'source', 'raw_row'].includes(k)
+      )
   const preferredOrder = [
     'order_id', 'order_date', 'customer_id', 'customer_segment', 'region', 'product', 'category',
     'quantity', 'unit_price_kes', 'discount_pct', 'gross_sales', 'gross_sales_kes', 'discount_kes',

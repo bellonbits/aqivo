@@ -19,6 +19,7 @@ const SYNC_QUERY_KEYS: ReadonlyArray<readonly string[]> = [
   ['ingestion-records'],
   ['data-jobs'],
   ['sync-status'],
+  ['field-registry'],
 ]
 
 export function invalidateDatasetDependentQueries(qc: QueryClient): void {

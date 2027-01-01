@@ -12,11 +12,14 @@ const SCHEMA_TABLES = [
     name: 'tenant_records',
     columns: [
       { name: 'record_type', type: 'VARCHAR' },
+      { name: 'external_id', type: 'VARCHAR' },
       { name: 'category', type: 'VARCHAR' },
       { name: 'amount', type: 'NUMERIC' },
       { name: 'currency', type: 'VARCHAR' },
       { name: 'amount_usd', type: 'NUMERIC' },
       { name: 'occurred_at', type: 'TIMESTAMP' },
+      { name: 'validation_status', type: 'VARCHAR' },
+      { name: 'normalized_payload', type: 'JSON' },
     ],
   },
 ]
@@ -38,6 +41,7 @@ export default function SqlWorkspace() {
 
   const savedQ = useQuery({ queryKey: ['bi-saved-queries'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/queries') })
   const dsQ = useQuery({ queryKey: ['bi-datasets'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets') })
+  const fieldsQ = useQuery({ queryKey: ['field-registry', 'sql'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/fields') })
 
   const runSql = useMutation({
     mutationFn: (saveName?: string) =>
@@ -119,6 +123,27 @@ export default function SqlWorkspace() {
               </div>
             </div>
           ))}
+          {(fieldsQ.data?.items || []).length > 0 && (
+            <div className="mt-3 space-y-1">
+              <p className="font-mono text-[11px] font-semibold text-[#172033] dark:text-white">
+                normalized_payload fields ({fieldsQ.data?.items.length})
+              </p>
+              <div className="pl-2 border-l border-[#E7ECF2] dark:border-white/10 space-y-0.5 max-h-48 overflow-y-auto">
+                {(fieldsQ.data?.items || []).map((f: any, idx: number) => (
+                  <button
+                    key={`${f.dataset_id}-${f.name}-${idx}`}
+                    type="button"
+                    onClick={() => setSqlText((prev) => `${prev} normalized_payload->>'${f.name}'`)}
+                    className="flex w-full items-center justify-between py-0.5 text-[11px] text-[#718096] hover:text-[#0095D4]"
+                    title={`Dataset: ${f.dataset_name}`}
+                  >
+                    <span className="font-mono truncate">{f.name}</span>
+                    <span className="text-[9px] uppercase shrink-0 ml-1">{f.data_type}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
 
         {(dsQ.data?.items || []).length > 0 && (

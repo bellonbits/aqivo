@@ -49,6 +49,8 @@ export const dataApi = {
     api.get<any>(`/analytics-bi/datasets/${datasetId}/statistics`),
   askDatasetAi: (datasetId: string, question: string) =>
     api.post<any>(`/analytics-bi/datasets/${datasetId}/ask`, { question }),
+  listFields: (params?: { dataset_id?: string; search?: string; data_type?: string; role?: string }) =>
+    api.get<{ total: number; items: any[]; diagnostics: any[] }>('/analytics-bi/fields', params),
   transformDataset: (
     datasetId: string,
     payload: { name: string; operation: string; config?: Record<string, unknown> }

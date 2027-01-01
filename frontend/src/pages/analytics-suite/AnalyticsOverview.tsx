@@ -23,6 +23,7 @@ import {
   DataTable,
   ConfigurationDrawer,
 } from '@/components/analytics/AnalyticsUI'
+import { DatasetFieldExplorer } from '@/features/data/components/DatasetFieldExplorer'
 
 interface IngestedRec {
   id: string
@@ -593,6 +594,9 @@ export default function AnalyticsOverview() {
           </div>
         </ChartContainer>
       )}
+
+      {/* Central Dataset Field Explorer */}
+      <DatasetFieldExplorer />
 
       {/* Recent Ingested Records */}
       {sections.recent_records && (
