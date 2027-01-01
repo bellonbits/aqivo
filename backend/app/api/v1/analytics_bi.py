@@ -59,6 +59,14 @@ class SqlExecuteIn(BaseModel):
     sql: str = Field(min_length=6, max_length=5000)
     save_name: str | None = None
     dataset_id: uuid.UUID | None = None
+    parameters: dict[str, Any] = Field(default_factory=dict)
+
+
+class ExplorationSaveIn(BaseModel):
+    name: str = Field(min_length=2, max_length=140)
+    dataset_id: uuid.UUID | None = None
+    sql_text: str = "SELECT 1"
+    parameters: dict[str, Any] = Field(default_factory=dict)
 
 
 class DashboardIn(BaseModel):
@@ -74,6 +82,8 @@ class WidgetIn(BaseModel):
     dataset_id: uuid.UUID | None = None
     dimension: str = "record_type"
     measure: str = "amount_usd"
+    config_json: dict[str, Any] = Field(default_factory=dict)
+    position_order: int = 0
 
 
 from app.services.data_sync import emit_sync_event, extract_record_financials, get_sync_status
@@ -571,10 +581,32 @@ def list_saved_queries(ctx: TenantContext = Depends(require("finance:read")), db
     rows = db.scalars(select(BiSavedQuery).where(BiSavedQuery.business_id == ctx.business_id).order_by(desc(BiSavedQuery.created_at))).all()
     return {
         "items": [
-            {"id": str(q.id), "name": q.name, "sql_text": q.sql_text, "last_duration_ms": q.last_duration_ms}
+            {
+                "id": str(q.id),
+                "name": q.name,
+                "sql_text": q.sql_text,
+                "dataset_id": str(q.dataset_id) if q.dataset_id else None,
+                "parameters": q.parameters or {},
+                "last_duration_ms": q.last_duration_ms,
+            }
             for q in rows
         ]
     }
+
+
+@router.post("/explorations", status_code=status.HTTP_201_CREATED)
+def save_exploration_canvas(body: ExplorationSaveIn, ctx: TenantContext = Depends(require("finance:write")), db: Session = Depends(get_db)):
+    q = BiSavedQuery(
+        business_id=ctx.business_id,
+        name=body.name.strip(),
+        sql_text=body.sql_text,
+        dataset_id=body.dataset_id,
+        parameters=body.parameters,
+        last_duration_ms=0,
+    )
+    db.add(q)
+    db.commit()
+    return {"id": str(q.id), "name": q.name, "parameters": q.parameters}
 
 
 @router.post("/queries/execute")
@@ -609,7 +641,16 @@ def execute_safe_sql(body: SqlExecuteIn, ctx: TenantContext = Depends(require("f
 
     duration_ms = int((time.perf_counter() - t0) * 1000)
     if body.save_name:
-        db.add(BiSavedQuery(business_id=ctx.business_id, name=body.save_name, sql_text=sql, dataset_id=body.dataset_id, last_duration_ms=duration_ms))
+        db.add(
+            BiSavedQuery(
+                business_id=ctx.business_id,
+                name=body.save_name,
+                sql_text=sql,
+                dataset_id=body.dataset_id,
+                parameters=body.parameters,
+                last_duration_ms=duration_ms,
+            )
+        )
         db.commit()
 
     return {"columns": cols, "rows": rows, "row_count": len(rows), "duration_ms": duration_ms}
