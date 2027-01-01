@@ -230,6 +230,18 @@ export default function App() {
                   <Route path="financials/reports" element={<FinancialIntelligencePage />} />
                   <Route path="financials/transactions" element={<FinancialIntelligencePage />} />
                   <Route path="commercial" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/sales" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/customers" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/segments" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/products" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/marketing" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/channels" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/funnel" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/retention" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/churn" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/geography" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/sales-team" element={<CommercialIntelligencePage />} />
+                  <Route path="commercial/reports" element={<CommercialIntelligencePage />} />
                   <Route path="forecast-ai" element={<ForecastReportsAiPage />} />
                   <Route path="ai-analyst" element={<ForecastReportsAiPage />} />
                   <Route path="billing" element={<AnalyticsBillingPage />} />

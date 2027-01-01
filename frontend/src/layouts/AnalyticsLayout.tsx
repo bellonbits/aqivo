@@ -129,7 +129,10 @@ export default function AnalyticsLayout() {
       return t ? `Business Intelligence / ${t.charAt(0).toUpperCase() + t.slice(1)}` : 'Business Intelligence / Explore'
     }
     if (p.startsWith('/analytics-suite/financials')) return 'Financial Intelligence'
-    if (p.startsWith('/analytics-suite/commercial')) return 'Commercial Intelligence'
+    if (p.startsWith('/analytics-suite/commercial')) {
+      const sub = p.replace('/analytics-suite/commercial', '').replace(/^\//, '')
+      return sub ? `Commercial Intelligence / ${sub.replace(/-/g, ' ')}` : 'Commercial Intelligence'
+    }
     if (p.startsWith('/analytics-suite/advanced')) return 'Advanced Analytics'
     if (p.startsWith('/analytics-suite/forecast-ai')) return 'Predictive Intelligence'
     if (p.startsWith('/analytics-suite/ai-analyst')) return 'AI Analyst'
