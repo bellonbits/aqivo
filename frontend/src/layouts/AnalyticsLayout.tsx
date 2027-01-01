@@ -156,7 +156,10 @@ export default function AnalyticsLayout() {
       const sub = p.replace('/analytics-suite/enterprise', '').replace(/^\//, '')
       return sub ? `Enterprise Governance / ${sub.replace(/\//g, ' / ')}` : 'Enterprise Governance'
     }
-    if (p.startsWith('/analytics-suite/billing')) return 'Usage & Billing'
+    if (p.startsWith('/analytics-suite/billing')) {
+      const sub = p.replace('/analytics-suite/billing', '').replace(/^\//, '')
+      return sub ? `Usage & Billing / ${sub.replace(/\//g, ' / ')}` : 'Usage & Billing'
+    }
     return 'Workspace'
   }, [loc.pathname, loc.search])
   const [mobileOpen, setMobileOpen] = useState(false)

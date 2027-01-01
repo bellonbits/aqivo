@@ -270,6 +270,30 @@ export default function App() {
                   <Route path="ai-analyst/knowledge" element={<AiAnalystPage />} />
                   <Route path="ai-analyst/settings" element={<AiAnalystPage />} />
                   <Route path="billing" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/overview" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/plans" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/plans/:planId" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/subscription" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/subscription/change" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/subscription/cancel" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/subscription/history" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/analytics" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/ai" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/api" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/data" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/storage" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/usage/seats" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/limits" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/quotas" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/invoices" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/invoices/:invoiceId" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/payments" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/payment-methods" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/billing-profile" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/tax" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/notifications" element={<AnalyticsBillingPage />} />
+                  <Route path="billing/settings" element={<AnalyticsBillingPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="enterprise/overview" element={<EnterpriseGovernancePage />} />
                   <Route path="enterprise/access" element={<EnterpriseGovernancePage />} />
