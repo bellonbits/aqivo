@@ -57,10 +57,17 @@ class DemandForecastIn(BaseModel):
 def get_forecast(
     horizon_months: int = Query(default=6, ge=1, le=24),
     scenario: str = Query(default="base", pattern="^(base|optimistic|pessimistic)$"),
+    method: str = Query(default="linear", pattern="^(linear|arima|sarima|prophet|holt_winters|auto)$"),
     ctx: TenantContext = Depends(require("forecasting:read")),
     db: Session = Depends(get_db),
 ):
-    return compute_forecast(db, ctx.business_id, horizon_months=horizon_months, scenario=scenario)
+    return compute_forecast(
+        db,
+        ctx.business_id,
+        horizon_months=horizon_months,
+        scenario=scenario,
+        method=method,
+    )
 
 
 @router.post("/demand/forecast")

@@ -37,6 +37,7 @@ import {
   EmptyState,
 } from '@/components/analytics/AnalyticsUI'
 import type {
+  ForecastMethod,
   MlModelItem,
   ModelPredictResponse,
   PredictionLogRecord,
@@ -47,7 +48,6 @@ import {
   loadPredictionLogs,
   predictiveApi,
 } from '@/features/predictive/services/predictiveApi'
-import { PredictiveNotice } from '@/features/predictive/components/PredictiveNotice'
 
 const PRED_TABS: Array<{ id: PredictiveTab; label: string; path: string }> = [
   { id: 'overview', label: 'Overview', path: '/analytics-suite/forecast-ai' },
@@ -102,6 +102,7 @@ export default function PredictiveAnalyticsPage() {
 
   const [horizon, setHorizon] = useState(6)
   const [scenario, setScenario] = useState<'base' | 'optimistic' | 'pessimistic'>('base')
+  const [method, setMethod] = useState<ForecastMethod>('linear')
   const [trainForm, setTrainForm] = useState<{
     name: string
     model_type: 'REGRESSION' | 'TIME_SERIES' | 'CLASSIFICATION'
@@ -117,22 +118,22 @@ export default function PredictiveAnalyticsPage() {
   const [demandCfg, setDemandCfg] = useState({ horizon_days: 30, lead_time_days: 7, safety_stock_days: 3 })
 
   const forecastQ = useQuery({
-    queryKey: ['pred-forecast', horizon, scenario],
-    queryFn: () => predictiveApi.getForecast(horizon, scenario),
+    queryKey: ['pred-forecast', horizon, scenario, method],
+    queryFn: () => predictiveApi.getForecast(horizon, scenario, method),
   })
   const baseScenarioQ = useQuery({
-    queryKey: ['pred-forecast-compare', horizon, 'base'],
-    queryFn: () => predictiveApi.getForecast(horizon, 'base'),
+    queryKey: ['pred-forecast-compare', horizon, 'base', method],
+    queryFn: () => predictiveApi.getForecast(horizon, 'base', method),
     enabled: tab === 'scenarios',
   })
   const optScenarioQ = useQuery({
-    queryKey: ['pred-forecast-compare', horizon, 'optimistic'],
-    queryFn: () => predictiveApi.getForecast(horizon, 'optimistic'),
+    queryKey: ['pred-forecast-compare', horizon, 'optimistic', method],
+    queryFn: () => predictiveApi.getForecast(horizon, 'optimistic', method),
     enabled: tab === 'scenarios',
   })
   const pessScenarioQ = useQuery({
-    queryKey: ['pred-forecast-compare', horizon, 'pessimistic'],
-    queryFn: () => predictiveApi.getForecast(horizon, 'pessimistic'),
+    queryKey: ['pred-forecast-compare', horizon, 'pessimistic', method],
+    queryFn: () => predictiveApi.getForecast(horizon, 'pessimistic', method),
     enabled: tab === 'scenarios',
   })
   const modelsQ = useQuery({
@@ -283,6 +284,19 @@ export default function PredictiveAnalyticsPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <select
+              value={method}
+              onChange={(e) => setMethod(e.target.value as ForecastMethod)}
+              aria-label="Forecasting Method"
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium outline-none"
+            >
+              <option value="linear">Linear Trend (OLS)</option>
+              <option value="arima">ARIMA</option>
+              <option value="sarima">SARIMA (Seasonal)</option>
+              <option value="prophet">Prophet (Fourier)</option>
+              <option value="holt_winters">Holt-Winters</option>
+              <option value="auto">Auto (Best Fit)</option>
+            </select>
+            <select
               value={scenario}
               onChange={(e) => setScenario(e.target.value as 'base' | 'optimistic' | 'pessimistic')}
               className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2.5 py-1.5 text-xs font-medium outline-none"
@@ -400,7 +414,11 @@ export default function PredictiveAnalyticsPage() {
         <div className="space-y-5">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard label="Historical Periods" value={forecastQ.data?.history?.length ?? 0} comparison="Recognized monthly actuals" />
-            <MetricCard label="Forecast Horizon" value={`${horizon} months`} comparison={`Method: Linear Trend (${scenario})`} />
+            <MetricCard
+              label="Forecast Horizon"
+              value={`${horizon} months`}
+              comparison={`Method: ${forecastQ.data?.model_info?.model ?? forecastQ.data?.method_label ?? method} (${scenario})`}
+            />
             <MetricCard
               label="Next Month Projection"
               value={(forecastQ.data?.forecast?.[0]?.revenue ?? 0).toLocaleString()}
@@ -451,11 +469,48 @@ export default function PredictiveAnalyticsPage() {
             emptyTitle="No forecast generated"
           />
 
-          <PredictiveNotice
-            title="ARIMA, SARIMA, Prophet & Holt-Winters Methods"
-            description="Currently only linear trend forecasting with scenario multipliers is implemented in /analytics-intel/forecast. Seasonal decomposition models (ARIMA/SARIMA/Prophet) await dedicated statsmodels/prophet backend endpoints."
-            requiredContract="Requires backend parameter support on GET /api/v1/analytics-intel/forecast?method=..."
-          />
+          {forecastQ.data?.model_info && (
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 text-xs space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="font-semibold text-[#172033] dark:text-white">
+                  Model Diagnostics — {forecastQ.data.model_info.model || forecastQ.data.method_label}
+                </div>
+                {forecastQ.data.model_info.metrics && (
+                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#718096] tabular-nums">
+                    {forecastQ.data.model_info.metrics.rmse != null && (
+                      <span>RMSE: <strong className="text-[#172033] dark:text-white">{forecastQ.data.model_info.metrics.rmse.toLocaleString()}</strong></span>
+                    )}
+                    {forecastQ.data.model_info.metrics.mae != null && (
+                      <span>MAE: <strong className="text-[#172033] dark:text-white">{forecastQ.data.model_info.metrics.mae.toLocaleString()}</strong></span>
+                    )}
+                    {forecastQ.data.model_info.metrics.mape != null && (
+                      <span>MAPE: <strong className="text-[#172033] dark:text-white">{forecastQ.data.model_info.metrics.mape}%</strong></span>
+                    )}
+                  </div>
+                )}
+              </div>
+              {forecastQ.data.model_info.note && (
+                <div className="text-[11px] text-[#718096]">{forecastQ.data.model_info.note}</div>
+              )}
+              {forecastQ.data.model_info.candidates && forecastQ.data.model_info.candidates.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 pt-1 text-[11px] text-[#718096]">
+                  <span>Auto-selection RMSE comparison:</span>
+                  {forecastQ.data.model_info.candidates.map((c) => (
+                    <span
+                      key={c.method}
+                      className={`rounded px-2 py-0.5 border ${
+                        c.method === forecastQ.data?.model_info?.selected_method
+                          ? 'border-[#00BFFF]/50 bg-[#00BFFF]/10 text-[#0095D4] dark:text-[#02CCFE] font-medium'
+                          : 'border-[#E7ECF2] dark:border-white/10'
+                      }`}
+                    >
+                      {c.method}: {c.rmse != null ? c.rmse.toLocaleString() : 'N/A'}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
         </div>
       )}
 

@@ -1,6 +1,7 @@
 import { api } from '@/lib/api'
 import type {
   DemandForecastResponse,
+  ForecastMethod,
   ForecastResponse,
   MlModelItem,
   ModelPredictResponse,
@@ -11,10 +12,15 @@ import type {
 const PRED_LOG_KEY = 'aqivo_predictive_runs_v1'
 
 export const predictiveApi = {
-  getForecast: (horizonMonths: number, scenario: 'base' | 'optimistic' | 'pessimistic') =>
+  getForecast: (
+    horizonMonths: number,
+    scenario: 'base' | 'optimistic' | 'pessimistic',
+    method: ForecastMethod = 'linear'
+  ) =>
     api.get<ForecastResponse>('/analytics-intel/forecast', {
       horizon_months: horizonMonths,
       scenario,
+      method,
     }),
   getRisks: () => api.get<{ items: RiskAlertItem[] }>('/analytics-intel/risks'),
   listModels: () => api.get<{ items: MlModelItem[] }>('/analytics-intel/models'),

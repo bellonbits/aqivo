@@ -32,6 +32,8 @@ export interface MlModelItem {
   created_at?: string | null
 }
 
+export type ForecastMethod = 'linear' | 'arima' | 'sarima' | 'prophet' | 'holt_winters' | 'auto'
+
 export interface ForecastPoint {
   period: string
   revenue: number
@@ -42,8 +44,32 @@ export interface ForecastPoint {
   is_forecast: boolean
 }
 
+export interface ForecastModelInfo {
+  model?: string
+  order?: number[]
+  seasonal_order?: number[]
+  alpha?: number
+  beta?: number
+  gamma?: number
+  changepoints?: number
+  fourier_order?: number
+  seasonal_period?: number | null
+  selected_method?: string
+  fallback_from?: string
+  note?: string
+  metrics?: {
+    rmse?: number | null
+    mae?: number | null
+    mape?: number | null
+  }
+  candidates?: Array<{ method: string; rmse: number | null }>
+}
+
 export interface ForecastResponse {
   scenario: 'base' | 'optimistic' | 'pessimistic' | string
+  method?: ForecastMethod | string
+  method_label?: string
+  model_info?: ForecastModelInfo
   horizon_months: number
   history: ForecastPoint[]
   forecast: ForecastPoint[]
