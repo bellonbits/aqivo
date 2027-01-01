@@ -499,6 +499,7 @@ async def upload_file_import(
             column_count=max(1, intel["column_count"]),
             quality_score=round(float(intel["quality"]["overall_score"]), 2),
             profile_json={
+                "import_job_id": str(job.id),
                 "domain": dataset_domain or "General",
                 "domains": intel["domains"],
                 "columns": intel["columns"],

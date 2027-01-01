@@ -121,10 +121,42 @@ class DatasetQueryIn(BaseModel):
 
 # ── Datasets & Profiling ─────────────────────────────────────────────────────
 
-def _load_dataset_records(db: Session, business_id: uuid.UUID, record_type_filter: str | None, limit: int = 5000) -> list[IngestedRecord]:
+def _load_dataset_records(
+    db: Session,
+    business_id: uuid.UUID,
+    record_type_filter: str | None,
+    limit: int = 5000,
+    import_job_id: str | None = None,
+) -> list[IngestedRecord]:
+    if import_job_id:
+        try:
+            job_uuid = uuid.UUID(str(import_job_id))
+            job_rows = list(
+                db.scalars(
+                    select(IngestedRecord)
+                    .where(IngestedRecord.business_id == business_id, IngestedRecord.import_job_id == job_uuid)
+                    .order_by(desc(IngestedRecord.occurred_at))
+                    .limit(limit)
+                ).all()
+            )
+            if job_rows:
+                return job_rows
+        except ValueError:
+            pass
+
     stmt = select(IngestedRecord).where(IngestedRecord.business_id == business_id)
     if record_type_filter:
-        stmt = stmt.where(IngestedRecord.record_type == record_type_filter)
+        filtered = list(
+            db.scalars(
+                stmt.where(IngestedRecord.record_type == record_type_filter)
+                .order_by(desc(IngestedRecord.occurred_at))
+                .limit(limit)
+            ).all()
+        )
+        if filtered:
+            return filtered
+        # Fallback if legacy dataset record_type_filter (e.g. CUSTOMER) does not match actual persisted record_type (e.g. ORDER)
+        return list(db.scalars(stmt.order_by(desc(IngestedRecord.occurred_at)).limit(limit)).all())
     return list(db.scalars(stmt.order_by(desc(IngestedRecord.occurred_at)).limit(limit)).all())
 
 

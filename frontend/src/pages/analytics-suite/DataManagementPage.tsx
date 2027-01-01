@@ -391,22 +391,26 @@ export default function DataManagementPage() {
       {/* 4. CONNECTORS */}
       {tab === 'connectors' && (
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {connectors.map((c) => (
-            <div key={c.type} className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2 text-xs">
-              <div className="flex items-center justify-between">
-                <span className="font-semibold text-[#172033] dark:text-white">{c.name}</span>
-                <StatusIndicator status="success" label={c.status || 'Available'} />
+          {connectors.map((c: any) => {
+            const cType = c.connector_type || c.type || 'CUSTOM'
+            const cName = c.display_name || c.name || cType
+            return (
+              <div key={cType} className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#172033] dark:text-white">{cName}</span>
+                  <StatusIndicator status="success" label={c.status || 'Available'} />
+                </div>
+                <p className="text-[#718096]">{c.description || `Connector type: ${cType}`}</p>
+                <button
+                  type="button"
+                  onClick={() => navigate('/analytics-suite/data/sources')}
+                  className="text-[#0095D4] font-medium hover:underline"
+                >
+                  Configure in Sources →
+                </button>
               </div>
-              <p className="text-[#718096]">{c.description || `Connector type: ${c.type}`}</p>
-              <button
-                type="button"
-                onClick={() => navigate('/analytics-suite/data/sources')}
-                className="text-[#0095D4] font-medium hover:underline"
-              >
-                Configure in Sources →
-              </button>
-            </div>
-          ))}
+            )
+          })}
         </div>
       )}
 
