@@ -37,6 +37,15 @@ export const predictiveApi = {
     lead_time_days: number
     safety_stock_days: number
   }) => api.post<DemandForecastResponse>('/analytics-intel/demand/forecast', payload),
+  getCustomerPredictions: () => api.get<any>('/analytics-intel/customers/predictions'),
+  getChurnPredictions: () => api.get<any>('/analytics-intel/churn/predictions'),
+  getClvPredictions: () => api.get<any>('/analytics-intel/clv/predictions'),
+  rollbackModel: (modelId: string) =>
+    api.post<{ id: string; status: string; version: number }>(`/analytics-intel/models/${modelId}/rollback`, {}),
+  listPredictions: () => api.get<{ items: any[] }>('/analytics-intel/predictions'),
+  getMonitoringDrift: () => api.get<any>('/analytics-intel/monitoring/drift'),
+  getModelExplainability: (modelId: string) =>
+    api.get<any>(`/analytics-intel/models/${modelId}/explainability`),
 }
 
 export function loadPredictionLogs(): PredictionLogRecord[] {

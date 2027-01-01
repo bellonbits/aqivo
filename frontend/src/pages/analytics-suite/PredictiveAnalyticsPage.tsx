@@ -152,6 +152,39 @@ export default function PredictiveAnalyticsPage() {
     queryFn: () => predictiveApi.runDemandForecast(demandCfg),
     enabled: tab === 'demand',
   })
+  const custPredQ = useQuery({
+    queryKey: ['pred-customers'],
+    queryFn: () => predictiveApi.getCustomerPredictions(),
+    enabled: tab === 'customers',
+  })
+  const churnPredQ = useQuery({
+    queryKey: ['pred-churn'],
+    queryFn: () => predictiveApi.getChurnPredictions(),
+    enabled: tab === 'churn',
+  })
+  const clvPredQ = useQuery({
+    queryKey: ['pred-clv'],
+    queryFn: () => predictiveApi.getClvPredictions(),
+    enabled: tab === 'clv',
+  })
+  const persistedPredsQ = useQuery({
+    queryKey: ['pred-logs-db'],
+    queryFn: () => predictiveApi.listPredictions(),
+    enabled: tab === 'predictions' || tab === 'monitoring',
+  })
+  const driftQ = useQuery({
+    queryKey: ['pred-monitoring-drift'],
+    queryFn: () => predictiveApi.getMonitoringDrift(),
+    enabled: tab === 'monitoring',
+  })
+  const rollbackMut = useMutation({
+    mutationFn: (id: string) => predictiveApi.rollbackModel(id),
+    onSuccess: () => {
+      toast.ok('Model rolled back to TRAINED')
+      void qc.invalidateQueries({ queryKey: ['ml-models'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
 
   const trainMut = useMutation({
     mutationFn: () =>
@@ -197,6 +230,12 @@ export default function PredictiveAnalyticsPage() {
     if (selectedModelId) return models.find((m) => m.id === selectedModelId)
     return models[0]
   }, [models, modelId, selectedModelId])
+
+  const explainabilityQ = useQuery({
+    queryKey: ['pred-explainability', activeModel?.id],
+    queryFn: () => predictiveApi.getModelExplainability(activeModel!.id),
+    enabled: tab === 'explainability' && Boolean(activeModel?.id),
+  })
 
   const filteredModels = useMemo(() => {
     if (modelStatusFilter === 'ALL') return models
@@ -571,25 +610,88 @@ export default function PredictiveAnalyticsPage() {
         </div>
       )}
       {tab === 'customers' && (
-        <PredictiveNotice
-          title="Customer-Level Propensity & Activity Predictions"
-          description="Customer-level predictions require an authorized CRM customer prediction table with PII access controls. No customer-level prediction records are currently exposed by /analytics-intel/models."
-          requiredContract="Requires backend endpoint: GET /api/v1/analytics-intel/customers/predictions"
-        />
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+            <MetricCard label="Customers Evaluated" value={custPredQ.data?.summary?.customers_evaluated ?? 0} comparison="CRM + Order history" />
+            <MetricCard label="High Repeat Propensity" value={custPredQ.data?.summary?.high_propensity_count ?? 0} status="positive" />
+            <MetricCard label="Avg Propensity Score" value={String(custPredQ.data?.summary?.avg_propensity ?? 0)} comparison={custPredQ.data?.methodology || 'RFM propensity'} />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Customer' },
+              { key: 'source', label: 'Source' },
+              { key: 'orders', label: 'Orders', align: 'right' },
+              { key: 'spend', label: 'Historical Spend', align: 'right' },
+              { key: 'score', label: 'Propensity', align: 'right' },
+              { key: 'seg', label: 'Segment', align: 'right' },
+            ]}
+            rows={(custPredQ.data?.items || []).map((c: any) => ({
+              name: <span className="font-medium">{c.customer_name}</span>,
+              source: <span className="text-[#718096]">{c.acquisition_source}</span>,
+              orders: c.order_count,
+              spend: <span className="tabular-nums">{Number(c.historical_spend || 0).toLocaleString()}</span>,
+              score: <span className="font-mono font-semibold">{c.repeat_propensity}</span>,
+              seg: <StatusIndicator status={c.predicted_segment === 'HIGH_PROPENSITY' ? 'success' : 'neutral'} label={c.predicted_segment} />,
+            }))}
+            emptyTitle="No customer records found"
+          />
+        </div>
       )}
       {tab === 'churn' && (
-        <PredictiveNotice
-          title="Predictive Customer Churn Scoring"
-          description="Churn probability scoring, at-risk customer segmentation, and feature attribution require a trained churn classification pipeline on customer subscription/activity history. Aqivo Analytics never invents customer risk scores."
-          requiredContract="Requires backend endpoint: GET /api/v1/analytics-intel/churn/predictions"
-        />
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Customers Evaluated" value={churnPredQ.data?.summary?.customers_evaluated ?? 0} />
+            <MetricCard label="High Churn Risk" value={churnPredQ.data?.summary?.high_risk_count ?? 0} status={(churnPredQ.data?.summary?.high_risk_count ?? 0) > 0 ? 'negative' : 'positive'} />
+            <MetricCard label="Medium Risk" value={churnPredQ.data?.summary?.medium_risk_count ?? 0} />
+            <MetricCard label="Avg Churn Probability" value={String(churnPredQ.data?.summary?.avg_churn_probability ?? 0)} comparison="Estimate, not guarantee" />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Customer' },
+              { key: 'channel', label: 'Channel' },
+              { key: 'inactive', label: 'Days Inactive', align: 'right' },
+              { key: 'prob', label: 'Churn Prob.', align: 'right' },
+              { key: 'factors', label: 'Contributing Factors' },
+              { key: 'risk', label: 'Risk Tier', align: 'right' },
+            ]}
+            rows={(churnPredQ.data?.items || []).map((c: any) => ({
+              name: <span className="font-medium">{c.customer_name}</span>,
+              channel: <span className="text-[#718096]">{c.channel}</span>,
+              inactive: `${c.days_inactive}d`,
+              prob: <span className="font-mono font-semibold">{c.churn_probability}</span>,
+              factors: <span className="text-[#718096] text-xs">{c.contributing_factors}</span>,
+              risk: <StatusIndicator status={c.risk_tier === 'HIGH' ? 'failure' : c.risk_tier === 'MEDIUM' ? 'warning' : 'success'} label={c.risk_tier} />,
+            }))}
+            emptyTitle="No customer churn scores available"
+          />
+        </div>
       )}
       {tab === 'clv' && (
-        <PredictiveNotice
-          title="Customer Lifetime Value (CLV) Prediction"
-          description="Predicted future CLV (distinct from historical customer revenue) requires probabilistic BG/NBD or Gamma-Gamma backend modeling endpoints."
-          requiredContract="Requires backend endpoint: GET /api/v1/analytics-intel/clv/predictions"
-        />
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Customers Evaluated" value={clvPredQ.data?.summary?.customers_evaluated ?? 0} />
+            <MetricCard label={`Historical Value (${clvPredQ.data?.currency || 'KES'})`} value={Number(clvPredQ.data?.summary?.total_historical_value ?? 0).toLocaleString()} comparison="Observed spend" />
+            <MetricCard label={`Projected 12m CLV (${clvPredQ.data?.currency || 'KES'})`} value={Number(clvPredQ.data?.summary?.total_predicted_12m_clv ?? 0).toLocaleString()} comparison="Model-projected future value" />
+            <MetricCard label="Avg 12m CLV" value={Number(clvPredQ.data?.summary?.avg_predicted_12m_clv ?? 0).toLocaleString()} />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'name', label: 'Customer' },
+              { key: 'orders', label: 'Orders', align: 'right' },
+              { key: 'aov', label: 'AOV', align: 'right' },
+              { key: 'hist', label: 'Historical Value', align: 'right' },
+              { key: 'clv', label: 'Predicted 12m CLV', align: 'right' },
+            ]}
+            rows={(clvPredQ.data?.items || []).map((c: any) => ({
+              name: <span className="font-medium">{c.customer_name}</span>,
+              orders: c.order_count,
+              aov: Number(c.avg_order_value || 0).toLocaleString(),
+              hist: <span className="tabular-nums">{Number(c.historical_value || 0).toLocaleString()}</span>,
+              clv: <span className="font-semibold tabular-nums text-[#0095D4]">{Number(c.predicted_12m_clv || 0).toLocaleString()}</span>,
+            }))}
+            emptyTitle="No CLV predictions available"
+          />
+        </div>
       )}
 
       {/* 8. ML EXPERIMENTS & 11. MODEL TRAINING */}
@@ -878,9 +980,19 @@ export default function PredictiveAnalyticsPage() {
               status: <StatusIndicator status={m.status === 'DEPLOYED' ? 'success' : 'neutral'} label={m.status} />,
               action:
                 m.status === 'DEPLOYED' ? (
-                  <span className="text-[11px] text-emerald-600 font-medium inline-flex items-center gap-1">
-                    <Rocket className="size-3.5" /> Active
-                  </span>
+                  <div className="inline-flex items-center gap-3">
+                    <span className="text-[11px] text-emerald-600 font-medium inline-flex items-center gap-1">
+                      <Rocket className="size-3.5" /> Active
+                    </span>
+                    <button
+                      type="button"
+                      disabled={rollbackMut.isPending}
+                      onClick={() => rollbackMut.mutate(m.id)}
+                      className="text-rose-500 hover:underline font-medium"
+                    >
+                      Rollback
+                    </button>
+                  </div>
                 ) : (
                   <button
                     type="button"
@@ -893,10 +1005,6 @@ export default function PredictiveAnalyticsPage() {
                 ),
             }))}
             emptyTitle="No models available for deployment"
-          />
-          <PredictiveNotice
-            title="Multi-Environment Staging, Rollback & Endpoint Health"
-            description="Backend /analytics-intel/models/{id}/deploy currently promotes models to DEPLOYED. Separate Staging/Production environments, rollback, and disable actions await backend deployment lifecycle endpoints."
           />
         </div>
       )}
@@ -973,13 +1081,24 @@ export default function PredictiveAnalyticsPage() {
               { key: 'val', label: 'Step +1 Output', align: 'right' },
               { key: 'date', label: 'Timestamp', align: 'right' },
             ]}
-            rows={filteredPredLogs.map((l) => ({
-              model: <span className="font-medium">{l.modelName} (v{l.version})</span>,
-              type: <span className="font-mono text-[11px]">{l.modelType}</span>,
-              steps: `${l.horizonSteps} steps`,
-              val: <span className="font-semibold tabular-nums">{l.firstPredictedValue.toLocaleString()}</span>,
-              date: <span className="text-[#718096]">{fmtDate(l.createdAt)}</span>,
-            }))}
+            rows={[
+              ...(persistedPredsQ.data?.items || []).map((l: any) => ({
+                model: <span className="font-medium">{l.model_name} (v{l.version})</span>,
+                type: <span className="font-mono text-[11px]">{l.model_type}</span>,
+                steps: `${l.horizon_steps} steps`,
+                val: <span className="font-semibold tabular-nums">{Number(l.first_predicted_value || 0).toLocaleString()}</span>,
+                date: <span className="text-[#718096]">{l.created_at ? fmtDate(l.created_at) : '—'}</span>,
+              })),
+              ...filteredPredLogs
+                .filter((l) => !(persistedPredsQ.data?.items || []).some((p: any) => p.model_id === l.modelId && p.horizon_steps === l.horizonSteps))
+                .map((l) => ({
+                  model: <span className="font-medium">{l.modelName} (v{l.version})</span>,
+                  type: <span className="font-mono text-[11px]">{l.modelType}</span>,
+                  steps: `${l.horizonSteps} steps`,
+                  val: <span className="font-semibold tabular-nums">{l.firstPredictedValue.toLocaleString()}</span>,
+                  date: <span className="text-[#718096]">{fmtDate(l.createdAt)}</span>,
+                })),
+            ]}
             emptyTitle="No predictions logged yet"
           />
         </div>
@@ -990,9 +1109,14 @@ export default function PredictiveAnalyticsPage() {
         <div className="space-y-4">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <MetricCard label="Deployed Models" value={deployedModels.length} comparison="Active serving models" />
-            <MetricCard label="Logged Prediction Runs" value={predLogs.length} comparison="Session prediction requests" />
+            <MetricCard label="Prediction Requests" value={(persistedPredsQ.data?.items || []).length || predLogs.length} comparison="Audited prediction runs" />
             <MetricCard label="Risk Alerts" value={risks.length} comparison="From /analytics-intel/risks" status={risks.length > 0 ? 'negative' : 'positive'} />
-            <MetricCard label="Drift Telemetry" value="Unavailable" comparison="Requires backend drift job" />
+            <MetricCard
+              label="Feature Drift Status"
+              value={driftQ.data?.drift_status || 'STABLE'}
+              comparison={`Z-shift ${driftQ.data?.mean_shift_z ?? 0} (30d vs 60d)`}
+              status={driftQ.data?.drift_status === 'DRIFT_DETECTED' ? 'negative' : 'positive'}
+            />
           </div>
 
           <DataTable
@@ -1015,11 +1139,9 @@ export default function PredictiveAnalyticsPage() {
             emptyTitle="No active risk alerts"
           />
 
-          <PredictiveNotice
-            title="Data Drift & Concept Drift Monitoring"
-            description="Statistical feature drift (PSI/KS) and concept drift against ground-truth outcomes are not yet exposed by the backend. Concept drift is never claimed when actual outcomes are unavailable."
-            requiredContract="Requires backend endpoint: GET /api/v1/analytics-intel/monitoring/drift"
-          />
+          <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-4 py-3 text-xs text-[#718096]">
+            {driftQ.data?.note || 'Data drift compares recent 30-day input distributions against the prior 60-day baseline.'}
+          </div>
         </div>
       )}
 
@@ -1062,33 +1184,55 @@ export default function PredictiveAnalyticsPage() {
       {tab === 'explainability' && (
         <div className="space-y-4">
           {activeModel ? (
-            <ChartContainer
-              title={`Model Coefficients & Parameters: ${activeModel.name}`}
-              subtitle="Linear model parameters do not prove causation"
-            >
-              <DataTable
-                columns={[
-                  { key: 'param', label: 'Parameter / Feature' },
-                  { key: 'val', label: 'Value', align: 'right' },
-                ]}
-                rows={Object.entries(activeModel.parameters || {}).map(([k, v]) => ({
-                  param: (
-                    <span className="inline-flex items-center gap-1.5 font-mono text-xs">
-                      <TrendingUp className="size-3.5 text-[#0095D4]" /> {k}
-                    </span>
-                  ),
-                  val: <span className="font-semibold tabular-nums">{String(v)}</span>,
-                }))}
-              />
-            </ChartContainer>
+            <>
+              <ChartContainer
+                title={`Model Coefficients & Parameters: ${activeModel.name}`}
+                subtitle="Linear model parameters do not prove causation"
+              >
+                <DataTable
+                  columns={[
+                    { key: 'param', label: 'Parameter / Feature' },
+                    { key: 'val', label: 'Value', align: 'right' },
+                  ]}
+                  rows={Object.entries(activeModel.parameters || {}).map(([k, v]) => ({
+                    param: (
+                      <span className="inline-flex items-center gap-1.5 font-mono text-xs">
+                        <TrendingUp className="size-3.5 text-[#0095D4]" /> {k}
+                      </span>
+                    ),
+                    val: <span className="font-semibold tabular-nums">{String(v)}</span>,
+                  }))}
+                />
+              </ChartContainer>
+
+              <ChartContainer
+                title="Feature & Category Contributions"
+                subtitle={explainabilityQ.data?.limitations || 'Observed category mean deltas from /models/{id}/explainability'}
+              >
+                <DataTable
+                  columns={[
+                    { key: 'feature', label: 'Feature' },
+                    { key: 'count', label: 'Samples', align: 'right' },
+                    { key: 'mean', label: 'Category Mean', align: 'right' },
+                    { key: 'delta', label: 'Delta vs Global Mean', align: 'right' },
+                  ]}
+                  rows={(explainabilityQ.data?.feature_contributions || []).map((f: any) => ({
+                    feature: <span className="font-mono text-xs">{f.feature}</span>,
+                    count: f.sample_count,
+                    mean: Number(f.mean_value || 0).toLocaleString(),
+                    delta: (
+                      <span className={`font-semibold tabular-nums ${f.delta_from_global_mean >= 0 ? 'text-emerald-600' : 'text-rose-500'}`}>
+                        {f.delta_from_global_mean >= 0 ? '+' : ''}{Number(f.delta_from_global_mean || 0).toLocaleString()}
+                      </span>
+                    ),
+                  }))}
+                  emptyTitle="No feature contributions computed yet"
+                />
+              </ChartContainer>
+            </>
           ) : (
-            <EmptyState title="No model selected" description="Train a model to inspect its learned coefficients." />
+            <EmptyState title="No model selected" description="Train a model to inspect its learned coefficients and feature contributions." />
           )}
-          <PredictiveNotice
-            title="SHAP, Permutation Importance & Partial Dependence Plots"
-            description="Global feature importance and local SHAP prediction explanations require backend explainability computation endpoints. Aqivo Analytics does not fabricate feature attribution scores."
-            requiredContract="Requires backend endpoint: GET /api/v1/analytics-intel/models/{model_id}/explainability"
-          />
         </div>
       )}
     </div>

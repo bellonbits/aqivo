@@ -16,6 +16,13 @@ from app.services.audit import audit
 from app.services.commercial_intel import compute_expense_intelligence, compute_sales_intelligence
 from app.services.financial_engine import compute_financial_statements
 from app.services.forecasting_engine import compute_demand_forecast, compute_forecast, compute_risk_alerts
+from app.services.predictive_ml import (
+    compute_churn_predictions,
+    compute_clv_predictions,
+    compute_customer_predictions,
+    compute_model_explainability,
+    compute_model_monitoring_drift,
+)
 from app.services.report_exporter import export_csv, export_pdf, export_xlsx
 
 router = APIRouter(prefix="/analytics-intel", tags=["Forecasting, Reports & AI Analyst"])
@@ -511,6 +518,23 @@ def predict_with_ml_model(
                 }
             )
 
+    audit(
+        db,
+        "analytics.model.predict",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="bi_ml_model",
+        resource_id=m.id,
+        meta={
+            "model_name": m.name,
+            "model_type": m.model_type,
+            "version": m.version,
+            "horizon_steps": body.horizon_steps,
+            "first_predicted_value": predictions[0]["predicted_value"] if predictions else 0.0,
+        },
+    )
+    db.commit()
+
     return {
         "model_id": str(m.id),
         "model_name": m.name,
@@ -519,3 +543,100 @@ def predict_with_ml_model(
         "status": m.status,
         "predictions": predictions,
     }
+
+
+@router.post("/models/{model_id}/rollback")
+def rollback_ml_model(
+    model_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:write")),
+    db: Session = Depends(get_db),
+):
+    from app.models.analytics_bi import BiMlModel
+
+    m = db.scalar(select(BiMlModel).where(BiMlModel.id == model_id, BiMlModel.business_id == ctx.business_id))
+    if not m:
+        raise HTTPException(status_code=404, detail="Model not found")
+    m.status = "TRAINED"
+    audit(db, "analytics.model.rollback", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_ml_model", resource_id=m.id)
+    db.commit()
+    return {"id": str(m.id), "status": m.status, "version": m.version}
+
+
+@router.get("/predictions")
+def list_prediction_logs(
+    limit: int = Query(default=50, ge=1, le=200),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    from app.models import AuditLog
+
+    rows = list(
+        db.scalars(
+            select(AuditLog)
+            .where(
+                AuditLog.business_id == ctx.business_id,
+                AuditLog.action == "analytics.model.predict",
+            )
+            .order_by(desc(AuditLog.created_at))
+            .limit(limit)
+        ).all()
+    )
+    return {
+        "items": [
+            {
+                "id": str(r.id),
+                "model_id": str(r.resource_id) if r.resource_id else "",
+                "model_name": (r.meta or {}).get("model_name", "ML Model"),
+                "model_type": (r.meta or {}).get("model_type", "REGRESSION"),
+                "version": (r.meta or {}).get("version", 1),
+                "horizon_steps": (r.meta or {}).get("horizon_steps", 6),
+                "first_predicted_value": (r.meta or {}).get("first_predicted_value", 0.0),
+                "created_at": r.created_at.isoformat() if r.created_at else None,
+            }
+            for r in rows
+        ]
+    }
+
+
+@router.get("/customers/predictions")
+def get_customer_predictions(
+    ctx: TenantContext = Depends(require("forecasting:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_customer_predictions(db, ctx.business_id)
+
+
+@router.get("/churn/predictions")
+def get_churn_predictions(
+    ctx: TenantContext = Depends(require("forecasting:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_churn_predictions(db, ctx.business_id)
+
+
+@router.get("/clv/predictions")
+def get_clv_predictions(
+    ctx: TenantContext = Depends(require("forecasting:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_clv_predictions(db, ctx.business_id)
+
+
+@router.get("/monitoring/drift")
+def get_monitoring_drift(
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_model_monitoring_drift(db, ctx.business_id)
+
+
+@router.get("/models/{model_id}/explainability")
+def get_model_explainability(
+    model_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    res = compute_model_explainability(db, ctx.business_id, model_id)
+    if not res:
+        raise HTTPException(status_code=404, detail="Model not found")
+    return res
