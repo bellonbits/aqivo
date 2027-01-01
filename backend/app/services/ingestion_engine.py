@@ -583,27 +583,32 @@ def run_ingestion_pipeline(
         dataset_domain=dataset_domain,
     )
 
-    for p in prepared:
-        db.add(
-            IngestedRecord(
-                business_id=business_id,
-                import_job_id=job.id,
-                data_source_id=data_source.id if data_source else None,
-                branch_id=branch_id or (data_source.branch_id if data_source else None),
-                department_id=department_id,
-                record_type=p["rec_type"],
-                external_id=p["external_id"],
-                fingerprint=p["fp"],
-                occurred_at=p["occurred_at"],
-                amount=p["amount"],
-                currency=p["currency"],
-                category=p["category"],
-                description=p["description"],
-                raw_payload=p["raw_payload"],
-                normalized_payload=p["normalized_payload"],
-                validation_status="VALID",
-            )
-        )
+    branch_resolved = branch_id or (data_source.branch_id if data_source else None)
+    ds_id = data_source.id if data_source else None
+    batch_rows = [
+        {
+            "id": uuid.uuid4(),
+            "business_id": business_id,
+            "import_job_id": job.id,
+            "data_source_id": ds_id,
+            "branch_id": branch_resolved,
+            "department_id": department_id,
+            "record_type": p["rec_type"],
+            "external_id": p["external_id"],
+            "fingerprint": p["fp"],
+            "occurred_at": p["occurred_at"],
+            "amount": p["amount"],
+            "currency": p["currency"],
+            "category": p["category"],
+            "description": p["description"],
+            "raw_payload": p["raw_payload"],
+            "normalized_payload": p["normalized_payload"],
+            "validation_status": "VALID",
+        }
+        for p in prepared
+    ]
+    for i in range(0, len(batch_rows), 500):
+        db.bulk_insert_mappings(IngestedRecord, batch_rows[i : i + 500])
     valid_count = len(prepared)
 
     job.valid_rows = valid_count

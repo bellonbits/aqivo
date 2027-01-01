@@ -160,7 +160,7 @@ export function UniversalImportCard() {
       fd.append('default_record_type', effectiveRecordType)
       fd.append('dataset_domain', domain)
       fd.append('mapping_json', JSON.stringify(mapping))
-      fd.append('schema_json', JSON.stringify(schema))
+      fd.append('column_schema_json', JSON.stringify(schema))
       return api.upload<any>('/ingestion/validate-file', fd)
     },
     onSuccess: (res) => {
@@ -185,7 +185,7 @@ export function UniversalImportCard() {
       if (datasetName.trim()) fd.append('dataset_name', datasetName.trim())
       if (datasetDesc.trim()) fd.append('dataset_description', datasetDesc.trim())
       fd.append('mapping_json', JSON.stringify(mapping))
-      fd.append('schema_json', JSON.stringify(schema))
+      fd.append('column_schema_json', JSON.stringify(schema))
       return api.upload<{
         status: string
         valid_rows: number

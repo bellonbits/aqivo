@@ -342,7 +342,7 @@ async def validate_file_import(
     default_record_type: str = Form(default="GENERAL"),
     dataset_domain: str | None = Form(default=None),
     mapping_json: str = Form(default="{}"),
-    schema_json: str = Form(default="{}"),
+    column_schema_json: str = Form(default="{}"),
     ctx: TenantContext = Depends(require("ingestion:write")),
     db: Session = Depends(get_db),
 ):
@@ -357,9 +357,9 @@ async def validate_file_import(
 
     try:
         mapping = json.loads(mapping_json) if mapping_json.strip() else {}
-        schema_cfg = json.loads(schema_json) if schema_json.strip() else {}
+        schema_cfg = json.loads(column_schema_json) if column_schema_json.strip() else {}
     except json.JSONDecodeError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or schema_json") from exc
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or column_schema_json") from exc
 
     connector_type = "EXCEL" if ext == "xlsx" else "CSV"
     try:
@@ -387,7 +387,7 @@ async def upload_file_import(
     dataset_name: str | None = Form(default=None),
     dataset_description: str | None = Form(default=None),
     mapping_json: str = Form(default="{}"),
-    schema_json: str = Form(default="{}"),
+    column_schema_json: str = Form(default="{}"),
     branch_id: str | None = Form(default=None),
     ctx: TenantContext = Depends(require("ingestion:write")),
     db: Session = Depends(get_db),
@@ -403,13 +403,13 @@ async def upload_file_import(
 
     try:
         mapping = json.loads(mapping_json) if mapping_json.strip() else {}
-        schema_cfg = json.loads(schema_json) if schema_json.strip() else {}
+        schema_cfg = json.loads(column_schema_json) if column_schema_json.strip() else {}
         if not isinstance(mapping, dict):
             mapping = {}
         if not isinstance(schema_cfg, dict):
             schema_cfg = {}
     except json.JSONDecodeError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or schema_json") from exc
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or column_schema_json") from exc
 
     parsed_branch: uuid.UUID | None = None
     if branch_id:
