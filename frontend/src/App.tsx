@@ -217,6 +217,18 @@ export default function App() {
                 <Route path="/analytics-suite" element={<AnalyticsLayout />}>
                   <Route index element={<AnalyticsOverview />} />
                   <Route path="financials" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/revenue" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/expenses" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/profitability" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/cash-flow" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/statements" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/receivables" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/payables" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/budgets" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/forecasts" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/variance" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/reports" element={<FinancialIntelligencePage />} />
+                  <Route path="financials/transactions" element={<FinancialIntelligencePage />} />
                   <Route path="commercial" element={<CommercialIntelligencePage />} />
                   <Route path="forecast-ai" element={<ForecastReportsAiPage />} />
                   <Route path="ai-analyst" element={<ForecastReportsAiPage />} />

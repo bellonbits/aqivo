@@ -1,10 +1,12 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts'
 import { BanknotesIcon, BookOpenIcon, LockClosedIcon, PlusIcon, ScaleIcon, ArrowDownTrayIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate } from '@/lib/format'
+import ReportsWorkspace from '@/features/analytics/ReportsWorkspace'
 import {
   PageHeader,
   MetricCard,
@@ -13,14 +15,47 @@ import {
   StatusIndicator,
 } from '@/components/analytics/AnalyticsUI'
 
+type FinTab =
+  | 'statements'
+  | 'revenue'
+  | 'expenses'
+  | 'cash_flow'
+  | 'ledger'
+  | 'ar_ap'
+  | 'budgets'
+  | 'reconciliation'
+  | 'transactions'
+  | 'reports'
+  | 'audit'
+
+function finTabFromPath(pathname: string): FinTab {
+  if (pathname.endsWith('/revenue')) return 'revenue'
+  if (pathname.endsWith('/expenses')) return 'expenses'
+  if (pathname.endsWith('/cash-flow') || pathname.endsWith('/forecasts')) return 'cash_flow'
+  if (pathname.endsWith('/receivables') || pathname.endsWith('/payables')) return 'ar_ap'
+  if (pathname.endsWith('/budgets')) return 'budgets'
+  if (pathname.endsWith('/variance')) return 'reconciliation'
+  if (pathname.endsWith('/transactions')) return 'transactions'
+  if (pathname.endsWith('/reports')) return 'reports'
+  return 'statements'
+}
+
 export default function FinancialIntelligencePage() {
   const qc = useQueryClient()
   const toast = useToast()
-  const [tab, setTab] = useState<'statements' | 'ledger' | 'ar_ap' | 'budgets' | 'reconciliation' | 'audit'>('statements')
+  const loc = useLocation()
+  const [tab, setTab] = useState<FinTab>(() => finTabFromPath(loc.pathname))
+  const [txSearch, setTxSearch] = useState('')
+  useEffect(() => {
+    setTab(finTabFromPath(loc.pathname))
+  }, [loc.pathname])
   const [granularity, setGranularity] = useState<'MONTHLY' | 'QUARTERLY' | 'ANNUAL'>('MONTHLY')
 
   const stmtsQ = useQuery({ queryKey: ['fin-statements'], queryFn: () => api.get<any>('/finance/statements') })
   const reconQ = useQuery({ queryKey: ['fin-reconciliation'], queryFn: () => api.get<any>('/finance/reconciliation') })
+  const salesQ = useQuery({ queryKey: ['fin-sales'], queryFn: () => api.get<any>('/commercial-intel/sales'), enabled: tab === 'revenue' })
+  const expQ = useQuery({ queryKey: ['fin-expenses'], queryFn: () => api.get<any>('/commercial-intel/expenses'), enabled: tab === 'expenses' })
+  const txQ = useQuery({ queryKey: ['fin-transactions'], queryFn: () => api.get<{ items: any[] }>('/ingestion/records', { limit: 100 }), enabled: tab === 'transactions' })
   const accountsQ = useQuery({ queryKey: ['fin-accounts'], queryFn: () => api.get<{ items: any[] }>('/finance/accounts') })
   const journalsQ = useQuery({ queryKey: ['fin-journals'], queryFn: () => api.get<{ items: any[] }>('/finance/journal-entries') })
   const arApQ = useQuery({ queryKey: ['fin-ar-ap'], queryFn: () => api.get<{ items: any[] }>('/finance/ar-ap') })
@@ -212,12 +247,17 @@ export default function FinancialIntelligencePage() {
             </button>
             {(
               [
-                { id: 'statements', label: 'Statements & Ratios' },
+                { id: 'statements', label: 'Overview & Statements' },
+                { id: 'revenue', label: 'Revenue' },
+                { id: 'expenses', label: 'Expenses' },
+                { id: 'cash_flow', label: 'Cash Flow & Forecasts' },
                 { id: 'ledger', label: 'General Ledger' },
                 { id: 'ar_ap', label: 'AR / AP Aging' },
                 { id: 'budgets', label: 'Budgets & Periods' },
-                { id: 'reconciliation', label: 'Reconciliation & Variance' },
-                { id: 'audit', label: 'Audit History' },
+                { id: 'reconciliation', label: 'Variance & Recon' },
+                { id: 'transactions', label: 'Transactions' },
+                { id: 'reports', label: 'Reports' },
+                { id: 'audit', label: 'Audit' },
               ] as const
             ).map((t) => (
               <button
@@ -724,6 +764,110 @@ export default function FinancialIntelligencePage() {
           />
         </div>
       )}
+      {tab === 'revenue' && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Recognized Revenue (P&L)" value={Number(pnl?.total_revenue ?? 0).toLocaleString()} comparison="Authoritative ledger" status="positive" />
+            <MetricCard label="Commercial Sales Total" value={Number(salesQ.data?.total_sales ?? 0).toLocaleString()} comparison={`${salesQ.data?.order_count ?? 0} transactions`} />
+            <MetricCard label="Average Order Value" value={Number(salesQ.data?.average_order_value ?? 0).toLocaleString()} comparison="Sales / count" />
+            <MetricCard label="Gross Margin" value={`${ratios?.gross_margin_pct ?? 0}%`} comparison="Profitability ratio" />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'category', label: 'Revenue Category' },
+              { key: 'amount', label: 'Total', align: 'right' },
+            ]}
+            rows={(salesQ.data?.by_category || []).map((c: any) => ({
+              category: c.category,
+              amount: Number(c.amount || 0).toLocaleString(),
+            }))}
+            emptyTitle="No revenue category breakdown yet"
+          />
+        </div>
+      )}
+
+      {tab === 'expenses' && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+            <MetricCard label="Operating Expenses (P&L)" value={Number(pnl?.operating_expenses ?? 0).toLocaleString()} comparison="Authoritative ledger" />
+            <MetricCard label="Tracked Expense Outflows" value={Number(expQ.data?.total_expenses ?? 0).toLocaleString()} comparison="Ingested expense records" />
+            <MetricCard label="Net Profit Margin" value={`${ratios?.net_margin_pct ?? 0}%`} comparison="After expenses" />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'category', label: 'Expense Category' },
+              { key: 'amount', label: 'Total', align: 'right' },
+            ]}
+            rows={(expQ.data?.by_category || []).map((c: any) => ({
+              category: c.category,
+              amount: Number(c.amount || 0).toLocaleString(),
+            }))}
+            emptyTitle="No expense category breakdown yet"
+          />
+        </div>
+      )}
+
+      {tab === 'cash_flow' && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard label="Operating Cash Flow" value={Number(cf?.operating_cash_flow ?? 0).toLocaleString()} comparison="Actual cash movement" />
+            <MetricCard label="Ending Cash Balance" value={Number(cf?.ending_cash_balance ?? 0).toLocaleString()} comparison="Observed balance" status="positive" />
+            <MetricCard label="Projected 6M Revenue" value={Number(forecastQ.data?.projected_total_revenue ?? 0).toLocaleString()} comparison="Base scenario forecast" />
+            <MetricCard label="Projected Ending Cash" value={Number(forecastQ.data?.projected_ending_cash ?? 0).toLocaleString()} comparison="Forecast (non-actual)" />
+          </div>
+          <ChartContainer title="6-Month Cash Flow Forecast (Base Scenario)" subtitle="Forecast values are projections, distinct from observed ledger cash.">
+            <div className="h-[240px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={forecastQ.data?.forecast || []}>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E7ECF2" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#718096' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#718096' }} />
+                  <Tooltip />
+                  <Area type="monotone" dataKey="projected_cash" name="Projected Cash" stroke="#00BFFF" fill="#00BFFF" fillOpacity={0.18} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          </ChartContainer>
+        </div>
+      )}
+
+      {tab === 'transactions' && (
+        <div className="space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-[#718096]">Read-only financial transaction explorer grounded in validated ingested records.</p>
+            <input
+              value={txSearch}
+              onChange={(e) => setTxSearch(e.target.value)}
+              placeholder="Search category or description..."
+              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-3 py-1.5 w-64 outline-none focus:border-[#0095D4]"
+            />
+          </div>
+          <DataTable
+            columns={[
+              { key: 'date', label: 'Date' },
+              { key: 'type', label: 'Type' },
+              { key: 'category', label: 'Category' },
+              { key: 'description', label: 'Description' },
+              { key: 'amount', label: 'Amount', align: 'right' },
+              { key: 'status', label: 'Status' },
+            ]}
+            rows={(txQ.data?.items || [])
+              .filter((r) => !txSearch.trim() || `${r.category} ${r.description} ${r.record_type}`.toLowerCase().includes(txSearch.toLowerCase()))
+              .map((r) => ({
+                date: fmtDate(r.occurred_at),
+                type: r.record_type,
+                category: r.category || '—',
+                description: r.description || '—',
+                amount: `${r.amount} ${r.currency}`,
+                status: <StatusIndicator status={r.validation_status === 'VALID' ? 'success' : 'warning'} label={r.validation_status} />,
+              }))}
+            emptyTitle="No financial transactions found"
+          />
+        </div>
+      )}
+
+      {tab === 'reports' && <ReportsWorkspace />}
+
       {tab === 'audit' && (
         <DataTable
           columns={[
