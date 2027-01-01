@@ -21,7 +21,26 @@ from sqlalchemy.orm import Session
 from app.models import DataSource, ImportJob, IngestedRecord
 from app.services.audit import audit
 
-VALID_RECORD_TYPES = {"REVENUE", "EXPENSE", "TRANSACTION", "INVOICE", "CUSTOMER"}
+FINANCIAL_RECORD_TYPES = {"REVENUE", "EXPENSE", "TRANSACTION", "INVOICE", "PAYMENT", "BUDGET", "RECEIVABLE", "PAYABLE"}
+VALID_RECORD_TYPES = FINANCIAL_RECORD_TYPES | {
+    "CUSTOMER",
+    "PRODUCT",
+    "ORDER",
+    "SALES",
+    "LEAD",
+    "SERVICE",
+    "MARKETING",
+    "CAMPAIGN",
+    "INVENTORY",
+    "SUPPLIER",
+    "OPERATIONS",
+    "EMPLOYEE",
+    "HR",
+    "PAYROLL",
+    "SUPPORT",
+    "GENERAL",
+    "CUSTOM",
+}
 
 
 class ConnectorError(Exception):
@@ -274,45 +293,56 @@ def _compute_fingerprint(
     return hashlib.sha256(base.encode("utf-8")).hexdigest()
 
 
-def run_ingestion_pipeline(
-    db: Session,
+def _validate_typed_value(raw: Any, field_type: str, required: bool = False) -> Any:
+    val_str = "" if raw is None else str(raw).strip()
+    if val_str == "":
+        if required:
+            raise ValueError("Missing required field")
+        return None
+    ft = field_type.lower()
+    if ft in ("integer", "int"):
+        try:
+            return int(float(val_str.replace(",", "")))
+        except ValueError as exc:
+            raise ValueError(f"Invalid integer: {raw!r}") from exc
+    if ft in ("decimal", "number", "float", "currency"):
+        return str(_parse_decimal(raw))
+    if ft in ("boolean", "bool"):
+        low = val_str.lower()
+        if low in ("true", "1", "yes", "y"):
+            return True
+        if low in ("false", "0", "no", "n"):
+            return False
+        raise ValueError(f"Invalid boolean: {raw!r}")
+    if ft in ("date", "datetime"):
+        return _parse_datetime(raw).isoformat()
+    if ft == "email":
+        if not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", val_str):
+            raise ValueError(f"Invalid email: {raw!r}")
+        return val_str
+    if ft == "url":
+        if not re.match(r"^https?://", val_str, re.IGNORECASE):
+            raise ValueError(f"Invalid URL: {raw!r}")
+        return val_str
+    if ft == "json":
+        try:
+            return json.loads(val_str)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid JSON: {raw!r}") from exc
+    return val_str
+
+
+def _prepare_universal_rows(
     *,
     business_id: uuid.UUID,
-    user_id: uuid.UUID | None,
-    connector_type: str,
     raw_rows: list[dict[str, Any]],
-    mapping: dict[str, str] | None = None,
-    default_currency: str = "KES",
-    default_record_type: str = "REVENUE",
-    data_source: DataSource | None = None,
-    filename: str | None = None,
-    branch_id: uuid.UUID | None = None,
-    department_id: uuid.UUID | None = None,
-) -> ImportJob:
-    """Validate, map, deduplicate, and persist ingested records with full ImportJob tracking."""
-    mapping = mapping or {}
-    job = ImportJob(
-        business_id=business_id,
-        data_source_id=data_source.id if data_source else None,
-        connector_type=connector_type.upper(),
-        filename=filename,
-        status="PROCESSING",
-        total_rows=len(raw_rows),
-        started_at=datetime.now(timezone.utc),
-        created_by_id=user_id,
-    )
-    db.add(job)
-    db.flush()
-
-    existing_fps = set(
-        db.scalars(select(IngestedRecord.fingerprint).where(IngestedRecord.business_id == business_id)).all()
-    )
-
-    valid_count = 0
-    dup_count = 0
-    err_count = 0
-    errors: list[dict[str, Any]] = []
-
+    mapping: dict[str, str],
+    schema_config: dict[str, dict[str, Any]],
+    existing_fps: set[str],
+    default_currency: str,
+    default_record_type: str,
+    dataset_domain: str | None = None,
+) -> tuple[list[dict[str, Any]], int, int, list[dict[str, Any]]]:
     def _norm_key(k: str) -> str:
         return re.sub(r"[^a-z0-9]", "", k.lower())
 
@@ -331,8 +361,8 @@ def run_ingestion_pipeline(
 
     record_type_aliases = {
         "SALE": "REVENUE",
-        "SALES": "REVENUE",
-        "ORDER": "REVENUE",
+        "SALES": "SALES",
+        "ORDER": "ORDER",
         "INCOME": "REVENUE",
         "CREDIT": "REVENUE",
         "COST": "EXPENSE",
@@ -342,15 +372,24 @@ def run_ingestion_pipeline(
         "BILL": "EXPENSE",
         "TX": "TRANSACTION",
         "TXN": "TRANSACTION",
-        "PAYMENT": "TRANSACTION",
     }
+
+    prepared: list[dict[str, Any]] = []
+    dup_count = 0
+    err_count = 0
+    errors: list[dict[str, Any]] = []
+    seen_fps = set(existing_fps)
+
+    clean_default_rt = re.sub(r"[^A-Z0-9_]", "_", default_record_type.strip().upper())[:24] or "GENERAL"
 
     for idx, row in enumerate(raw_rows, start=1):
         try:
-            raw_rec_type = str(field(row, "record_type", "type", "kind") or default_record_type).strip().upper()
+            raw_rec_type = str(field(row, "record_type", "type", "kind") or clean_default_rt).strip().upper()
             rec_type = record_type_aliases.get(raw_rec_type, raw_rec_type)
             if rec_type not in VALID_RECORD_TYPES:
-                rec_type = default_record_type if default_record_type in VALID_RECORD_TYPES else "REVENUE"
+                rec_type = clean_default_rt
+            is_financial = rec_type in FINANCIAL_RECORD_TYPES and (not dataset_domain or dataset_domain.lower() == "financial")
+
             raw_amount = field(
                 row,
                 "amount",
@@ -370,35 +409,14 @@ def run_ingestion_pipeline(
                 "spend",
                 "expense",
                 "balance",
-                "income",
-                "salary",
-                "budget",
-                "profit",
-                "fee",
-                "charge",
-                "order_value",
-                "deal_value",
-                "monthly_revenue",
-                "total_revenue",
-                "marketing_spend",
-                "clv",
-                "ltv",
-                "unit_price",
-                "total_price",
-                "sales_amount",
-                "transaction_amount",
-                "payment_amount",
-                "paid",
-                "debit",
-                "credit",
-                "quantity",
-                "qty",
-                "units",
             )
-            if (raw_amount is None or str(raw_amount).strip() == "") and rec_type == "CUSTOMER":
-                amount = Decimal("0.0000")
-            else:
+            if raw_amount is not None and str(raw_amount).strip() != "":
                 amount = _parse_decimal(raw_amount)
+            elif is_financial:
+                raise ValueError("Missing amount")
+            else:
+                amount = Decimal("0.0000")
+
             currency = str(field(row, "currency", "curr") or default_currency).strip().upper()[:8]
             occurred_at = _parse_datetime(
                 field(
@@ -410,53 +428,183 @@ def run_ingestion_pipeline(
                     "order_date",
                     "transaction_date",
                     "invoice_date",
-                    "tx_date",
+                    "signup_date",
+                    "hire_date",
                     "period",
-                    "month",
                 )
             )
-            ext_id_raw = field(row, "external_id", "id", "reference", "ref", "order_id", "invoice_number")
+            ext_id_raw = field(row, "external_id", "id", "reference", "ref", "order_id", "customer_id", "employee_id", "sku")
             external_id = str(ext_id_raw).strip() if ext_id_raw is not None and str(ext_id_raw).strip() else None
-            category = str(field(row, "category", "account", "dept", "department", "product", "product_name", "item", "segment", "channel") or "General").strip()[:80]
-            description = str(field(row, "description", "memo", "note", "notes", "title", "name", "customer", "customer_name", "sku") or "").strip()[:255]
+            category = str(
+                field(row, "category", "account", "dept", "department", "product", "product_name", "segment", "channel", "location")
+                or (dataset_domain or "General")
+            ).strip()[:80]
+            description = str(
+                field(row, "description", "memo", "note", "notes", "title", "name", "customer_name", "full_name", "email")
+                or ""
+            ).strip()[:255]
 
-            fp = _compute_fingerprint(business_id, rec_type, external_id, occurred_at, amount, currency, description)
-            if fp in existing_fps:
+            # Build normalized payload with all mapped/source fields & validate custom schema types
+            normalized: dict[str, Any] = {
+                "record_type": rec_type,
+                "dataset_domain": dataset_domain or ("Financial" if is_financial else "General"),
+                "amount": str(amount),
+                "currency": currency,
+                "occurred_at": occurred_at.isoformat(),
+                "category": category,
+                "description": description,
+            }
+            for src_col, val in row.items():
+                if src_col not in normalized:
+                    normalized[src_col] = val
+
+            # Apply explicit mapping + schema type validation
+            for target_field, src_col in mapping.items():
+                if not src_col:
+                    continue
+                spec = schema_config.get(target_field, {})
+                ft = str(spec.get("type") or "string")
+                req = bool(spec.get("required", False))
+                validated = _validate_typed_value(row.get(src_col), ft, req)
+                if validated is not None:
+                    normalized[target_field] = validated
+
+            if is_financial:
+                fp = _compute_fingerprint(business_id, rec_type, external_id, occurred_at, amount, currency, description)
+            else:
+                if external_id:
+                    fp = hashlib.sha256(f"{business_id}:{rec_type}:{external_id}".encode("utf-8")).hexdigest()
+                else:
+                    fp = hashlib.sha256(f"{business_id}:{rec_type}:{json.dumps(row, sort_keys=True, default=str)}".encode("utf-8")).hexdigest()
+
+            if fp in seen_fps:
                 dup_count += 1
                 continue
+            seen_fps.add(fp)
 
-            existing_fps.add(fp)
-            rec = IngestedRecord(
+            prepared.append(
+                {
+                    "rec_type": rec_type,
+                    "external_id": external_id,
+                    "fp": fp,
+                    "occurred_at": occurred_at,
+                    "amount": amount,
+                    "currency": currency,
+                    "category": category,
+                    "description": description,
+                    "raw_payload": json.loads(json.dumps(row, default=str)),
+                    "normalized_payload": json.loads(json.dumps(normalized, default=str)),
+                }
+            )
+        except Exception as exc:  # noqa: BLE001
+            err_count += 1
+            if len(errors) < 50:
+                errors.append({"row": idx, "error": str(exc)})
+
+    return prepared, dup_count, err_count, errors
+
+
+def validate_ingestion_rows(
+    db: Session,
+    *,
+    business_id: uuid.UUID,
+    raw_rows: list[dict[str, Any]],
+    mapping: dict[str, str] | None = None,
+    schema_config: dict[str, dict[str, Any]] | None = None,
+    default_currency: str = "KES",
+    default_record_type: str = "GENERAL",
+    dataset_domain: str | None = None,
+) -> dict[str, Any]:
+    existing_fps = set(
+        db.scalars(select(IngestedRecord.fingerprint).where(IngestedRecord.business_id == business_id)).all()
+    )
+    prepared, dup_count, err_count, errors = _prepare_universal_rows(
+        business_id=business_id,
+        raw_rows=raw_rows,
+        mapping=mapping or {},
+        schema_config=schema_config or {},
+        existing_fps=existing_fps,
+        default_currency=default_currency,
+        default_record_type=default_record_type,
+        dataset_domain=dataset_domain,
+    )
+    return {
+        "total_rows": len(raw_rows),
+        "valid_rows": len(prepared),
+        "duplicate_rows": dup_count,
+        "error_rows": err_count,
+        "errors": errors,
+        "sample_mapped": [p["normalized_payload"] for p in prepared[:10]],
+    }
+
+
+def run_ingestion_pipeline(
+    db: Session,
+    *,
+    business_id: uuid.UUID,
+    user_id: uuid.UUID | None,
+    connector_type: str,
+    raw_rows: list[dict[str, Any]],
+    mapping: dict[str, str] | None = None,
+    schema_config: dict[str, dict[str, Any]] | None = None,
+    default_currency: str = "KES",
+    default_record_type: str = "REVENUE",
+    dataset_domain: str | None = None,
+    data_source: DataSource | None = None,
+    filename: str | None = None,
+    branch_id: uuid.UUID | None = None,
+    department_id: uuid.UUID | None = None,
+) -> ImportJob:
+    """Validate, map, deduplicate, and persist ingested records with full ImportJob tracking."""
+    job = ImportJob(
+        business_id=business_id,
+        data_source_id=data_source.id if data_source else None,
+        connector_type=connector_type.upper(),
+        filename=filename,
+        status="PROCESSING",
+        total_rows=len(raw_rows),
+        started_at=datetime.now(timezone.utc),
+        created_by_id=user_id,
+    )
+    db.add(job)
+    db.flush()
+
+    existing_fps = set(
+        db.scalars(select(IngestedRecord.fingerprint).where(IngestedRecord.business_id == business_id)).all()
+    )
+    prepared, dup_count, err_count, errors = _prepare_universal_rows(
+        business_id=business_id,
+        raw_rows=raw_rows,
+        mapping=mapping or {},
+        schema_config=schema_config or {},
+        existing_fps=existing_fps,
+        default_currency=default_currency,
+        default_record_type=default_record_type,
+        dataset_domain=dataset_domain,
+    )
+
+    for p in prepared:
+        db.add(
+            IngestedRecord(
                 business_id=business_id,
                 import_job_id=job.id,
                 data_source_id=data_source.id if data_source else None,
                 branch_id=branch_id or (data_source.branch_id if data_source else None),
                 department_id=department_id,
-                record_type=rec_type,
-                external_id=external_id,
-                fingerprint=fp,
-                occurred_at=occurred_at,
-                amount=amount,
-                currency=currency,
-                category=category,
-                description=description,
-                raw_payload=json.loads(json.dumps(row, default=str)),
-                normalized_payload={
-                    "record_type": rec_type,
-                    "amount": str(amount),
-                    "currency": currency,
-                    "occurred_at": occurred_at.isoformat(),
-                    "category": category,
-                    "description": description,
-                },
+                record_type=p["rec_type"],
+                external_id=p["external_id"],
+                fingerprint=p["fp"],
+                occurred_at=p["occurred_at"],
+                amount=p["amount"],
+                currency=p["currency"],
+                category=p["category"],
+                description=p["description"],
+                raw_payload=p["raw_payload"],
+                normalized_payload=p["normalized_payload"],
                 validation_status="VALID",
             )
-            db.add(rec)
-            valid_count += 1
-        except Exception as exc:  # noqa: BLE001
-            err_count += 1
-            if len(errors) < 50:
-                errors.append({"row": idx, "error": str(exc)})
+        )
+    valid_count = len(prepared)
 
     job.valid_rows = valid_count
     job.duplicate_rows = dup_count

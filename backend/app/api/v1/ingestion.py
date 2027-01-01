@@ -13,7 +13,7 @@ from app.api.deps import TenantContext, require
 from app.core.db import get_db
 from app.models import DataSource, ImportJob, IngestedRecord
 from app.services.audit import audit
-from app.services.ingestion_engine import ConnectorError, registry, run_ingestion_pipeline
+from app.services.ingestion_engine import ConnectorError, registry, run_ingestion_pipeline, validate_ingestion_rows
 from app.services.vault import seal, unseal
 
 router = APIRouter(prefix="/ingestion", tags=["data-ingestion"])
@@ -336,11 +336,58 @@ def sync_source(
     return _serialize_job(job)
 
 
+@router.post("/validate-file")
+async def validate_file_import(
+    file: UploadFile = File(...),
+    default_record_type: str = Form(default="GENERAL"),
+    dataset_domain: str | None = Form(default=None),
+    mapping_json: str = Form(default="{}"),
+    schema_json: str = Form(default="{}"),
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    filename = (file.filename or "import.csv").strip()
+    ext = filename.lower().rsplit(".", 1)[-1] if "." in filename else ""
+    if ext not in {"csv", "xlsx"}:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only .csv and .xlsx files are supported")
+
+    payload = await file.read()
+    if len(payload) > 10 * 1024 * 1024:
+        raise HTTPException(status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, "File size exceeds 10 MB limit")
+
+    try:
+        mapping = json.loads(mapping_json) if mapping_json.strip() else {}
+        schema_cfg = json.loads(schema_json) if schema_json.strip() else {}
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or schema_json") from exc
+
+    connector_type = "EXCEL" if ext == "xlsx" else "CSV"
+    try:
+        raw_rows = registry.get(connector_type).extract({}, payload)
+    except ConnectorError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    return validate_ingestion_rows(
+        db,
+        business_id=ctx.business_id,
+        raw_rows=raw_rows,
+        mapping=mapping if isinstance(mapping, dict) else {},
+        schema_config=schema_cfg if isinstance(schema_cfg, dict) else {},
+        default_currency=ctx.business.currency,
+        default_record_type=default_record_type.upper(),
+        dataset_domain=dataset_domain,
+    )
+
+
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 async def upload_file_import(
     file: UploadFile = File(...),
-    default_record_type: str = Form(default="REVENUE"),
+    default_record_type: str = Form(default="GENERAL"),
+    dataset_domain: str | None = Form(default=None),
+    dataset_name: str | None = Form(default=None),
+    dataset_description: str | None = Form(default=None),
     mapping_json: str = Form(default="{}"),
+    schema_json: str = Form(default="{}"),
     branch_id: str | None = Form(default=None),
     ctx: TenantContext = Depends(require("ingestion:write")),
     db: Session = Depends(get_db),
@@ -356,10 +403,13 @@ async def upload_file_import(
 
     try:
         mapping = json.loads(mapping_json) if mapping_json.strip() else {}
+        schema_cfg = json.loads(schema_json) if schema_json.strip() else {}
         if not isinstance(mapping, dict):
             mapping = {}
+        if not isinstance(schema_cfg, dict):
+            schema_cfg = {}
     except json.JSONDecodeError as exc:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json") from exc
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Invalid mapping_json or schema_json") from exc
 
     parsed_branch: uuid.UUID | None = None
     if branch_id:
@@ -381,11 +431,32 @@ async def upload_file_import(
         connector_type=connector_type,
         raw_rows=raw_rows,
         mapping=mapping,
+        schema_config=schema_cfg,
         default_currency=ctx.business.currency,
         default_record_type=default_record_type.upper(),
+        dataset_domain=dataset_domain,
         filename=filename,
         branch_id=parsed_branch,
     )
+
+    if dataset_name and dataset_name.strip() and job.valid_rows > 0:
+        from app.models.analytics_bi import BiDataset
+
+        ds = BiDataset(
+            business_id=ctx.business_id,
+            name=dataset_name.strip()[:120],
+            description=(dataset_description or f"{dataset_domain or 'General'} dataset imported from {filename}")[:400],
+            source_type=connector_type,
+            record_type_filter=default_record_type.upper()[:24],
+            row_count=job.valid_rows,
+            column_count=len(raw_rows[0]) if raw_rows else 0,
+            quality_score=round((job.valid_rows / max(1, job.total_rows)) * 100.0, 2),
+            profile_json={"domain": dataset_domain or "General", "schema": schema_cfg, "mapping": mapping},
+            owner_id=ctx.user.id,
+        )
+        db.add(ds)
+        db.commit()
+
     return _serialize_job(job)
 
 

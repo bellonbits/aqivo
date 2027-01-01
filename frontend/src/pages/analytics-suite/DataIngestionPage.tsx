@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  ArrowUpTrayIcon,
   CircleStackIcon,
   ArrowPathIcon,
   MagnifyingGlassIcon,
@@ -11,6 +10,7 @@ import {
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate, money } from '@/lib/format'
+import { UniversalImportCard } from '@/features/data/components/UniversalImportCard'
 import {
   PageHeader,
   MetricCard,
@@ -28,16 +28,6 @@ interface SchemaCol {
 export default function DataIngestionPage() {
   const qc = useQueryClient()
   const toast = useToast()
-
-  const [file, setFile] = useState<File | null>(null)
-  const [recordType, setRecordType] = useState('REVENUE')
-  const [fileSchema, setFileSchema] = useState<{ filename: string; total_rows: number; columns: SchemaCol[] } | null>(null)
-  const [colMapping, setColMapping] = useState<{
-    amount: string
-    occurred_at: string
-    category: string
-    description: string
-  }>({ amount: '', occurred_at: '', category: '', description: '' })
 
   const [srcForm, setSrcForm] = useState({
     name: '',
@@ -57,69 +47,6 @@ export default function DataIngestionPage() {
   const sourcesQ = useQuery({ queryKey: ['ingestion-sources'], queryFn: () => api.get<{ items: any[] }>('/ingestion/sources') })
   const jobsQ = useQuery({ queryKey: ['ingestion-jobs'], queryFn: () => api.get<{ items: any[] }>('/ingestion/jobs') })
   const recordsQ = useQuery({ queryKey: ['ingestion-records'], queryFn: () => api.get<{ items: any[] }>('/ingestion/records', { limit: 25 }) })
-
-  const inspectFileMut = useMutation({
-    mutationFn: async (selected: File) => {
-      const fd = new FormData()
-      fd.append('file', selected)
-      return api.upload<{ filename: string; total_rows: number; columns: SchemaCol[] }>('/ingestion/discover-file-schema', fd)
-    },
-    onSuccess: (res) => {
-      setFileSchema(res)
-      const cols = res.columns || []
-      const findCol = (names: string[], fallbackType?: string) => {
-        const hit = cols.find((c) => names.includes(c.column.toLowerCase().replace(/[^a-z0-9]/g, '')))
-        if (hit) return hit.column
-        if (fallbackType) {
-          const byType = cols.find((c) => c.inferred_type.toLowerCase().includes(fallbackType))
-          if (byType) return byType.column
-        }
-        return ''
-      }
-      setColMapping({
-        amount: findCol(['amount', 'total', 'value', 'price', 'revenue', 'sales', 'totalamount', 'netamount', 'cost', 'spend', 'salary', 'income', 'ordervalue'], 'number'),
-        occurred_at: findCol(['occurredat', 'date', 'timestamp', 'createdat', 'orderdate', 'transactiondate', 'invoicedate'], 'date'),
-        category: findCol(['category', 'account', 'dept', 'department', 'product', 'segment', 'channel']),
-        description: findCol(['description', 'memo', 'note', 'title', 'name', 'customer', 'customername']),
-      })
-      toast.ok(`Detected ${res.columns.length} columns across ${res.total_rows} rows`)
-    },
-    onError: (e: Error) => toast.err(e.message),
-  })
-
-  const uploadMut = useMutation({
-    mutationFn: async () => {
-      if (!file) throw new Error('Select a CSV or Excel (.xlsx) file')
-      const fd = new FormData()
-      fd.append('file', file)
-      fd.append('default_record_type', recordType)
-      const cleanMap = Object.fromEntries(Object.entries(colMapping).filter(([, v]) => Boolean(v)))
-      if (Object.keys(cleanMap).length > 0) {
-        fd.append('mapping_json', JSON.stringify(cleanMap))
-      }
-      return api.upload<{
-        status: string
-        valid_rows: number
-        duplicate_rows: number
-        error_rows: number
-        error_summary?: Array<{ row: number; error: string }>
-      }>('/ingestion/upload', fd)
-    },
-    onSuccess: (res) => {
-      if (res.status === 'FAILED' || (res.valid_rows === 0 && res.error_rows > 0)) {
-        const firstErr = res.error_summary?.[0]?.error || 'No valid rows could be parsed'
-        toast.err(`CSV import failed (${res.error_rows} errors): ${firstErr}`)
-      } else {
-        toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
-      }
-      setFile(null)
-      setFileSchema(null)
-      void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
-      void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
-      void qc.invalidateQueries({ queryKey: ['data-jobs'] })
-    },
-    onError: (e: Error) => toast.err(e.message),
-  })
 
   const createSrcMut = useMutation({
     mutationFn: () => {
@@ -242,96 +169,7 @@ export default function DataIngestionPage() {
 
       {/* Upload + Guided Connector Form */}
       <div className="grid gap-5 lg:grid-cols-2">
-        {/* CSV / Excel Upload + Schema Discovery */}
-        <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <ArrowUpTrayIcon className="size-4 text-[#0095D4]" />
-              <h2 className="text-sm font-semibold text-[#172033] dark:text-white">CSV / Excel (.xlsx) Import</h2>
-            </div>
-            <span className="text-[11px] text-[#718096]">Max 10 MB</span>
-          </div>
-          <p className="text-[11px] text-[#718096]">
-            Auto-mapped fields: <span className="font-mono">date, amount, currency, record_type, category, description, external_id</span>
-          </p>
-          <div className="grid gap-2.5 sm:grid-cols-[1fr_auto]">
-            <input
-              type="file"
-              accept=".csv,.xlsx"
-              onChange={(e) => {
-                const picked = e.target.files?.[0] ?? null
-                setFile(picked)
-                setFileSchema(null)
-                if (picked) inspectFileMut.mutate(picked)
-              }}
-              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs"
-            />
-            <select
-              value={recordType}
-              onChange={(e) => setRecordType(e.target.value)}
-              className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 px-3 py-2 text-xs font-medium outline-none"
-            >
-              <option value="REVENUE">REVENUE</option>
-              <option value="EXPENSE">EXPENSE</option>
-              <option value="TRANSACTION">TRANSACTION</option>
-              <option value="INVOICE">INVOICE</option>
-              <option value="CUSTOMER">CUSTOMER</option>
-            </select>
-          </div>
-
-          {fileSchema && (
-            <div className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-white/5 p-3 space-y-2.5">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold">Schema Preview: {fileSchema.filename}</span>
-                <span className="text-[#718096]">{fileSchema.total_rows} rows</span>
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {fileSchema.columns.map((col) => (
-                  <span
-                    key={col.column}
-                    className="inline-flex items-center gap-1 rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-0.5 text-[10px]"
-                  >
-                    <span className="font-mono font-semibold">{col.column}</span>
-                    <span className="text-[#0095D4]">{col.inferred_type}</span>
-                  </span>
-                ))}
-              </div>
-              <div className="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                {([
-                  { key: 'amount', label: 'Amount Column' },
-                  { key: 'occurred_at', label: 'Date Column' },
-                  { key: 'category', label: 'Category Column' },
-                  { key: 'description', label: 'Description Column' },
-                ] as const).map((fieldDef) => (
-                  <label key={fieldDef.key} className="space-y-0.5">
-                    <span className="text-[10px] text-[#718096]">{fieldDef.label}</span>
-                    <select
-                      value={colMapping[fieldDef.key]}
-                      onChange={(e) => setColMapping((m) => ({ ...m, [fieldDef.key]: e.target.value }))}
-                      className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none"
-                    >
-                      <option value="">Auto-detect</option>
-                      {fileSchema.columns.map((col) => (
-                        <option key={col.column} value={col.column}>
-                          {col.column} ({col.inferred_type})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <button
-            type="button"
-            disabled={!file || uploadMut.isPending}
-            onClick={() => uploadMut.mutate()}
-            className="w-full rounded-md bg-[#0095D4] hover:bg-[#007eb5] text-white py-2 text-xs font-medium disabled:opacity-50"
-          >
-            {uploadMut.isPending ? 'Ingesting & Deduplicating...' : 'Run File Ingestion'}
-          </button>
-        </div>
+        <UniversalImportCard />
 
         {/* Guided External Connector Setup */}
         <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3">
