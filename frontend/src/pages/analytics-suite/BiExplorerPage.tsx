@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
@@ -14,7 +14,7 @@ import MetricsWorkspace from '@/features/analytics/MetricsWorkspace'
 import SqlWorkspace from '@/features/analytics/SqlWorkspace'
 import ReportsWorkspace from '@/features/analytics/ReportsWorkspace'
 
-type BiTab = 'explore' | 'datasets' | 'metrics' | 'sql' | 'dashboards' | 'reports'
+type BiTab = 'explore' | 'datasets' | 'metrics' | 'sql' | 'dashboards' | 'reports' | 'models'
 
 const TAB_META: Record<BiTab, { title: string; description: string }> = {
   explore: {
@@ -37,6 +37,10 @@ const TAB_META: Record<BiTab, { title: string; description: string }> = {
     title: 'Reports',
     description: 'Save report definitions, schedule delivery, and export CSV, Excel, and PDF reports.',
   },
+  models: {
+    title: 'Semantic Models',
+    description: 'Unified semantic layer linking datasets, dimensions, governed measures, and lineage.',
+  },
   datasets: {
     title: 'Datasets',
     description: 'Dataset registry, column profiling, quality checks, immutable transformations, and lineage.',
@@ -46,17 +50,29 @@ const TAB_META: Record<BiTab, { title: string; description: string }> = {
 export default function BiExplorerPage() {
   const qc = useQueryClient()
   const toast = useToast()
+  const loc = useLocation()
   const [searchParams, setSearchParams] = useSearchParams()
   const paramTab = searchParams.get('tab') as BiTab | null
-  const [tab, setTab] = useState<BiTab>(paramTab || 'explore')
+  const routeDefaultTab: BiTab = loc.pathname.endsWith('/bi/builder')
+    ? 'dashboards'
+    : loc.pathname.endsWith('/bi/reports/builder')
+      ? 'reports'
+      : 'explore'
+  const [tab, setTab] = useState<BiTab>(paramTab || routeDefaultTab)
 
   useEffect(() => {
-    if (paramTab && ['explore', 'datasets', 'metrics', 'sql', 'dashboards', 'reports'].includes(paramTab)) {
+    if (paramTab && ['explore', 'datasets', 'metrics', 'sql', 'dashboards', 'reports', 'models'].includes(paramTab)) {
       setTab(paramTab)
     } else if (!paramTab) {
-      setTab('explore')
+      setTab(routeDefaultTab)
     }
-  }, [paramTab])
+  }, [paramTab, routeDefaultTab])
+
+  const metricsQ = useQuery({
+    queryKey: ['bi-metrics', 'models-tab'],
+    queryFn: () => api.get<{ items: any[] }>('/analytics-bi/metrics'),
+    enabled: tab === 'models',
+  })
 
   const switchTab = (next: BiTab) => {
     setTab(next)
@@ -119,6 +135,7 @@ export default function BiExplorerPage() {
                 ['metrics', 'Metrics'],
                 ['sql', 'SQL Workspace'],
                 ['reports', 'Reports'],
+                ['models', 'Semantic Models'],
                 ['datasets', 'Datasets'],
               ] as const
             ).map(([k, label]) => (
@@ -144,6 +161,46 @@ export default function BiExplorerPage() {
       {tab === 'metrics' && <MetricsWorkspace />}
       {tab === 'sql' && <SqlWorkspace />}
       {tab === 'reports' && <ReportsWorkspace />}
+      {tab === 'models' && (
+        <div className="space-y-4 text-xs">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">Authorized Datasets ({dsQ.data?.items?.length ?? 0})</h3>
+              <ul className="space-y-1 text-[#718096]">
+                {(dsQ.data?.items || []).map((ds: any) => (
+                  <li key={ds.id} className="flex items-center justify-between py-1 border-b border-[#E7ECF2] dark:border-white/5">
+                    <span className="font-medium text-[#172033] dark:text-slate-200">{ds.name}</span>
+                    <span>{ds.row_count} rows</span>
+                  </li>
+                ))}
+                {(dsQ.data?.items?.length ?? 0) === 0 && <li>No datasets registered yet.</li>}
+              </ul>
+            </div>
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">Standard Dimensions</h3>
+              <div className="flex flex-wrap gap-1.5">
+                {['occurred_at (time)', 'record_type', 'category', 'currency', 'validation_status'].map((dim) => (
+                  <span key={dim} className="rounded bg-[#F7F9FC] dark:bg-white/10 px-2.5 py-1 font-mono text-[11px]">
+                    {dim}
+                  </span>
+                ))}
+              </div>
+            </div>
+            <div className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-2">
+              <h3 className="text-sm font-semibold text-[#172033] dark:text-white">Governed Measures ({metricsQ.data?.items?.length ?? 0})</h3>
+              <ul className="space-y-1 text-[#718096]">
+                {(metricsQ.data?.items || []).map((m: any) => (
+                  <li key={m.id} className="flex items-center justify-between py-1 border-b border-[#E7ECF2] dark:border-white/5">
+                    <span className="font-medium text-[#172033] dark:text-slate-200">{m.name}</span>
+                    <span className="font-mono text-[10px] text-[#0095D4]">{m.aggregation}</span>
+                  </li>
+                ))}
+                {(metricsQ.data?.items?.length ?? 0) === 0 && <li>No semantic metrics defined yet.</li>}
+              </ul>
+            </div>
+          </div>
+        </div>
+      )}
 
       {tab === 'datasets' && (
         <div className="space-y-4 text-xs">

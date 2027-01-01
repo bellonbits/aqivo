@@ -235,6 +235,8 @@ export default function App() {
                   <Route path="ingestion" element={<DataIngestionPage />} />
                   <Route path="pipelines" element={<PipelinesPage />} />
                   <Route path="bi" element={<BiExplorerPage />} />
+                  <Route path="bi/builder" element={<BiExplorerPage />} />
+                  <Route path="bi/reports/builder" element={<BiExplorerPage />} />
                   <Route path="advanced" element={<AdvancedAnalyticsPage />} />
                   <Route
                     path="*"
