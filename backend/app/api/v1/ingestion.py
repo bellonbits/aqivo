@@ -157,6 +157,8 @@ def delete_source(
 
 
 def _infer_type(val: Any) -> str:
+    import re
+
     if val is None or str(val).strip() == "":
         return "null"
     s = str(val).strip()
@@ -167,7 +169,7 @@ def _infer_type(val: Any) -> str:
         return "number"
     except ValueError:
         pass
-    if len(s) >= 8 and ("-" in s or "/" in s) and any(ch.isdigit() for ch in s):
+    if re.match(r"^(\d{4}[-/]\d{1,2}([-/]\d{1,2})?([T ]\d{1,2}:\d{2})?|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})", s):
         return "date"
     return "string"
 
