@@ -766,7 +766,7 @@ def build_parameterised_dataset_sql(allowed_columns: set[str], spec: dict[str, A
             else:
                 select_parts.append(f"COUNT(normalized_payload->>'{sc}') AS \"{alias}\"")
 
-    where_parts = ["business_id = :business_id"]
+    where_parts: list[str] = []
     params: dict[str, Any] = {}
     for idx, f in enumerate(filters):
         col = f.get("column")
@@ -793,7 +793,9 @@ def build_parameterised_dataset_sql(allowed_columns: set[str], spec: dict[str, A
             where_parts.append(f"normalized_payload->>'{sc}' = :{p_name}")
             params[p_name] = str(f.get("value", ""))
 
-    sql = f"SELECT {', '.join(select_parts)} FROM ingested_records WHERE {' AND '.join(where_parts)}"
+    sql = f"SELECT {', '.join(select_parts)} FROM tenant_records"
+    if where_parts:
+        sql += f" WHERE {' AND '.join(where_parts)}"
     if group_parts:
         sql += f" GROUP BY {', '.join(group_parts)}"
     limit = max(1, min(int(spec.get("limit") or 100), 500))

@@ -630,7 +630,7 @@ def execute_safe_sql(body: SqlExecuteIn, ctx: TenantContext = Depends(require("f
     SELECT * FROM ({sql}) AS _q LIMIT 200
     """
     try:
-        res = db.execute(text(wrapped), {"biz_id": str(ctx.business_id)})
+        res = db.execute(text(wrapped), {"biz_id": str(ctx.business_id), "business_id": str(ctx.business_id)})
         cols = list(res.keys())
         rows = [
             {c: (float(v) if isinstance(v, Decimal) else (v.isoformat() if hasattr(v, "isoformat") else v)) for c, v in zip(cols, r)}
