@@ -56,9 +56,10 @@ export default function ExploreWorkspace() {
   const toast = useToast()
 
   const [fieldSearch, setFieldSearch] = useState('')
-  const [dateRange, setDateRange] = useState<DateRangePreset>('90D')
+  const [dateRange, setDateRange] = useState<DateRangePreset>('ALL')
+  const [selectedDatasetId, setSelectedDatasetId] = useState<string>('')
   const [dimension, setDimension] = useState<string>('category')
-  const [measureExpr, setMeasureExpr] = useState<string>('SUM(amount_usd)')
+  const [measureExpr, setMeasureExpr] = useState<string>('')
   const [vizType, setVizType] = useState<VizType>('BAR')
   const [sortOrder, setSortOrder] = useState<'DESC' | 'ASC'>('DESC')
   const [typeFilter, setTypeFilter] = useState<string>('ALL')
@@ -67,22 +68,104 @@ export default function ExploreWorkspace() {
   const [saveOpen, setSaveOpen] = useState(false)
 
   const dsQ = useQuery({ queryKey: ['bi-datasets'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/datasets') })
+  const activeDatasetId = selectedDatasetId || dsQ.data?.items?.[0]?.id || ''
+  const fieldsQ = useQuery({
+    queryKey: ['field-registry', 'explore', activeDatasetId],
+    queryFn: () => api.get<{ items: any[] }>('/analytics-bi/fields', activeDatasetId ? { dataset_id: activeDatasetId } : undefined),
+    enabled: Boolean(activeDatasetId) || (dsQ.data?.items?.length ?? 0) === 0,
+  })
   const mQ = useQuery({ queryKey: ['bi-metrics'], queryFn: () => api.get<{ items: any[] }>('/analytics-bi/metrics') })
+
+  const activeDimensions = useMemo(() => {
+    const items = fieldsQ.data?.items || []
+    const dims = items.filter((f: any) => f.role === 'dimension' || f.role === 'date' || f.role === 'identifier')
+    if (dims.length > 0) {
+      return dims.map((f: any) => ({ key: f.name, label: f.display_name || f.name, type: f.data_type }))
+    }
+    return [...DIMENSIONS]
+  }, [fieldsQ.data?.items])
+
+  const activeMeasures = useMemo(() => {
+    const items = fieldsQ.data?.items || []
+    const meas = items.filter((f: any) => f.role === 'measure')
+    if (meas.length > 0) {
+      const out: Array<{ key: string; label: string; agg: string; field: string }> = []
+      for (const f of meas) {
+        out.push({ key: `SUM(${f.name})`, label: `Total ${f.display_name || f.name}`, agg: 'sum', field: f.name })
+        out.push({ key: `AVG(${f.name})`, label: `Avg ${f.display_name || f.name}`, agg: 'avg', field: f.name })
+      }
+      out.push({ key: 'COUNT(*)', label: 'Record Count', agg: 'count', field: '*' })
+      return out
+    }
+    return [...MEASURES].map((m) => ({ ...m, agg: m.agg.toLowerCase() }))
+  }, [fieldsQ.data?.items])
+
+  const effectiveMeasureExpr = useMemo(() => {
+    if (measureExpr && activeMeasures.some((m) => m.key === measureExpr)) return measureExpr
+    const pref = ['SUM(recognized_revenue)', 'SUM(net_order_value)', 'SUM(gross_sales)', 'SUM(gross_sales_kes)', 'SUM(gross_profit)'].find((k) =>
+      activeMeasures.some((m) => m.key === k)
+    )
+    return pref || activeMeasures[0]?.key || 'COUNT(*)'
+  }, [measureExpr, activeMeasures])
+
+  const effectiveDimension = useMemo(() => {
+    if (dimension && activeDimensions.some((d) => d.key === dimension)) return dimension
+    return activeDimensions[0]?.key || 'category'
+  }, [dimension, activeDimensions])
 
   const whereClause = useMemo(() => {
     const clauses: string[] = []
     if (typeFilter !== 'ALL') clauses.push(`record_type = '${typeFilter}'`)
-    if (drillFilter) clauses.push(`${dimension} = '${drillFilter.replace(/'/g, "''")}'`)
+    if (drillFilter) clauses.push(`${effectiveDimension} = '${drillFilter.replace(/'/g, "''")}'`)
     return clauses.length ? `WHERE ${clauses.join(' AND ')}` : ''
-  }, [typeFilter, drillFilter, dimension])
+  }, [typeFilter, drillFilter, effectiveDimension])
 
   const generatedSql = useMemo(() => {
-    return `SELECT ${dimension} AS label, ${measureExpr} AS value FROM tenant_records ${whereClause} GROUP BY ${dimension} ORDER BY value ${sortOrder}`
-  }, [dimension, measureExpr, whereClause, sortOrder])
+    return `SELECT ${effectiveDimension} AS label, ${effectiveMeasureExpr} AS value FROM tenant_records ${whereClause} GROUP BY ${effectiveDimension} ORDER BY value ${sortOrder}`
+  }, [effectiveDimension, effectiveMeasureExpr, whereClause, sortOrder])
+
+  const selectedMeasureObj = useMemo(
+    () => activeMeasures.find((m) => m.key === effectiveMeasureExpr) || activeMeasures[0],
+    [activeMeasures, effectiveMeasureExpr]
+  )
 
   const exploreQ = useQuery({
-    queryKey: ['bi-explore-v2', generatedSql, dateRange],
-    queryFn: () => api.post<{ columns: string[]; rows: any[]; row_count: number; duration_ms: number }>('/analytics-bi/queries/execute', { sql: generatedSql }),
+    queryKey: ['bi-explore-v3', activeDatasetId, effectiveDimension, effectiveMeasureExpr, sortOrder, drillFilter, typeFilter, dateRange],
+    queryFn: async () => {
+      if (activeDatasetId) {
+        const filters: Array<{ column: string; op: string; value: string }> = []
+        if (drillFilter) filters.push({ column: effectiveDimension, op: 'eq', value: drillFilter })
+        const res = await api.post<{ columns: string[]; rows: any[]; total_groups: number; execution_ms: number }>(
+          `/analytics-bi/datasets/${activeDatasetId}/query`,
+          {
+            dimensions: [effectiveDimension],
+            measures: [
+              {
+                column: selectedMeasureObj?.field || '*',
+                aggregation: selectedMeasureObj?.agg || 'count',
+                alias: 'value',
+              },
+            ],
+            filters,
+            sort_by: 'value',
+            sort_dir: sortOrder.toLowerCase(),
+            limit: 50,
+          }
+        )
+        return {
+          columns: res.columns,
+          rows: (res.rows || []).map((r: any) => ({
+            label: r[effectiveDimension] ?? '(Blank)',
+            value: r.value ?? 0,
+          })),
+          row_count: res.total_groups ?? res.rows?.length ?? 0,
+          duration_ms: res.execution_ms ?? 1,
+        }
+      }
+      return api.post<{ columns: string[]; rows: any[]; row_count: number; duration_ms: number }>('/analytics-bi/queries/execute', {
+        sql: generatedSql,
+      })
+    },
   })
 
   const saveMut = useMutation({
@@ -122,8 +205,8 @@ export default function ExploreWorkspace() {
     URL.revokeObjectURL(url)
   }
 
-  const filteredDims = DIMENSIONS.filter((d) => d.label.toLowerCase().includes(fieldSearch.toLowerCase()))
-  const filteredMeasures = MEASURES.filter((m) => m.label.toLowerCase().includes(fieldSearch.toLowerCase()))
+  const filteredDims = activeDimensions.filter((d) => d.label.toLowerCase().includes(fieldSearch.toLowerCase()))
+  const filteredMeasures = activeMeasures.filter((m) => m.label.toLowerCase().includes(fieldSearch.toLowerCase()))
 
   const renderChart = () => {
     if (exploreQ.isLoading) return <LoadingSkeleton rows={5} />
@@ -275,10 +358,16 @@ export default function ExploreWorkspace() {
     return (
       <div className="h-72">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={rows}>
+          <BarChart data={rows} margin={{ top: 8, right: 12, left: 10, bottom: 0 }}>
             <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="rgba(148,163,184,0.2)" />
             <XAxis dataKey="label" tick={{ fontSize: 11, fill: '#718096' }} />
-            <YAxis tick={{ fontSize: 11, fill: '#718096' }} />
+            <YAxis
+              width={56}
+              tick={{ fontSize: 11, fill: '#718096' }}
+              tickFormatter={(v: number) =>
+                v >= 1_000_000 ? `${(v / 1_000_000).toFixed(1)}M` : v >= 1_000 ? `${(v / 1_000).toFixed(0)}K` : String(v)
+              }
+            />
             <Tooltip />
             <Bar
               dataKey="value"
@@ -339,10 +428,19 @@ export default function ExploreWorkspace() {
               </p>
               <div className="space-y-1 max-h-28 overflow-y-auto">
                 {(dsQ.data?.items || []).map((d) => (
-                  <div key={d.id} className="flex items-center justify-between rounded px-2 py-1 bg-[#F7F9FC] dark:bg-white/5 text-[11px]">
+                  <button
+                    key={d.id}
+                    type="button"
+                    onClick={() => setSelectedDatasetId(d.id)}
+                    className={`flex w-full items-center justify-between rounded px-2 py-1 text-[11px] text-left ${
+                      activeDatasetId === d.id
+                        ? 'bg-[#00BFFF]/15 text-[#0095D4] font-semibold'
+                        : 'bg-[#F7F9FC] dark:bg-white/5 hover:bg-[#E7ECF2]/50'
+                    }`}
+                  >
                     <span className="truncate font-medium">{d.name}</span>
                     <span className="text-[10px] text-[#718096]">{d.row_count}</span>
-                  </div>
+                  </button>
                 ))}
                 {(dsQ.data?.items || []).length === 0 && (
                   <p className="text-[11px] text-[#718096] px-1">tenant_records (default)</p>
@@ -434,7 +532,7 @@ export default function ExploreWorkspace() {
           }}
         >
           <ChartCard
-            title={`${measureExpr} by ${dimension}`}
+            title={`${effectiveMeasureExpr} by ${effectiveDimension}`}
             subtitle={exploreQ.data ? `${exploreQ.data.row_count} groups · ${exploreQ.data.duration_ms} ms` : 'Drop dimensions or measures here'}
             actions={
               <div className="flex items-center gap-1.5">
@@ -467,11 +565,11 @@ export default function ExploreWorkspace() {
             <div className="space-y-1.5">
               <label className="block text-[11px] font-medium text-[#718096]">Dimension (Group By)</label>
               <select
-                value={dimension}
+                value={effectiveDimension}
                 onChange={(e) => setDimension(e.target.value)}
                 className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5"
               >
-                {DIMENSIONS.map((d) => (
+                {activeDimensions.map((d) => (
                   <option key={d.key} value={d.key}>{d.label}</option>
                 ))}
               </select>
@@ -480,11 +578,11 @@ export default function ExploreWorkspace() {
             <div className="space-y-1.5">
               <label className="block text-[11px] font-medium text-[#718096]">Measure / Aggregation</label>
               <select
-                value={measureExpr}
+                value={effectiveMeasureExpr}
                 onChange={(e) => setMeasureExpr(e.target.value)}
                 className="w-full rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#0B1220] px-2.5 py-1.5"
               >
-                {MEASURES.map((m) => (
+                {activeMeasures.map((m) => (
                   <option key={m.key} value={m.key}>{m.label}</option>
                 ))}
               </select>
