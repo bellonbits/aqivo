@@ -60,6 +60,7 @@ const DataIngestionPage = page(() => import('@/pages/analytics-suite/DataIngesti
 const FinancialIntelligencePage = page(() => import('@/pages/analytics-suite/FinancialIntelligencePage'))
 const CommercialIntelligencePage = page(() => import('@/pages/analytics-suite/CommercialIntelligencePage'))
 const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/ForecastReportsAiPage'))
+const PredictiveAnalyticsPage = page(() => import('@/pages/analytics-suite/PredictiveAnalyticsPage'))
 const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
 const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage'))
 const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
@@ -242,7 +243,23 @@ export default function App() {
                   <Route path="commercial/geography" element={<CommercialIntelligencePage />} />
                   <Route path="commercial/sales-team" element={<CommercialIntelligencePage />} />
                   <Route path="commercial/reports" element={<CommercialIntelligencePage />} />
-                  <Route path="forecast-ai" element={<ForecastReportsAiPage />} />
+                  <Route path="forecast-ai" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/forecasts" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/revenue" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/demand" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/customers" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/churn" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/clv" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/experiments" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/models" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/models/:modelId" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/training" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/evaluation" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/deployments" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/predictions" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/monitoring" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/scenarios" element={<PredictiveAnalyticsPage />} />
+                  <Route path="forecast-ai/explainability" element={<PredictiveAnalyticsPage />} />
                   <Route path="ai-analyst" element={<ForecastReportsAiPage />} />
                   <Route path="billing" element={<AnalyticsBillingPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
