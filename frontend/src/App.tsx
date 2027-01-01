@@ -59,8 +59,8 @@ const OrganizationAccessPage = page(() => import('@/pages/analytics-suite/Organi
 const DataIngestionPage = page(() => import('@/pages/analytics-suite/DataIngestionPage'))
 const FinancialIntelligencePage = page(() => import('@/pages/analytics-suite/FinancialIntelligencePage'))
 const CommercialIntelligencePage = page(() => import('@/pages/analytics-suite/CommercialIntelligencePage'))
-const ForecastReportsAiPage = page(() => import('@/pages/analytics-suite/ForecastReportsAiPage'))
 const PredictiveAnalyticsPage = page(() => import('@/pages/analytics-suite/PredictiveAnalyticsPage'))
+const AiAnalystPage = page(() => import('@/pages/analytics-suite/AiAnalystPage'))
 const EnterpriseGovernancePage = page(() => import('@/pages/analytics-suite/EnterpriseGovernancePage'))
 const BiExplorerPage = page(() => import('@/pages/analytics-suite/BiExplorerPage'))
 const PipelinesPage = page(() => import('@/pages/analytics-suite/PipelinesPage'))
@@ -260,7 +260,15 @@ export default function App() {
                   <Route path="forecast-ai/monitoring" element={<PredictiveAnalyticsPage />} />
                   <Route path="forecast-ai/scenarios" element={<PredictiveAnalyticsPage />} />
                   <Route path="forecast-ai/explainability" element={<PredictiveAnalyticsPage />} />
-                  <Route path="ai-analyst" element={<ForecastReportsAiPage />} />
+                  <Route path="ai-analyst" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/chat" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/history" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/saved" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/insights" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/reports" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/queries" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/knowledge" element={<AiAnalystPage />} />
+                  <Route path="ai-analyst/settings" element={<AiAnalystPage />} />
                   <Route path="billing" element={<AnalyticsBillingPage />} />
                   <Route path="enterprise" element={<EnterpriseGovernancePage />} />
                   <Route path="organization" element={<OrganizationAccessPage />} />

@@ -141,7 +141,10 @@ export default function AnalyticsLayout() {
       const sub = p.replace('/analytics-suite/forecast-ai', '').replace(/^\//, '')
       return sub ? `Predictive Intelligence / ${sub.replace(/-/g, ' ')}` : 'Predictive Intelligence'
     }
-    if (p.startsWith('/analytics-suite/ai-analyst')) return 'AI Analyst'
+    if (p.startsWith('/analytics-suite/ai-analyst')) {
+      const sub = p.replace('/analytics-suite/ai-analyst', '').replace(/^\//, '')
+      return sub ? `AI Analyst / ${sub.replace(/-/g, ' ')}` : 'AI Analyst'
+    }
     if (p.startsWith('/analytics-suite/data')) return 'Data Management'
     if (p.startsWith('/analytics-suite/ingestion')) return 'Data Sources'
     if (p.startsWith('/analytics-suite/pipelines')) return 'Pipelines'
