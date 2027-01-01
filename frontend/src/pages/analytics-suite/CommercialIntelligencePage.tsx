@@ -21,11 +21,9 @@ import {
   ExclamationTriangleIcon,
   FunnelIcon,
   GlobeAltIcon,
-  MegaphoneIcon,
   ShoppingBagIcon,
   SparklesIcon,
   UserGroupIcon,
-  UsersIcon,
 } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
 import { fmtDate } from '@/lib/format'
@@ -152,6 +150,21 @@ export default function CommercialIntelligencePage() {
   const advQ = useQuery({
     queryKey: ['comm-adv-summary'],
     queryFn: () => api.get<any>('/analytics-bi/advanced/summary'),
+  })
+  const marketingQ = useQuery({
+    queryKey: ['comm-marketing', days],
+    queryFn: () => api.get<any>('/commercial/marketing', { days }),
+    enabled: tab === 'marketing',
+  })
+  const churnQ = useQuery({
+    queryKey: ['comm-churn', days],
+    queryFn: () => api.get<any>('/commercial/churn', { days }),
+    enabled: tab === 'churn',
+  })
+  const salesTeamQ = useQuery({
+    queryKey: ['comm-sales-team', days],
+    queryFn: () => api.get<any>('/commercial/sales-team', { days }),
+    enabled: tab === 'sales-team',
   })
   const recsQ = useQuery({
     queryKey: ['comm-ingested-records'],
@@ -690,16 +703,64 @@ export default function CommercialIntelligencePage() {
 
       {/* 6. MARKETING */}
       {tab === 'marketing' && (
-        <div className="space-y-4">
-          <UnavailableCapabilityNotice
-            title="Marketing Campaign Attribution Not Yet Connected"
-            description="Ad spend, campaign impressions, clicks, CAC, and ROAS require a connected marketing attribution source (e.g., Meta Ads, Google Ads, or UTM attribution ingestion). Aqivo Analytics does not fabricate campaign metrics."
-            availableContext="Channel-level revenue attribution from ingested sales and storefront orders is available under Commercial > Channels."
-          />
-          <div className="flex items-center gap-2 text-xs text-[#718096]">
-            <MegaphoneIcon className="size-4 text-[#0095D4]" />
-            <span>Connect a marketing data source in Data Sources to enable campaign-level attribution.</span>
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Marketing Spend"
+              value={(marketingQ.data?.summary?.total_spend ?? 0).toLocaleString()}
+              comparison={`${marketingQ.data?.summary?.campaigns_count ?? 0} tracked campaigns`}
+            />
+            <MetricCard
+              label="Attributed Revenue"
+              value={(marketingQ.data?.summary?.attributed_revenue ?? 0).toLocaleString()}
+              comparison={`${marketingQ.data?.summary?.conversions ?? 0} conversions`}
+            />
+            <MetricCard
+              label="Blended ROAS"
+              value={marketingQ.data?.summary?.roas != null ? `${marketingQ.data.summary.roas}x` : 'N/A'}
+              comparison={marketingQ.data?.summary?.ctr_pct != null ? `CTR: ${marketingQ.data.summary.ctr_pct}%` : 'Awaiting ad spend/clicks'}
+            />
+            <MetricCard
+              label="Customer Acquisition Cost"
+              value={marketingQ.data?.summary?.cac != null ? marketingQ.data.summary.cac.toLocaleString() : 'N/A'}
+              comparison="Spend / unique customers"
+            />
           </div>
+
+          <DataTable
+            columns={[
+              { key: 'campaign', label: 'Campaign' },
+              { key: 'channel', label: 'Channel / Source' },
+              { key: 'spend', label: 'Spend', align: 'right' },
+              { key: 'impressions', label: 'Impressions', align: 'right' },
+              { key: 'clicks', label: 'Clicks', align: 'right' },
+              { key: 'revenue', label: 'Revenue', align: 'right' },
+              { key: 'roas', label: 'ROAS', align: 'right' },
+            ]}
+            rows={(marketingQ.data?.campaigns || []).map((c: any) => ({
+              campaign: <span className="font-medium">{c.campaign}</span>,
+              channel: <span className="text-[#718096]">{c.channel}</span>,
+              spend: <span className="tabular-nums">{Number(c.spend || 0).toLocaleString()}</span>,
+              impressions: <span className="tabular-nums">{Number(c.impressions || 0).toLocaleString()}</span>,
+              clicks: <span className="tabular-nums">{Number(c.clicks || 0).toLocaleString()}</span>,
+              revenue: <span className="font-semibold tabular-nums">{Number(c.revenue || 0).toLocaleString()}</span>,
+              roas: <span className="tabular-nums">{c.roas != null ? `${c.roas}x` : '—'}</span>,
+            }))}
+            emptyTitle="No campaign or UTM attribution records yet"
+            emptyDescription="Upload MARKETING/CAMPAIGN records or include campaign / utm_campaign / utm_source columns in your sales CSV to populate campaign ROI."
+          />
+
+          <DataTable
+            columns={[
+              { key: 'channel', label: 'Attributed Channel' },
+              { key: 'revenue', label: 'Channel Revenue', align: 'right' },
+            ]}
+            rows={(marketingQ.data?.by_channel || []).map((ch: any) => ({
+              channel: <span className="font-medium">{ch.channel}</span>,
+              revenue: <span className="font-semibold tabular-nums">{Number(ch.revenue || 0).toLocaleString()}</span>,
+            }))}
+            emptyTitle="No channel revenue recorded for this window."
+          />
         </div>
       )}
 
@@ -838,15 +899,70 @@ export default function CommercialIntelligencePage() {
 
       {/* 10. CHURN */}
       {tab === 'churn' && (
-        <div className="space-y-4">
-          <UnavailableCapabilityNotice
-            title="Customer Churn & Renewal Tracking Requires Subscription/CRM Events"
-            description="Dedicated customer churn rate, logo churn, and MRR contraction tables are not yet exposed by the commercial backend API. Period-over-period cohort retention is shown in Commercial > Retention."
-            availableContext={
-              cohorts.length >= 2
-                ? `Latest cohort (${cohorts[cohorts.length - 1].cohort}) stands at ${cohorts[cohorts.length - 1].retention_pct}% relative to baseline.`
-                : undefined
-            }
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Tracked Customers"
+              value={(churnQ.data?.summary?.total_customers ?? 0).toLocaleString()}
+              comparison={`${churnQ.data?.summary?.active_latest_period ?? 0} active in latest period`}
+            />
+            <MetricCard
+              label="Logo Churn Rate"
+              value={`${churnQ.data?.summary?.logo_churn_pct ?? 0}%`}
+              comparison={`${churnQ.data?.summary?.churned_latest_period ?? 0} churned vs prior period`}
+              status={(churnQ.data?.summary?.logo_churn_pct ?? 0) > 20 ? 'negative' : 'positive'}
+            />
+            <MetricCard
+              label="Net Revenue Retention"
+              value={`${churnQ.data?.summary?.net_revenue_retention_pct ?? 100}%`}
+              comparison={`Retention: ${churnQ.data?.summary?.retention_pct ?? 100}%`}
+            />
+            <MetricCard
+              label="Revenue Contraction"
+              value={(churnQ.data?.summary?.revenue_contraction ?? 0).toLocaleString()}
+              comparison={`${churnQ.data?.summary?.at_risk_count ?? 0} inactive customers`}
+            />
+          </div>
+
+          <DataTable
+            columns={[
+              { key: 'period', label: 'Period' },
+              { key: 'active_prev', label: 'Prior Active', align: 'right' },
+              { key: 'retained', label: 'Retained', align: 'right' },
+              { key: 'churned', label: 'Churned', align: 'right' },
+              { key: 'new_customers', label: 'New', align: 'right' },
+              { key: 'logo_churn_pct', label: 'Logo Churn', align: 'right' },
+              { key: 'nrr', label: 'NRR', align: 'right' },
+              { key: 'contraction', label: 'Contraction', align: 'right' },
+            ]}
+            rows={(churnQ.data?.periods || []).map((p: any) => ({
+              period: <span className="font-mono">{p.period}</span>,
+              active_prev: <span className="tabular-nums">{p.active_prev}</span>,
+              retained: <span className="tabular-nums text-emerald-600">{p.retained}</span>,
+              churned: <span className="tabular-nums text-rose-600">{p.churned}</span>,
+              new_customers: <span className="tabular-nums">{p.new_customers}</span>,
+              logo_churn_pct: <span className="font-semibold tabular-nums">{p.logo_churn_pct}%</span>,
+              nrr: <span className="tabular-nums">{p.net_revenue_retention_pct}%</span>,
+              contraction: <span className="tabular-nums">{Number(p.revenue_contraction || 0).toLocaleString()}</span>,
+            }))}
+            emptyTitle="Not enough multi-period customer history"
+            emptyDescription="At least two monthly periods with customer_id or storefront customer activity are required to compute period-over-period churn."
+          />
+
+          <DataTable
+            columns={[
+              { key: 'customer', label: 'Inactive / At-Risk Customer' },
+              { key: 'last_active', label: 'Last Active' },
+              { key: 'orders', label: 'Orders', align: 'right' },
+              { key: 'lifetime_revenue', label: 'Lifetime Revenue', align: 'right' },
+            ]}
+            rows={(churnQ.data?.at_risk_customers || []).map((c: any) => ({
+              customer: <span className="font-medium">{c.customer_name}</span>,
+              last_active: <span className="font-mono text-[#718096]">{c.last_active}</span>,
+              orders: <span className="tabular-nums">{c.orders}</span>,
+              lifetime_revenue: <span className="font-semibold tabular-nums">{Number(c.lifetime_revenue || 0).toLocaleString()}</span>,
+            }))}
+            emptyTitle="No churned or at-risk customers detected"
           />
         </div>
       )}
@@ -894,35 +1010,78 @@ export default function CommercialIntelligencePage() {
 
       {/* 12. SALES TEAM */}
       {tab === 'sales-team' && (
-        <div className="space-y-4">
-          {repAggregates.length > 0 ? (
-            <DataTable
-              columns={[
-                { key: 'rep', label: 'Sales Representative' },
-                { key: 'deals', label: 'Deals / Orders', align: 'right' },
-                { key: 'revenue', label: 'Revenue Closed', align: 'right' },
-              ]}
-              rows={repAggregates.map((r) => ({
-                rep: (
-                  <span className="inline-flex items-center gap-1.5 font-medium">
-                    <UserGroupIcon className="size-3.5 text-[#0095D4]" /> {r.rep}
-                  </span>
-                ),
-                deals: <span className="tabular-nums">{r.deals}</span>,
-                revenue: <span className="font-semibold tabular-nums">{r.revenue.toLocaleString()}</span>,
-              }))}
+        <div className="space-y-5">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <MetricCard
+              label="Attributed Reps"
+              value={salesTeamQ.data?.reps_count ?? repAggregates.length}
+              comparison={salesTeamQ.data?.has_rep_attribution ? 'Active rep leaderboard' : 'No sales_rep column in payload'}
             />
-          ) : (
-            <UnavailableCapabilityNotice
-              title="Sales Representative Quotas & Attribution Not Yet Connected"
-              description="Ingested revenue records do not contain sales_rep or owner fields in normalized_payload, and no dedicated sales-team quota endpoint is exposed yet."
-              availableContext="Branch-level sales totals are available in Commercial > Geography."
+            <MetricCard
+              label="Attributed Revenue"
+              value={(salesTeamQ.data?.total_revenue ?? totalSales).toLocaleString()}
+              comparison={`Last ${days || 'All'} days`}
             />
-          )}
-          <div className="flex items-center gap-2 text-xs text-[#718096]">
-            <UsersIcon className="size-4 text-[#0095D4]" />
-            <span>Include sales_rep or owner in ingested revenue payloads to populate rep leaderboards automatically.</span>
+            <MetricCard
+              label="Active Branches / Regions"
+              value={salesTeamQ.data?.branches?.length ?? byBranch.length}
+              comparison="Branch-level sales attribution"
+            />
+            <MetricCard
+              label="Top Branch"
+              value={salesTeamQ.data?.branches?.[0]?.branch ?? byBranch[0]?.branch ?? '—'}
+              comparison={
+                salesTeamQ.data?.branches?.[0]
+                  ? `${Number(salesTeamQ.data.branches[0].revenue || 0).toLocaleString()} revenue`
+                  : 'No branch data'
+              }
+            />
           </div>
+
+          <DataTable
+            columns={[
+              { key: 'rep', label: 'Sales Representative' },
+              { key: 'branch', label: 'Branch / Region' },
+              { key: 'deals', label: 'Deals / Orders', align: 'right' },
+              { key: 'avg_deal_size', label: 'Avg Deal Size', align: 'right' },
+              { key: 'revenue', label: 'Revenue Closed', align: 'right' },
+              { key: 'share_pct', label: 'Share', align: 'right' },
+              { key: 'attainment', label: 'Quota Attainment', align: 'right' },
+            ]}
+            rows={(salesTeamQ.data?.reps?.length ? salesTeamQ.data.reps : repAggregates).map((r: any) => ({
+              rep: (
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <UserGroupIcon className="size-3.5 text-[#0095D4]" /> {r.rep}
+                </span>
+              ),
+              branch: <span className="text-[#718096]">{r.branch || 'Headquarters'}</span>,
+              deals: <span className="tabular-nums">{r.deals}</span>,
+              avg_deal_size: <span className="tabular-nums">{Number(r.avg_deal_size || 0).toLocaleString()}</span>,
+              revenue: <span className="font-semibold tabular-nums">{Number(r.revenue || 0).toLocaleString()}</span>,
+              share_pct: <span className="tabular-nums text-[#718096]">{r.share_pct != null ? `${r.share_pct}%` : '—'}</span>,
+              attainment: <span className="tabular-nums">{r.attainment_pct != null ? `${r.attainment_pct}%` : '—'}</span>,
+            }))}
+            emptyTitle="No sales_rep or owner attribution in ingested records"
+            emptyDescription="Include sales_rep, owner, or salesperson (and optional quota) columns in your ingested revenue CSV to populate rep leaderboards."
+          />
+
+          <DataTable
+            columns={[
+              { key: 'branch', label: 'Branch / Region' },
+              { key: 'deals', label: 'Deals', align: 'right' },
+              { key: 'revenue', label: 'Revenue', align: 'right' },
+            ]}
+            rows={(salesTeamQ.data?.branches || []).map((b: any) => ({
+              branch: (
+                <span className="inline-flex items-center gap-1.5 font-medium">
+                  <GlobeAltIcon className="size-3.5 text-[#0095D4]" /> {b.branch}
+                </span>
+              ),
+              deals: <span className="tabular-nums">{b.deals}</span>,
+              revenue: <span className="font-semibold tabular-nums">{Number(b.revenue || 0).toLocaleString()}</span>,
+            }))}
+            emptyTitle="No branch sales totals recorded."
+          />
         </div>
       )}
 

@@ -253,3 +253,420 @@ def compute_expense_intelligence(
         "recurring_expenses": sorted(recurring_categories, key=lambda x: -x["total_spend"]),
         "anomalies": sorted(anomalies, key=lambda x: -x["z_score"]),
     }
+
+
+def _to_float(val: Any) -> float | None:
+    if val is None or val == "":
+        return None
+    try:
+        return float(str(val).replace(",", "").strip())
+    except (ValueError, TypeError):
+        return None
+
+
+def compute_marketing_intelligence(
+    db: Session,
+    business_id: uuid.UUID,
+    *,
+    days: int = 90,
+) -> dict[str, Any]:
+    """Compute marketing campaign attribution, ad spend, CTR, CAC, and ROAS from ingested records and expenses."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+
+    q = select(IngestedRecord).where(
+        IngestedRecord.business_id == business_id,
+        IngestedRecord.validation_status == "VALID",
+    )
+    if days > 0:
+        q = q.where(IngestedRecord.occurred_at >= cutoff)
+    records = list(db.scalars(q).all())
+
+    ord_q = select(Order).where(
+        Order.business_id == business_id,
+        Order.status != "CANCELLED",
+    )
+    if days > 0:
+        ord_q = ord_q.where(Order.created_at >= cutoff)
+    orders = list(db.scalars(ord_q).all())
+
+    campaigns: dict[str, dict[str, Any]] = {}
+    channel_rev: dict[str, float] = defaultdict(float)
+    total_marketing_expense = 0.0
+    total_attributed_rev = 0.0
+    acquired_customers: set[str] = set()
+
+    def _ensure_campaign(name: str, channel: str) -> dict[str, Any]:
+        if name not in campaigns:
+            campaigns[name] = {
+                "campaign": name,
+                "channel": channel,
+                "spend": 0.0,
+                "impressions": 0,
+                "clicks": 0,
+                "conversions": 0,
+                "revenue": 0.0,
+            }
+        return campaigns[name]
+
+    for r in records:
+        p = r.normalized_payload if isinstance(r.normalized_payload, dict) else {}
+        rtype = (r.record_type or "").upper()
+        cat_lower = (r.category or "").lower()
+
+        camp_name = (
+            p.get("campaign")
+            or p.get("utm_campaign")
+            or p.get("campaign_name")
+            or p.get("ad_set")
+        )
+        channel = (
+            p.get("utm_source")
+            or p.get("sales_channel")
+            or p.get("channel")
+            or r.category
+            or "Direct"
+        )
+
+        # Dedicated marketing / ad spend records
+        if rtype in ("MARKETING", "CAMPAIGN", "AD_SPEND", "AD", "ADS"):
+            spend = _to_float(p.get("ad_spend") or p.get("spend") or p.get("cost") or r.amount) or 0.0
+            impr = int(_to_float(p.get("impressions")) or 0)
+            clicks = int(_to_float(p.get("clicks")) or 0)
+            convs = int(_to_float(p.get("conversions") or p.get("leads")) or 0)
+            rev = _to_float(p.get("attributed_revenue") or p.get("revenue")) or 0.0
+
+            c = _ensure_campaign(str(camp_name or r.description or r.category or "Campaign"), str(channel))
+            c["spend"] += spend
+            c["impressions"] += impr
+            c["clicks"] += clicks
+            c["conversions"] += convs
+            c["revenue"] += rev
+            total_marketing_expense += spend
+            total_attributed_rev += rev
+            continue
+
+        # Marketing expenses categorized under Marketing / Ads
+        if rtype == "EXPENSE" and any(k in cat_lower for k in ("market", "advert", "ads", "promo", "social")):
+            spend = float(r.amount or 0)
+            total_marketing_expense += spend
+            if camp_name:
+                c = _ensure_campaign(str(camp_name), str(channel))
+                c["spend"] += spend
+            continue
+
+        # Revenue / Order records with UTM or channel attribution
+        if rtype in ("ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"):
+            fin = extract_record_financials(r)
+            if fin["is_excluded"]:
+                continue
+            rev = float(fin["revenue"])
+            ch = str(fin["channel"] or channel)
+            channel_rev[ch] += rev
+            cust = p.get("customer_id") or p.get("customer_email") or p.get("customer_name")
+            if cust:
+                acquired_customers.add(str(cust))
+            if camp_name:
+                c = _ensure_campaign(str(camp_name), ch)
+                c["revenue"] += rev
+                c["conversions"] += 1
+                total_attributed_rev += rev
+
+    for o in orders:
+        ch = str(getattr(o, "source", None) or "Direct Storefront")
+        channel_rev[ch] += float(o.total or 0)
+        if o.customer_phone or o.customer_name:
+            acquired_customers.add(str(o.customer_phone or o.customer_name))
+
+    campaign_list = []
+    for c in campaigns.values():
+        spend = round(c["spend"], 2)
+        rev = round(c["revenue"], 2)
+        impr = c["impressions"]
+        clicks = c["clicks"]
+        campaign_list.append(
+            {
+                "campaign": c["campaign"],
+                "channel": c["channel"],
+                "spend": spend,
+                "impressions": impr,
+                "clicks": clicks,
+                "conversions": c["conversions"],
+                "revenue": rev,
+                "ctr_pct": round((clicks / impr) * 100, 2) if impr > 0 else None,
+                "roas": round(rev / spend, 2) if spend > 0 else None,
+            }
+        )
+    campaign_list.sort(key=lambda x: -(x["revenue"] or x["spend"]))
+
+    total_impr = sum(c["impressions"] for c in campaign_list)
+    total_clicks = sum(c["clicks"] for c in campaign_list)
+    total_convs = sum(c["conversions"] for c in campaign_list)
+    roas = round(total_attributed_rev / total_marketing_expense, 2) if total_marketing_expense > 0 and total_attributed_rev > 0 else None
+    cac = round(total_marketing_expense / len(acquired_customers), 2) if total_marketing_expense > 0 and acquired_customers else None
+
+    return {
+        "window_days": days,
+        "has_campaign_data": len(campaign_list) > 0 or total_marketing_expense > 0,
+        "summary": {
+            "total_spend": round(total_marketing_expense, 2),
+            "attributed_revenue": round(total_attributed_rev, 2),
+            "impressions": total_impr,
+            "clicks": total_clicks,
+            "conversions": total_convs,
+            "ctr_pct": round((total_clicks / total_impr) * 100, 2) if total_impr > 0 else None,
+            "roas": roas,
+            "cac": cac,
+            "campaigns_count": len(campaign_list),
+        },
+        "campaigns": campaign_list,
+        "by_channel": [
+            {"channel": k, "revenue": round(v, 2)}
+            for k, v in sorted(channel_rev.items(), key=lambda x: -x[1])
+        ],
+    }
+
+
+def compute_churn_intelligence(
+    db: Session,
+    business_id: uuid.UUID,
+    *,
+    days: int = 365,
+) -> dict[str, Any]:
+    """Compute customer logo churn, retention, and revenue contraction from customer transaction history."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+
+    rec_q = select(IngestedRecord).where(
+        IngestedRecord.business_id == business_id,
+        IngestedRecord.validation_status == "VALID",
+        IngestedRecord.record_type.in_(["ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"]),
+    )
+    if days > 0:
+        rec_q = rec_q.where(IngestedRecord.occurred_at >= cutoff)
+    records = list(db.scalars(rec_q).all())
+
+    ord_q = select(Order).where(
+        Order.business_id == business_id,
+        Order.status != "CANCELLED",
+    )
+    if days > 0:
+        ord_q = ord_q.where(Order.created_at >= cutoff)
+    orders = list(db.scalars(ord_q).all())
+
+    # Map period -> customer_id -> revenue
+    period_customers: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    customer_meta: dict[str, dict[str, Any]] = {}
+
+    def _record_cust(cid: str, name: str, period: str, dt: datetime, amt: float) -> None:
+        period_customers[period][cid] += amt
+        if cid not in customer_meta:
+            customer_meta[cid] = {
+                "customer_id": cid,
+                "customer_name": name,
+                "last_seen": dt,
+                "total_revenue": 0.0,
+                "orders": 0,
+            }
+        meta = customer_meta[cid]
+        meta["total_revenue"] += amt
+        meta["orders"] += 1
+        if dt > meta["last_seen"]:
+            meta["last_seen"] = dt
+
+    for r in records:
+        fin = extract_record_financials(r)
+        if fin["is_excluded"]:
+            continue
+        p = r.normalized_payload if isinstance(r.normalized_payload, dict) else {}
+        cid = p.get("customer_id") or p.get("customer_email") or p.get("customer_name")
+        if not cid:
+            continue
+        cname = str(p.get("customer_name") or p.get("customer_email") or cid)
+        _record_cust(str(cid), cname, r.occurred_at.strftime("%Y-%m"), r.occurred_at, float(fin["revenue"]))
+
+    for o in orders:
+        cid = o.customer_phone or o.customer_name
+        if not cid:
+            continue
+        cname = str(o.customer_name or o.customer_phone)
+        _record_cust(str(cid), cname, o.created_at.strftime("%Y-%m"), o.created_at, float(o.total or 0))
+
+    periods_sorted = sorted(period_customers.keys())
+    period_rows: list[dict[str, Any]] = []
+
+    for idx in range(1, len(periods_sorted)):
+        prev_p = periods_sorted[idx - 1]
+        curr_p = periods_sorted[idx]
+        prev_map = period_customers[prev_p]
+        curr_map = period_customers[curr_p]
+
+        prev_ids = set(prev_map.keys())
+        curr_ids = set(curr_map.keys())
+        retained_ids = prev_ids & curr_ids
+        churned_ids = prev_ids - curr_ids
+        new_ids = curr_ids - prev_ids
+
+        active_prev = len(prev_ids)
+        retained_count = len(retained_ids)
+        churned_count = len(churned_ids)
+        logo_churn_pct = round((churned_count / active_prev) * 100, 2) if active_prev > 0 else 0.0
+        retention_pct = round((retained_count / active_prev) * 100, 2) if active_prev > 0 else 0.0
+
+        rev_prev = sum(prev_map.values())
+        rev_from_retained_curr = sum(curr_map[cid] for cid in retained_ids)
+        contraction = sum(prev_map[cid] for cid in churned_ids) + sum(
+            max(0.0, prev_map[cid] - curr_map[cid]) for cid in retained_ids
+        )
+        nrr_pct = round((rev_from_retained_curr / rev_prev) * 100, 2) if rev_prev > 0 else 100.0
+
+        period_rows.append(
+            {
+                "period": curr_p,
+                "active_prev": active_prev,
+                "retained": retained_count,
+                "churned": churned_count,
+                "new_customers": len(new_ids),
+                "logo_churn_pct": logo_churn_pct,
+                "retention_pct": retention_pct,
+                "revenue_contraction": round(contraction, 2),
+                "net_revenue_retention_pct": nrr_pct,
+            }
+        )
+
+    latest_period = periods_sorted[-1] if periods_sorted else None
+    latest_ids = set(period_customers[latest_period].keys()) if latest_period else set()
+    at_risk = []
+    if len(periods_sorted) >= 2:
+        for cid, meta in customer_meta.items():
+            if cid not in latest_ids:
+                at_risk.append(
+                    {
+                        "customer_id": meta["customer_id"],
+                        "customer_name": meta["customer_name"],
+                        "last_active": meta["last_seen"].strftime("%Y-%m-%d"),
+                        "orders": meta["orders"],
+                        "lifetime_revenue": round(meta["total_revenue"], 2),
+                    }
+                )
+    at_risk.sort(key=lambda x: -x["lifetime_revenue"])
+
+    latest_row = period_rows[-1] if period_rows else None
+    return {
+        "window_days": days,
+        "has_customer_data": len(customer_meta) > 0,
+        "summary": {
+            "total_customers": len(customer_meta),
+            "periods_tracked": len(periods_sorted),
+            "active_latest_period": len(latest_ids),
+            "churned_latest_period": latest_row["churned"] if latest_row else 0,
+            "logo_churn_pct": latest_row["logo_churn_pct"] if latest_row else 0.0,
+            "retention_pct": latest_row["retention_pct"] if latest_row else 100.0,
+            "net_revenue_retention_pct": latest_row["net_revenue_retention_pct"] if latest_row else 100.0,
+            "revenue_contraction": latest_row["revenue_contraction"] if latest_row else 0.0,
+            "at_risk_count": len(at_risk),
+        },
+        "periods": period_rows,
+        "at_risk_customers": at_risk[:25],
+    }
+
+
+def compute_sales_team_intelligence(
+    db: Session,
+    business_id: uuid.UUID,
+    *,
+    days: int = 90,
+) -> dict[str, Any]:
+    """Compute sales representative attribution, deals, revenue share, and branch totals."""
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=days)
+
+    rec_q = select(IngestedRecord).where(
+        IngestedRecord.business_id == business_id,
+        IngestedRecord.validation_status == "VALID",
+        IngestedRecord.record_type.in_(["ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"]),
+    )
+    if days > 0:
+        rec_q = rec_q.where(IngestedRecord.occurred_at >= cutoff)
+    records = list(db.scalars(rec_q).all())
+
+    branches = {
+        b.id: b.name
+        for b in db.scalars(select(Branch).where(Branch.business_id == business_id, Branch.deleted_at.is_(None))).all()
+    }
+
+    reps: dict[str, dict[str, Any]] = {}
+    branch_totals: dict[str, dict[str, Any]] = {}
+    total_revenue = 0.0
+
+    for r in records:
+        fin = extract_record_financials(r)
+        if fin["is_excluded"]:
+            continue
+        amt = float(fin["revenue"])
+        total_revenue += amt
+
+        b_name = branches.get(r.branch_id, "Headquarters") if r.branch_id else (fin["region"] or "Headquarters")
+        if b_name not in branch_totals:
+            branch_totals[b_name] = {"branch": b_name, "deals": 0, "revenue": 0.0}
+        branch_totals[b_name]["deals"] += 1
+        branch_totals[b_name]["revenue"] += amt
+
+        p = r.normalized_payload if isinstance(r.normalized_payload, dict) else {}
+        rep_name = (
+            p.get("sales_rep")
+            or p.get("owner")
+            or p.get("rep_name")
+            or p.get("salesperson")
+            or p.get("account_executive")
+            or p.get("agent")
+        )
+        if rep_name:
+            key = str(rep_name).strip()
+            if key not in reps:
+                reps[key] = {
+                    "rep": key,
+                    "branch": b_name,
+                    "deals": 0,
+                    "revenue": 0.0,
+                    "quota": _to_float(p.get("quota") or p.get("sales_quota")),
+                }
+            reps[key]["deals"] += 1
+            reps[key]["revenue"] += amt
+            if reps[key]["quota"] is None:
+                q_val = _to_float(p.get("quota") or p.get("sales_quota"))
+                if q_val is not None:
+                    reps[key]["quota"] = q_val
+
+    rep_rows = []
+    for rep in reps.values():
+        rev = round(rep["revenue"], 2)
+        deals = rep["deals"]
+        quota = rep["quota"]
+        rep_rows.append(
+            {
+                "rep": rep["rep"],
+                "branch": rep["branch"],
+                "deals": deals,
+                "revenue": rev,
+                "avg_deal_size": round(rev / deals, 2) if deals > 0 else 0.0,
+                "share_pct": round((rev / total_revenue) * 100, 1) if total_revenue > 0 else 0.0,
+                "quota": quota,
+                "attainment_pct": round((rev / quota) * 100, 1) if quota and quota > 0 else None,
+            }
+        )
+    rep_rows.sort(key=lambda x: -x["revenue"])
+
+    branch_rows = [
+        {"branch": b["branch"], "deals": b["deals"], "revenue": round(b["revenue"], 2)}
+        for b in sorted(branch_totals.values(), key=lambda x: -x["revenue"])
+    ]
+
+    return {
+        "window_days": days,
+        "has_rep_attribution": len(rep_rows) > 0,
+        "total_revenue": round(total_revenue, 2),
+        "reps_count": len(rep_rows),
+        "reps": rep_rows,
+        "branches": branch_rows,
+    }

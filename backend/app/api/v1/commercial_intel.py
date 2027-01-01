@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import TenantContext, require
 from app.core.db import get_db
-from app.services.commercial_intel import compute_expense_intelligence, compute_sales_intelligence
+from app.services.commercial_intel import (
+    compute_churn_intelligence,
+    compute_expense_intelligence,
+    compute_marketing_intelligence,
+    compute_sales_intelligence,
+    compute_sales_team_intelligence,
+)
 
 router = APIRouter(prefix="/commercial", tags=["Commercial Intelligence"])
 
@@ -46,3 +52,30 @@ def get_commercial_anomalies(
 ):
     exp = compute_expense_intelligence(db, ctx.business_id, days=days)
     return {"items": exp["anomalies"]}
+
+
+@router.get("/marketing")
+def get_marketing_intelligence(
+    days: int = Query(default=0, ge=0, le=3650),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_marketing_intelligence(db, ctx.business_id, days=days)
+
+
+@router.get("/churn")
+def get_churn_intelligence(
+    days: int = Query(default=0, ge=0, le=3650),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_churn_intelligence(db, ctx.business_id, days=days)
+
+
+@router.get("/sales-team")
+def get_sales_team_intelligence(
+    days: int = Query(default=0, ge=0, le=3650),
+    ctx: TenantContext = Depends(require("finance:read")),
+    db: Session = Depends(get_db),
+):
+    return compute_sales_team_intelligence(db, ctx.business_id, days=days)
