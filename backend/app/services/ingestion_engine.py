@@ -282,14 +282,15 @@ def _compute_fingerprint(
     record_type: str,
     external_id: str | None,
     occurred_at: datetime,
-    amount: Decimal,
+    amount: Decimal | None,
     currency: str,
     description: str,
 ) -> str:
     if external_id:
         base = f"{business_id}:{record_type}:{external_id.strip()}"
     else:
-        base = f"{business_id}:{record_type}:{occurred_at.date().isoformat()}:{amount}:{currency}:{description.strip().lower()}"
+        amt_str = str(amount) if amount is not None else "NULL"
+        base = f"{business_id}:{record_type}:{occurred_at.date().isoformat()}:{amt_str}:{currency}:{description.strip().lower()}"
     return hashlib.sha256(base.encode("utf-8")).hexdigest()
 
 
@@ -307,6 +308,8 @@ def _validate_typed_value(raw: Any, field_type: str, required: bool = False) -> 
             raise ValueError(f"Invalid integer: {raw!r}") from exc
     if ft in ("decimal", "number", "float", "currency"):
         return str(_parse_decimal(raw))
+    if ft == "percentage":
+        return str(_parse_decimal(val_str.rstrip("%").strip()))
     if ft in ("boolean", "bool"):
         low = val_str.lower()
         if low in ("true", "1", "yes", "y"):
@@ -333,6 +336,21 @@ def _validate_typed_value(raw: Any, field_type: str, required: bool = False) -> 
     return re.sub(r"\s+", " ", val_str).strip()
 
 
+def _infer_entity_record_type(norm_keys: set[str], fallback_type: str) -> str:
+    """Distinguish entity type from relationship fields (e.g. order_id + customer_id -> ORDER, not CUSTOMER)."""
+    if "orderid" in norm_keys:
+        return "ORDER"
+    if "invoiceid" in norm_keys and fallback_type in ("GENERAL", "CUSTOM", "CUSTOMER"):
+        return "INVOICE"
+    if "employeeid" in norm_keys and fallback_type in ("GENERAL", "CUSTOM", "CUSTOMER"):
+        return "EMPLOYEE"
+    if ("productid" in norm_keys or "sku" in norm_keys) and fallback_type in ("GENERAL", "CUSTOM"):
+        return "PRODUCT"
+    if "customerid" in norm_keys and fallback_type in ("GENERAL", "CUSTOM"):
+        return "CUSTOMER"
+    return fallback_type
+
+
 def _prepare_universal_rows(
     *,
     business_id: uuid.UUID,
@@ -343,6 +361,7 @@ def _prepare_universal_rows(
     default_currency: str,
     default_record_type: str,
     dataset_domain: str | None = None,
+    primary_measure: str | None = None,
 ) -> tuple[list[dict[str, Any]], int, int, list[dict[str, Any]]]:
     def _norm_key(k: str) -> str:
         return re.sub(r"[^a-z0-9]", "", k.lower())
@@ -364,6 +383,7 @@ def _prepare_universal_rows(
         "SALE": "REVENUE",
         "SALES": "SALES",
         "ORDER": "ORDER",
+        "ORDERS": "ORDER",
         "INCOME": "REVENUE",
         "CREDIT": "REVENUE",
         "COST": "EXPENSE",
@@ -382,51 +402,46 @@ def _prepare_universal_rows(
     seen_fps = set(existing_fps)
 
     clean_default_rt = re.sub(r"[^A-Z0-9_]", "_", default_record_type.strip().upper())[:24] or "GENERAL"
+    clean_primary = primary_measure.strip() if primary_measure and primary_measure.strip() else None
 
     for idx, row in enumerate(raw_rows, start=1):
         try:
-            raw_rec_type = str(field(row, "record_type", "type", "kind") or clean_default_rt).strip().upper()
-            rec_type = record_type_aliases.get(raw_rec_type, raw_rec_type)
-            if rec_type not in VALID_RECORD_TYPES:
-                rec_type = clean_default_rt
+            norm_keys = {_norm_key(rk) for rk in row.keys()}
+            explicit_row_type = field(row, "record_type", "type", "kind")
+            if explicit_row_type is not None and str(explicit_row_type).strip() != "":
+                raw_rec_type = str(explicit_row_type).strip().upper()
+                rec_type = record_type_aliases.get(raw_rec_type, raw_rec_type)
+            else:
+                inferred_rt = _infer_entity_record_type(norm_keys, clean_default_rt)
+                rec_type = record_type_aliases.get(inferred_rt, inferred_rt)
+
             is_financial = rec_type in FINANCIAL_RECORD_TYPES and (not dataset_domain or dataset_domain.lower() == "financial")
 
-            raw_amount = field(
-                row,
-                "amount",
-                "total",
-                "value",
-                "price",
-                "revenue",
-                "sales",
-                "total_amount",
-                "net_amount",
-                "gross_amount",
-                "amount_usd",
-                "amount_kes",
-                "subtotal",
-                "grand_total",
-                "cost",
-                "spend",
-                "expense",
-                "balance",
-            )
+            # Explicit primary measure or explicit amount column only — never silently replace unmapped amount with 0
+            raw_amount: Any = None
+            if clean_primary and clean_primary in row:
+                raw_amount = row.get(clean_primary)
+            elif "amount" in mapping and mapping["amount"] in row:
+                raw_amount = row.get(mapping["amount"])
+            else:
+                raw_amount = field(row, "amount", "total_amount", "net_amount", "gross_amount", "amount_usd", "amount_kes")
+
             if raw_amount is not None and str(raw_amount).strip() != "":
-                amount = _parse_decimal(raw_amount)
+                amount: Decimal | None = _parse_decimal(raw_amount)
             elif is_financial:
                 raise ValueError("Missing amount")
             else:
-                amount = Decimal("0.0000")
+                amount = None
 
             currency = str(field(row, "currency", "curr") or default_currency).strip().upper()[:8]
             occurred_at = _parse_datetime(
                 field(
                     row,
                     "occurred_at",
+                    "order_date",
                     "date",
                     "timestamp",
                     "created_at",
-                    "order_date",
                     "transaction_date",
                     "invoice_date",
                     "signup_date",
@@ -434,41 +449,60 @@ def _prepare_universal_rows(
                     "period",
                 )
             )
-            ext_id_raw = field(row, "external_id", "id", "reference", "ref", "order_id", "customer_id", "employee_id", "sku")
+            if rec_type == "ORDER":
+                ext_id_raw = field(row, "external_id", "order_id", "id", "reference", "ref")
+            else:
+                ext_id_raw = field(row, "external_id", "id", "reference", "ref", "order_id", "customer_id", "employee_id", "sku")
             external_id = str(ext_id_raw).strip() if ext_id_raw is not None and str(ext_id_raw).strip() else None
             category = str(
                 field(row, "category", "account", "dept", "department", "product", "product_name", "segment", "channel", "location")
                 or (dataset_domain or "General")
             ).strip()[:80]
             description = str(
-                field(row, "description", "memo", "note", "notes", "title", "name", "customer_name", "full_name", "email")
+                field(row, "description", "memo", "note", "notes", "title", "name", "product", "customer_name", "full_name", "email")
                 or ""
             ).strip()[:255]
 
-            # Build normalized payload with all mapped/source fields & validate custom schema types
+            # Build normalized payload preserving all original columns; never inject fake amount=0
             normalized: dict[str, Any] = {
                 "record_type": rec_type,
                 "dataset_domain": dataset_domain or ("Financial" if is_financial else "General"),
-                "amount": str(amount),
                 "currency": currency,
                 "occurred_at": occurred_at.isoformat(),
                 "category": category,
                 "description": description,
             }
+            if amount is not None:
+                normalized["amount"] = str(amount)
+            if clean_primary:
+                normalized["_primary_measure"] = clean_primary
+
             for src_col, val in row.items():
                 if src_col not in normalized:
                     normalized[src_col] = val
 
-            # Apply explicit mapping + schema type validation
+            # Apply explicit mapping + schema type validation (including unmapped schema_config columns present in row)
+            applied_targets: set[str] = set()
             for target_field, src_col in mapping.items():
                 if not src_col:
                     continue
+                applied_targets.add(target_field)
                 spec = schema_config.get(target_field, {})
                 ft = str(spec.get("type") or "string")
                 req = bool(spec.get("required", False))
                 validated = _validate_typed_value(row.get(src_col), ft, req)
                 if validated is not None:
                     normalized[target_field] = validated
+                elif target_field in row:
+                    normalized[target_field] = None
+
+            for target_field, spec in schema_config.items():
+                if target_field in applied_targets or target_field not in row:
+                    continue
+                ft = str(spec.get("type") or "string")
+                req = bool(spec.get("required", False))
+                validated = _validate_typed_value(row.get(target_field), ft, req)
+                normalized[target_field] = validated
 
             if is_financial:
                 fp = _compute_fingerprint(business_id, rec_type, external_id, occurred_at, amount, currency, description)
@@ -515,6 +549,7 @@ def validate_ingestion_rows(
     default_currency: str = "KES",
     default_record_type: str = "GENERAL",
     dataset_domain: str | None = None,
+    primary_measure: str | None = None,
 ) -> dict[str, Any]:
     existing_fps = set(
         db.scalars(select(IngestedRecord.fingerprint).where(IngestedRecord.business_id == business_id)).all()
@@ -528,6 +563,7 @@ def validate_ingestion_rows(
         default_currency=default_currency,
         default_record_type=default_record_type,
         dataset_domain=dataset_domain,
+        primary_measure=primary_measure,
     )
     return {
         "total_rows": len(raw_rows),
@@ -613,15 +649,18 @@ def _deterministic_ai_fallback(raw_rows: list[dict[str, Any]], filename: str | N
     col_names = " ".join(c["target_field"] for c in columns)
     domain = "general"
     record_type = "CUSTOM"
-    if any(k in col_names for k in ("amount", "invoice", "revenue", "expense")):
+    if any(k in col_names for k in ("order_id", "order_date", "gross_sales", "net_order_value", "recognized_revenue")):
+        domain = "sales_commercial"
+        record_type = "ORDER"
+    elif any(k in col_names for k in ("amount", "invoice", "revenue", "expense")):
         domain = "financial"
         record_type = "REVENUE" if "revenue" in col_names else "TRANSACTION"
-    elif any(k in col_names for k in ("customer", "lead", "order", "product")):
+    elif any(k in col_names for k in ("customer", "lead", "product")):
         domain = "sales_commercial"
-        record_type = "CUSTOMERS" if "customer" in col_names else "ORDERS"
+        record_type = "CUSTOMER" if "customer" in col_names else "PRODUCT"
     elif any(k in col_names for k in ("employee", "staff", "department", "salary")):
         domain = "operations_hr"
-        record_type = "EMPLOYEES"
+        record_type = "EMPLOYEE"
 
     return {
         "engine": "deterministic_fallback",
@@ -741,6 +780,7 @@ def run_ingestion_pipeline(
     default_currency: str = "KES",
     default_record_type: str = "REVENUE",
     dataset_domain: str | None = None,
+    primary_measure: str | None = None,
     data_source: DataSource | None = None,
     filename: str | None = None,
     branch_id: uuid.UUID | None = None,
@@ -772,6 +812,7 @@ def run_ingestion_pipeline(
         default_currency=default_currency,
         default_record_type=default_record_type,
         dataset_domain=dataset_domain,
+        primary_measure=primary_measure,
     )
 
     branch_resolved = branch_id or (data_source.branch_id if data_source else None)
@@ -826,3 +867,61 @@ def run_ingestion_pipeline(
     db.commit()
     db.refresh(job)
     return job
+
+
+def reprocess_import_job(
+    db: Session,
+    *,
+    job: ImportJob,
+    user_id: uuid.UUID | None,
+    primary_measure: str | None = None,
+    default_record_type: str | None = None,
+    dataset_domain: str | None = None,
+) -> dict[str, Any]:
+    """Safely reprocess persisted records for a job from their preserved raw_payload without losing history."""
+    records = list(
+        db.scalars(
+            select(IngestedRecord).where(
+                IngestedRecord.import_job_id == job.id,
+                IngestedRecord.business_id == job.business_id,
+            )
+        ).all()
+    )
+    if not records:
+        return {"job_id": str(job.id), "reprocessed": 0, "errors": 0}
+
+    raw_rows = [dict(r.raw_payload or {}) for r in records]
+    prepared, _, err_count, errors = _prepare_universal_rows(
+        business_id=job.business_id,
+        raw_rows=raw_rows,
+        mapping={},
+        schema_config={},
+        existing_fps=set(),
+        default_currency=records[0].currency or "KES",
+        default_record_type=default_record_type or records[0].record_type or "GENERAL",
+        dataset_domain=dataset_domain,
+        primary_measure=primary_measure,
+    )
+    updated = 0
+    for rec, p in zip(records, prepared):
+        rec.record_type = p["rec_type"]
+        rec.external_id = p["external_id"]
+        rec.amount = p["amount"]
+        rec.currency = p["currency"]
+        rec.occurred_at = p["occurred_at"]
+        rec.category = p["category"]
+        rec.description = p["description"]
+        rec.normalized_payload = p["normalized_payload"]
+        updated += 1
+
+    audit(
+        db,
+        "ingestion.job.reprocess",
+        user_id=user_id,
+        business_id=job.business_id,
+        resource_type="import_job",
+        resource_id=job.id,
+        meta={"reprocessed": updated, "errors": err_count, "primary_measure": primary_measure},
+    )
+    db.commit()
+    return {"job_id": str(job.id), "reprocessed": updated, "errors": err_count, "error_summary": errors[:10]}

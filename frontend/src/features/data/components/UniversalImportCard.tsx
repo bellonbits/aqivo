@@ -124,7 +124,14 @@ export function UniversalImportCard() {
   const qc = useQueryClient()
   const toast = useToast()
   const navigate = useNavigate()
-  const [lastDatasetId, setLastDatasetId] = useState<string | null>(null)
+  const [lastUpload, setLastUpload] = useState<{
+    dataset_id?: string
+    record_type?: string
+    semantic_mapping_complete?: boolean
+    missing_mappings?: string[]
+    stages?: Record<string, boolean>
+  } | null>(null)
+  const [primaryMeasure, setPrimaryMeasure] = useState<string>('')
 
   const [file, setFile] = useState<File | null>(null)
   const [domain, setDomain] = useState<string>('Sales and Commercial')
@@ -156,8 +163,26 @@ export function UniversalImportCard() {
     onSuccess: (res) => {
       setFileSchema(res)
       setValidationResult(null)
+      setLastUpload(null)
       if (!datasetName.trim()) {
         setDatasetName(res.filename.replace(/\.(csv|xlsx)$/i, ''))
+      }
+      const colLowers = res.columns.map((c) => c.column.trim().toLowerCase())
+      if (colLowers.some((c) => c === 'order_id' || c === 'orderid')) {
+        setDomain('Sales and Commercial')
+        setSubCategory('ORDER')
+      } else if (colLowers.some((c) => c === 'employee_id' || c === 'employeeid')) {
+        setDomain('Human Resources')
+        setSubCategory('EMPLOYEE')
+      }
+      const preferredMeasure = ['net_order_value', 'recognized_revenue', 'gross_sales', 'gross_profit', 'amount'].find((m) =>
+        colLowers.includes(m)
+      )
+      if (preferredMeasure) {
+        const actualCol = res.columns.find((c) => c.column.trim().toLowerCase() === preferredMeasure)?.column
+        if (actualCol) setPrimaryMeasure(actualCol)
+      } else {
+        setPrimaryMeasure('')
       }
       setRules(
         res.columns.map((c) => ({
@@ -235,6 +260,7 @@ export function UniversalImportCard() {
       fd.append('file', file)
       fd.append('default_record_type', effectiveRecordType)
       fd.append('dataset_domain', domain)
+      if (primaryMeasure) fd.append('primary_measure', primaryMeasure)
       fd.append('mapping_json', JSON.stringify(mapping))
       fd.append('column_schema_json', JSON.stringify(schema))
       return api.upload<any>('/ingestion/validate-file', fd)
@@ -258,6 +284,7 @@ export function UniversalImportCard() {
       fd.append('file', file)
       fd.append('default_record_type', effectiveRecordType)
       fd.append('dataset_domain', domain)
+      if (primaryMeasure) fd.append('primary_measure', primaryMeasure)
       if (datasetName.trim()) fd.append('dataset_name', datasetName.trim())
       if (datasetDesc.trim()) fd.append('dataset_description', datasetDesc.trim())
       fd.append('mapping_json', JSON.stringify(mapping))
@@ -268,6 +295,10 @@ export function UniversalImportCard() {
         duplicate_rows: number
         error_rows: number
         dataset_id?: string
+        record_type?: string
+        semantic_mapping_complete?: boolean
+        missing_mappings?: string[]
+        stages?: Record<string, boolean>
         error_summary?: Array<{ row: number; error: string }>
       }>('/ingestion/upload', fd)
     },
@@ -276,8 +307,12 @@ export function UniversalImportCard() {
         const firstErr = res.error_summary?.[0]?.error || 'No valid rows could be parsed'
         toast.err(`Import failed (${res.error_rows} errors): ${firstErr}`)
       } else {
-        toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
-        if (res.dataset_id) setLastDatasetId(res.dataset_id)
+        if (res.semantic_mapping_complete === false) {
+          toast.err(`Persisted ${res.valid_rows} ${res.record_type || ''} rows, but semantic mapping is incomplete: ${(res.missing_mappings || []).join(', ')}`)
+        } else {
+          toast.ok(`Ingested ${res.valid_rows} ${res.record_type || ''} records (${res.duplicate_rows} duplicates, ${res.error_rows} errors)`)
+        }
+        setLastUpload(res)
         setFile(null)
         setFileSchema(null)
         setRules([])
@@ -412,6 +447,25 @@ export function UniversalImportCard() {
               )}
             </div>
           )}
+          {fileSchema && rules.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 text-[11px] pb-1">
+              <span className="text-[#718096]">Primary Financial Measure (optional):</span>
+              <select
+                value={primaryMeasure}
+                onChange={(e) => setPrimaryMeasure(e.target.value)}
+                className="rounded border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none"
+              >
+                <option value="">None (preserve all measures independently)</option>
+                {rules
+                  .filter((r) => ['currency', 'decimal', 'integer', 'float'].includes(r.dataType))
+                  .map((r) => (
+                    <option key={r.sourceCol} value={r.sourceCol}>
+                      {r.sourceCol}
+                    </option>
+                  ))}
+              </select>
+            </div>
+          )}
           <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
             {rules.map((r, idx) => (
               <div key={r.sourceCol} className="grid grid-cols-[1fr_1fr_96px_auto] gap-1.5 items-center text-[11px]">
@@ -509,16 +563,56 @@ export function UniversalImportCard() {
           {uploadMut.isPending ? 'Ingesting...' : 'Run Ingestion'}
         </button>
       </div>
-      {lastDatasetId && (
-        <div className="flex items-center justify-between rounded-md border border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10 px-3 py-2 text-xs">
-          <span className="font-medium text-emerald-800 dark:text-emerald-200">Dataset registered and profiled!</span>
-          <button
-            type="button"
-            onClick={() => navigate(`/analytics-suite/data/datasets/${lastDatasetId}/analyze`)}
-            className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 text-[11px] font-semibold"
-          >
-            Open Analytical Workspace →
-          </button>
+      {lastUpload && (
+        <div
+          className={`rounded-md border px-3 py-2.5 text-xs space-y-2 ${
+            lastUpload.semantic_mapping_complete === false
+              ? 'border-amber-200 dark:border-amber-500/30 bg-amber-50 dark:bg-amber-500/10'
+              : 'border-emerald-200 dark:border-emerald-500/30 bg-emerald-50 dark:bg-emerald-500/10'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="font-semibold">
+                {lastUpload.semantic_mapping_complete === false
+                  ? 'Ingestion persisted with incomplete financial mapping'
+                  : 'Ingestion, semantic mapping & profiling complete'}
+              </span>
+              {lastUpload.record_type && (
+                <span className="ml-2 rounded bg-white/80 dark:bg-black/20 px-1.5 py-0.5 font-mono text-[10px]">
+                  {lastUpload.record_type}
+                </span>
+              )}
+            </div>
+            {lastUpload.dataset_id && (
+              <button
+                type="button"
+                onClick={() => navigate(`/analytics-suite/data/datasets/${lastUpload.dataset_id}/analyze`)}
+                className="rounded bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1 text-[11px] font-semibold"
+              >
+                Open Analytical Workspace →
+              </button>
+            )}
+          </div>
+          {lastUpload.missing_mappings && lastUpload.missing_mappings.length > 0 && (
+            <div className="text-[11px] text-amber-800 dark:text-amber-200">
+              Missing: {lastUpload.missing_mappings.join(', ')}
+            </div>
+          )}
+          {lastUpload.stages && (
+            <div className="flex flex-wrap gap-1.5 text-[10px]">
+              {Object.entries(lastUpload.stages).map(([k, ok]) => (
+                <span
+                  key={k}
+                  className={`rounded px-1.5 py-0.5 font-medium ${
+                    ok ? 'bg-emerald-600/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-600/15 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {ok ? '✓' : '!'} {k.replace(/_/g, ' ')}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

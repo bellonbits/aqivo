@@ -60,7 +60,7 @@ class IngestedRecord(Base, IdMixin, TimestampMixin, TenantMixin):
     external_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     fingerprint: Mapped[str] = mapped_column(String(64))
     occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
-    amount: Mapped[Decimal] = mapped_column(Numeric(18, 4))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(18, 4), nullable=True)
     currency: Mapped[str] = mapped_column(String(8), default="KES")
     category: Mapped[str] = mapped_column(String(80), default="General")
     description: Mapped[str] = mapped_column(String(255), default="")

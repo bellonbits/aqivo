@@ -19,6 +19,7 @@ from app.services.ingestion_engine import (
     registry,
     run_ingestion_pipeline,
     validate_ingestion_rows,
+    reprocess_import_job,
 )
 from app.services.vault import seal, unseal
 
@@ -369,6 +370,7 @@ async def validate_file_import(
     file: UploadFile = File(...),
     default_record_type: str = Form(default="GENERAL"),
     dataset_domain: str | None = Form(default=None),
+    primary_measure: str | None = Form(default=None),
     mapping_json: str = Form(default="{}"),
     column_schema_json: str = Form(default="{}"),
     ctx: TenantContext = Depends(require("ingestion:write")),
@@ -404,6 +406,7 @@ async def validate_file_import(
         default_currency=ctx.business.currency,
         default_record_type=default_record_type.upper(),
         dataset_domain=dataset_domain,
+        primary_measure=primary_measure,
     )
 
 
@@ -414,6 +417,7 @@ async def upload_file_import(
     dataset_domain: str | None = Form(default=None),
     dataset_name: str | None = Form(default=None),
     dataset_description: str | None = Form(default=None),
+    primary_measure: str | None = Form(default=None),
     mapping_json: str = Form(default="{}"),
     column_schema_json: str = Form(default="{}"),
     branch_id: str | None = Form(default=None),
@@ -463,11 +467,18 @@ async def upload_file_import(
         default_currency=ctx.business.currency,
         default_record_type=default_record_type.upper(),
         dataset_domain=dataset_domain,
+        primary_measure=primary_measure,
         filename=filename,
         branch_id=parsed_branch,
     )
 
+    actual_rt = (
+        db.scalar(select(IngestedRecord.record_type).where(IngestedRecord.import_job_id == job.id).limit(1))
+        or default_record_type.upper()[:24]
+    )
+
     created_dataset_id: str | None = None
+    intel: dict[str, Any] | None = None
     if dataset_name and dataset_name.strip() and job.valid_rows > 0:
         from app.models.analytics_bi import BiDataset
         from app.services.dataset_intelligence import infer_dataset_schema_and_profile
@@ -475,14 +486,14 @@ async def upload_file_import(
         intel = infer_dataset_schema_and_profile(
             raw_rows[:2000],
             dataset_name=dataset_name.strip()[:120],
-            record_type_filter=default_record_type.upper()[:24],
+            record_type_filter=actual_rt,
         )
         ds = BiDataset(
             business_id=ctx.business_id,
             name=dataset_name.strip()[:120],
             description=(dataset_description or f"{dataset_domain or 'General'} dataset imported from {filename}")[:400],
             source_type=connector_type,
-            record_type_filter=default_record_type.upper()[:24],
+            record_type_filter=actual_rt,
             row_count=job.valid_rows,
             column_count=max(1, intel["column_count"]),
             quality_score=round(float(intel["quality"]["overall_score"]), 2),
@@ -494,6 +505,7 @@ async def upload_file_import(
                 "capabilities": intel["capabilities"],
                 "recommended_charts": intel["recommended_charts"],
                 "financial_interpretation": intel["financial_interpretation"],
+                "primary_measure": primary_measure,
                 "schema": schema_cfg,
                 "mapping": mapping,
             },
@@ -503,10 +515,33 @@ async def upload_file_import(
         db.commit()
         created_dataset_id = str(ds.id)
 
-    payload = _serialize_job(job)
+    fin_cols = [
+        c["name"]
+        for c in (intel["columns"] if intel else [])
+        if c.get("semantic_type") in ("financial_measure", "cost_measure", "profitability_measure", "currency_measure")
+    ]
+    semantic_complete = not fin_cols or bool(primary_measure) or any(c.lower() == "amount" for c in fin_cols)
+    missing_mappings = [] if semantic_complete else ["primary_financial_measure (select Gross Sales, Net Order Value, Recognized Revenue, or Gross Profit)"]
+
+    out = _serialize_job(job)
+    out["record_type"] = actual_rt
+    out["primary_measure"] = primary_measure
+    out["semantic_mapping_complete"] = semantic_complete
+    out["missing_mappings"] = missing_mappings
+    out["detected_financial_measures"] = fin_cols
+    out["stages"] = {
+        "file_uploaded": True,
+        "file_parsed": len(raw_rows) > 0,
+        "schema_inferred": bool(intel),
+        "records_validated": job.error_rows == 0,
+        "records_persisted": job.valid_rows > 0,
+        "semantic_mapping_completed": semantic_complete,
+        "dataset_profiled": bool(created_dataset_id),
+        "dataset_ready_for_analysis": bool(created_dataset_id and job.valid_rows > 0),
+    }
     if created_dataset_id:
-        payload["dataset_id"] = created_dataset_id
-    return payload
+        out["dataset_id"] = created_dataset_id
+    return out
 
 
 @router.get("/jobs")
@@ -535,18 +570,66 @@ def get_import_job(
     return _serialize_job(job)
 
 
+@router.post("/jobs/{job_id}/reprocess")
+def reprocess_job_endpoint(
+    job_id: uuid.UUID,
+    primary_measure: str | None = Query(default=None),
+    default_record_type: str | None = Query(default=None),
+    dataset_domain: str | None = Query(default=None),
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    job = db.scalar(select(ImportJob).where(ImportJob.id == job_id, ImportJob.business_id == ctx.business_id))
+    if not job:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Import job not found")
+    return reprocess_import_job(
+        db,
+        job=job,
+        user_id=ctx.user.id,
+        primary_measure=primary_measure,
+        default_record_type=default_record_type,
+        dataset_domain=dataset_domain,
+    )
+
+
 @router.get("/records")
 def list_ingested_records(
     record_type: str | None = Query(default=None),
+    import_job_id: uuid.UUID | None = Query(default=None),
+    search: str | None = Query(default=None),
+    sort_dir: str = Query(default="desc", pattern="^(asc|desc)$"),
+    offset: int = Query(default=0, ge=0),
     limit: int = Query(default=50, ge=1, le=200),
     ctx: TenantContext = Depends(require("ingestion:read")),
     db: Session = Depends(get_db),
 ):
+    from sqlalchemy import func
+
     stmt = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
+    count_stmt = select(func.count(IngestedRecord.id)).where(IngestedRecord.business_id == ctx.business_id)
     if record_type:
         stmt = stmt.where(IngestedRecord.record_type == record_type.upper())
-    rows = db.scalars(stmt.order_by(desc(IngestedRecord.occurred_at)).limit(limit)).all()
+        count_stmt = count_stmt.where(IngestedRecord.record_type == record_type.upper())
+    if import_job_id:
+        stmt = stmt.where(IngestedRecord.import_job_id == import_job_id)
+        count_stmt = count_stmt.where(IngestedRecord.import_job_id == import_job_id)
+    if search and search.strip():
+        pat = f"%{search.strip()}%"
+        cond = (
+            IngestedRecord.external_id.ilike(pat)
+            | IngestedRecord.category.ilike(pat)
+            | IngestedRecord.description.ilike(pat)
+        )
+        stmt = stmt.where(cond)
+        count_stmt = count_stmt.where(cond)
+
+    order_col = IngestedRecord.occurred_at.asc() if sort_dir == "asc" else IngestedRecord.occurred_at.desc()
+    total = int(db.scalar(count_stmt) or 0)
+    rows = db.scalars(stmt.order_by(order_col).offset(offset).limit(limit)).all()
     return {
+        "total": total,
+        "offset": offset,
+        "limit": limit,
         "items": [
             {
                 "id": str(r.id),
@@ -554,7 +637,8 @@ def list_ingested_records(
                 "record_type": r.record_type,
                 "external_id": r.external_id,
                 "occurred_at": r.occurred_at.isoformat(),
-                "amount": str(r.amount),
+                "amount": float(r.amount) if r.amount is not None else None,
+                "primary_measure": (r.normalized_payload or {}).get("_primary_measure"),
                 "currency": r.currency,
                 "category": r.category,
                 "description": r.description,
@@ -562,7 +646,7 @@ def list_ingested_records(
                 "normalized_payload": r.normalized_payload or {},
             }
             for r in rows
-        ]
+        ],
     }
 
 

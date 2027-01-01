@@ -43,16 +43,24 @@ export default function DataIngestionPage() {
     columns: SchemaCol[]
   } | null>(null)
   const [recordTypeFilter, setRecordTypeFilter] = useState<string>('')
+  const [recordSearch, setRecordSearch] = useState<string>('')
+  const [recordSortDir, setRecordSortDir] = useState<'desc' | 'asc'>('desc')
+  const [recordPage, setRecordPage] = useState<number>(0)
+  const [visibleCols, setVisibleCols] = useState<string[]>([])
+  const PAGE_SIZE = 10
 
   const connectorsQ = useQuery({ queryKey: ['ingestion-connectors'], queryFn: () => api.get<{ items: any[] }>('/ingestion/connectors') })
   const sourcesQ = useQuery({ queryKey: ['ingestion-sources'], queryFn: () => api.get<{ items: any[] }>('/ingestion/sources') })
   const jobsQ = useQuery({ queryKey: ['ingestion-jobs'], queryFn: () => api.get<{ items: any[] }>('/ingestion/jobs') })
   const recordsQ = useQuery({
-    queryKey: ['ingestion-records', recordTypeFilter],
+    queryKey: ['ingestion-records', recordTypeFilter, recordSearch, recordSortDir, recordPage],
     queryFn: () =>
-      api.get<{ items: any[] }>('/ingestion/records', {
-        limit: 25,
+      api.get<{ total: number; items: any[] }>('/ingestion/records', {
+        limit: PAGE_SIZE,
+        offset: recordPage * PAGE_SIZE,
+        sort_dir: recordSortDir,
         ...(recordTypeFilter ? { record_type: recordTypeFilter } : {}),
+        ...(recordSearch.trim() ? { search: recordSearch.trim() } : {}),
       }),
   })
 
@@ -152,24 +160,27 @@ export default function DataIngestionPage() {
   const sources = sourcesQ.data?.items ?? []
   const jobs = jobsQ.data?.items ?? []
   const records = recordsQ.data?.items ?? []
+  const totalRecords = recordsQ.data?.total ?? records.length
 
   const availableRecordTypes = Array.from(new Set(records.map((r) => String(r.record_type || '')).filter(Boolean)))
   const FINANCIAL_TYPES = new Set(['REVENUE', 'EXPENSE', 'TRANSACTION', 'INVOICE', 'PAYMENT'])
-  const payloadKeys = Array.from(
+  const allPayloadKeys = Array.from(
     new Set(
-      records
-        .slice(0, 10)
-        .flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {}))
-        .filter((k) => !['record_type', 'source', 'raw_row'].includes(k))
+      records.flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {})).filter(
+        (k) => !['record_type', 'dataset_domain', 'source', 'raw_row', '_primary_measure', 'occurred_at', 'category', 'description', 'currency', 'amount'].includes(k)
+      )
     )
-  ).slice(0, 4)
+  )
+  const preferredOrder = ['order_id', 'order_date', 'customer_id', 'product', 'region', 'quantity', 'gross_sales', 'net_order_value', 'gross_profit', 'order_status']
+  const sortedPayloadKeys = [
+    ...preferredOrder.filter((k) => allPayloadKeys.includes(k)),
+    ...allPayloadKeys.filter((k) => !preferredOrder.includes(k)),
+  ]
+  const payloadKeys = (visibleCols.length > 0 ? sortedPayloadKeys.filter((k) => visibleCols.includes(k)) : sortedPayloadKeys).slice(0, 6)
   const useAdaptivePayloadColumns =
     payloadKeys.length > 0 &&
-    records.some(
-      (r) =>
-        !FINANCIAL_TYPES.has(String(r.record_type || '').toUpperCase()) ||
-        (Number(r.amount) === 0 && Object.keys((r.normalized_payload as Record<string, unknown>) || {}).length > 0)
-    )
+    (records.some((r) => !FINANCIAL_TYPES.has(String(r.record_type || '').toUpperCase())) ||
+      records.some((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {}).some((k) => !['record_type', 'dataset_domain', 'currency', 'occurred_at', 'category', 'description', 'amount'].includes(k))))
 
   return (
     <div className="space-y-5">
@@ -473,12 +484,26 @@ export default function DataIngestionPage() {
 
         <div className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Latest Ingested Records</h2>
-            <div className="flex items-center gap-2">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">
+              Latest Ingested Records <span className="text-xs font-normal text-[#718096]">({totalRecords})</span>
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                value={recordSearch}
+                onChange={(e) => {
+                  setRecordSearch(e.target.value)
+                  setRecordPage(0)
+                }}
+                placeholder="Search ID, category..."
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none w-36"
+              />
               {(availableRecordTypes.length > 0 || recordTypeFilter) && (
                 <select
                   value={recordTypeFilter}
-                  onChange={(e) => setRecordTypeFilter(e.target.value)}
+                  onChange={(e) => {
+                    setRecordTypeFilter(e.target.value)
+                    setRecordPage(0)
+                  }}
                   className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none"
                 >
                   <option value="">All Types</option>
@@ -487,6 +512,13 @@ export default function DataIngestionPage() {
                   ))}
                 </select>
               )}
+              <button
+                type="button"
+                onClick={() => setRecordSortDir((d) => (d === 'desc' ? 'asc' : 'desc'))}
+                className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px]"
+              >
+                Sort: {recordSortDir === 'desc' ? 'Newest' : 'Oldest'}
+              </button>
               {records.length > 0 && (
                 <button
                   type="button"
@@ -505,6 +537,31 @@ export default function DataIngestionPage() {
               )}
             </div>
           </div>
+          {sortedPayloadKeys.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1 text-[10px]">
+              <span className="text-[#718096] mr-1">Columns:</span>
+              {sortedPayloadKeys.slice(0, 12).map((k) => {
+                const active = visibleCols.length === 0 ? payloadKeys.includes(k) : visibleCols.includes(k)
+                return (
+                  <button
+                    key={k}
+                    type="button"
+                    onClick={() => {
+                      const base = visibleCols.length === 0 ? payloadKeys : visibleCols
+                      setVisibleCols(base.includes(k) ? base.filter((x) => x !== k) : [...base, k])
+                    }}
+                    className={`rounded px-1.5 py-0.5 border ${
+                      active
+                        ? 'border-[#0095D4]/40 bg-[#0095D4]/10 text-[#0095D4]'
+                        : 'border-[#E7ECF2] dark:border-white/10 text-[#718096]'
+                    }`}
+                  >
+                    {k}
+                  </button>
+                )
+              })}
+            </div>
+          )}
           <DataTable
             columns={
               useAdaptivePayloadColumns
@@ -520,7 +577,7 @@ export default function DataIngestionPage() {
                     { key: 'actions', label: '', align: 'right' as const },
                   ]
             }
-            rows={records.slice(0, 10).map((r) => {
+            rows={records.map((r) => {
               const payload = (r.normalized_payload as Record<string, unknown>) || {}
               const deleteBtn = (
                 <button
@@ -547,12 +604,41 @@ export default function DataIngestionPage() {
               return {
                 category: <span className="font-medium">{r.category || r.description || '—'}</span>,
                 type: <span className="font-mono text-[10px]">{r.record_type}</span>,
-                amount: <span className="font-semibold tabular-nums">{money(Number(r.amount) || 0, r.currency)}</span>,
+                amount: (
+                  <span className="font-semibold tabular-nums">
+                    {r.amount !== null && r.amount !== undefined ? money(Number(r.amount), r.currency) : 'Unmapped'}
+                  </span>
+                ),
                 actions: deleteBtn,
               }
             })}
             emptyTitle="No ingested records yet"
           />
+          {totalRecords > PAGE_SIZE && (
+            <div className="flex items-center justify-between text-[11px] text-[#718096]">
+              <span>
+                Showing {recordPage * PAGE_SIZE + 1}–{Math.min((recordPage + 1) * PAGE_SIZE, totalRecords)} of {totalRecords}
+              </span>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={recordPage === 0}
+                  onClick={() => setRecordPage((p) => Math.max(0, p - 1))}
+                  className="rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-0.5 disabled:opacity-40"
+                >
+                  Prev
+                </button>
+                <button
+                  type="button"
+                  disabled={(recordPage + 1) * PAGE_SIZE >= totalRecords}
+                  onClick={() => setRecordPage((p) => p + 1)}
+                  className="rounded border border-[#E7ECF2] dark:border-white/10 px-2 py-0.5 disabled:opacity-40"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
     </div>

@@ -172,3 +172,77 @@ def test_customer_and_employee_datasets_without_financial_fields():
     depts = {r["department"]: r["avg_salary"] for r in emp_q["rows"]}
     assert depts["Engineering"] == 195000.0
     assert depts["Sales"] == 120000.0
+
+
+def test_2000_row_sales_ingestion_classification_and_amount_integrity():
+    import uuid
+    from decimal import Decimal
+    from app.services.ingestion_engine import _prepare_universal_rows
+
+    rows_2000 = [
+        {
+            "order_id": f"AQV-{i:05d}",
+            "order_date": "01/01/2026",
+            "customer_id": f"CUST-{(i % 200) + 1:04d}",
+            "customer_segment": "SME",
+            "region": "Mombasa" if i % 2 == 0 else "Nairobi",
+            "product": "Notebook Paper",
+            "category": "Stationery",
+            "quantity": 2,
+            "unit_price_kes": "650",
+            "discount_pct": "5%",
+            "gross_sales": "1,300",
+            "discount_kes": "65",
+            "net_order_value": "1,235",
+            "recognized_revenue": "0" if i % 5 == 0 else "1,235",
+            "unit_cost_kes": "400",
+            "total_cost_kes": "800",
+            "gross_profit": "0" if i % 5 == 0 else "435",
+            "sales_channel": "Direct",
+            "payment_method": "M-Pesa",
+            "order_status": "Cancelled" if i % 5 == 0 else "Completed",
+        }
+        for i in range(1, 2001)
+    ]
+
+    biz_id = uuid.uuid4()
+    # 1. Without primary_measure: amount must be None (never 0), rec_type must be ORDER even if default was CUSTOMER
+    prepared, dup_cnt, err_cnt, errors = _prepare_universal_rows(
+        business_id=biz_id,
+        raw_rows=rows_2000,
+        mapping={},
+        schema_config={"gross_sales": {"type": "currency"}, "discount_pct": {"type": "percentage"}},
+        existing_fps=set(),
+        default_currency="KES",
+        default_record_type="CUSTOMER",
+        dataset_domain="Sales and Commercial",
+        primary_measure=None,
+    )
+    assert err_cnt == 0, errors
+    assert dup_cnt == 0
+    assert len(prepared) == 2000
+    first = prepared[0]
+    assert first["rec_type"] == "ORDER"
+    assert first["external_id"] == "AQV-00001"
+    assert first["amount"] is None
+    assert "amount" not in first["normalized_payload"]
+    assert first["normalized_payload"]["customer_id"] == "CUST-0002"
+    assert first["normalized_payload"]["gross_sales"] == "1300.0000"
+    assert first["normalized_payload"]["discount_pct"] == "5.0000"
+
+    # 2. With explicit primary_measure='net_order_value': amount equals 1235.0000
+    prepared_m, _, err_m, _ = _prepare_universal_rows(
+        business_id=biz_id,
+        raw_rows=rows_2000[:10],
+        mapping={},
+        schema_config={},
+        existing_fps=set(),
+        default_currency="KES",
+        default_record_type="CUSTOMER",
+        dataset_domain="Sales and Commercial",
+        primary_measure="net_order_value",
+    )
+    assert err_m == 0
+    assert prepared_m[0]["amount"] == Decimal("1235.0000")
+    assert prepared_m[0]["normalized_payload"]["_primary_measure"] == "net_order_value"
+
