@@ -13,6 +13,7 @@ from app.api.deps import TenantContext, require
 from app.core.db import get_db
 from app.models import DataSource, ImportJob, IngestedRecord
 from app.services.audit import audit
+from app.services.data_sync import emit_sync_event
 from app.services.ingestion_engine import (
     ConnectorError,
     ai_analyze_and_clean_schema,
@@ -539,6 +540,15 @@ async def upload_file_import(
         "dataset_profiled": bool(created_dataset_id),
         "dataset_ready_for_analysis": bool(created_dataset_id and job.valid_rows > 0),
     }
+    emit_sync_event(
+        db,
+        business_id=ctx.business_id,
+        user_id=ctx.user.id,
+        event_type="dataset.ingestion.completed" if job.status == "COMPLETED" else "dataset.ingestion.failed",
+        dataset_id=uuid.UUID(created_dataset_id) if created_dataset_id else None,
+        details={"filename": filename, "valid_rows": job.valid_rows, "record_type": actual_rt},
+        commit=True,
+    )
     if created_dataset_id:
         out["dataset_id"] = created_dataset_id
     return out
@@ -582,7 +592,7 @@ def reprocess_job_endpoint(
     job = db.scalar(select(ImportJob).where(ImportJob.id == job_id, ImportJob.business_id == ctx.business_id))
     if not job:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Import job not found")
-    return reprocess_import_job(
+    res = reprocess_import_job(
         db,
         job=job,
         user_id=ctx.user.id,
@@ -590,6 +600,15 @@ def reprocess_job_endpoint(
         default_record_type=default_record_type,
         dataset_domain=dataset_domain,
     )
+    emit_sync_event(
+        db,
+        business_id=ctx.business_id,
+        user_id=ctx.user.id,
+        event_type="dataset.updated",
+        details={"job_id": str(job_id), "reprocessed": res.get("reprocessed", 0)},
+        commit=True,
+    )
+    return res
 
 
 @router.get("/records")

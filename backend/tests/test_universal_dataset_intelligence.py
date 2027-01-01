@@ -246,3 +246,60 @@ def test_2000_row_sales_ingestion_classification_and_amount_integrity():
     assert prepared_m[0]["amount"] == Decimal("1235.0000")
     assert prepared_m[0]["normalized_payload"]["_primary_measure"] == "net_order_value"
 
+
+def test_governed_financial_extraction_respects_order_status():
+    from datetime import datetime, timezone
+    import uuid
+    from app.models.ingestion import IngestedRecord
+    from app.services.data_sync import extract_record_financials
+
+    completed = IngestedRecord(
+        business_id=uuid.uuid4(),
+        import_job_id=uuid.uuid4(),
+        record_type="ORDER",
+        fingerprint="fp-1",
+        occurred_at=datetime.now(timezone.utc),
+        amount=None,
+        currency="KES",
+        category="Stationery",
+        description="Notebook Paper",
+        normalized_payload={
+            "gross_sales": "1300",
+            "net_order_value": "1235",
+            "recognized_revenue": "1235",
+            "gross_profit": "435",
+            "order_status": "Completed",
+            "sales_channel": "Direct",
+            "region": "Mombasa",
+            "customer_id": "CUST-0199",
+        },
+    )
+    cancelled = IngestedRecord(
+        business_id=completed.business_id,
+        import_job_id=completed.import_job_id,
+        record_type="ORDER",
+        fingerprint="fp-2",
+        occurred_at=datetime.now(timezone.utc),
+        amount=None,
+        currency="KES",
+        category="Stationery",
+        description="Notebook Paper",
+        normalized_payload={
+            "gross_sales": "1300",
+            "net_order_value": "1235",
+            "recognized_revenue": "1235",
+            "gross_profit": "0",
+            "order_status": "Cancelled",
+        },
+    )
+
+    f1 = extract_record_financials(completed)
+    f2 = extract_record_financials(cancelled)
+    assert float(f1["revenue"]) == 1235.0
+    assert float(f2["revenue"]) == 0.0
+    assert f2["is_excluded"] is True
+    assert f1["channel"] == "Direct"
+    assert f1["region"] == "Mombasa"
+    assert f1["customer_id"] == "CUST-0199"
+
+

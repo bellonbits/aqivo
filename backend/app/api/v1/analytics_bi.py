@@ -76,6 +76,7 @@ class WidgetIn(BaseModel):
     measure: str = "amount_usd"
 
 
+from app.services.data_sync import emit_sync_event, extract_record_financials, get_sync_status
 from app.services.dataset_intelligence import (
     analyze_dataset_with_ai,
     compute_dataset_statistics,
@@ -756,27 +757,66 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
             )
         ).all()
     )
+    # Auto-discover target dataset if specified or if tenant has active datasets
+    target_ds = None
+    if body.dataset_id:
+        target_ds = db.scalar(
+            select(BiDataset).where(
+                BiDataset.id == body.dataset_id,
+                BiDataset.business_id == ctx.business_id,
+                BiDataset.is_archived.is_(False),
+            )
+        )
+    else:
+        target_ds = db.scalar(
+            select(BiDataset)
+            .where(BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False))
+            .order_by(desc(BiDataset.updated_at))
+            .limit(1)
+        )
+
     records = list(
         db.scalars(
             select(IngestedRecord).where(
                 IngestedRecord.business_id == ctx.business_id,
                 IngestedRecord.validation_status == "VALID",
-            ).limit(2000)
+                *(
+                    [IngestedRecord.record_type == target_ds.record_type_filter]
+                    if target_ds and target_ds.record_type_filter
+                    else []
+                ),
+            ).limit(3000)
         ).all()
     )
-    rev = sum(float(r.amount or 0) for r in records if r.record_type in ("REVENUE", "SALE", "ORDER"))
-    exp = sum(float(r.amount or 0) for r in records if r.record_type == "EXPENSE")
+
+    rev = 0.0
+    exp = 0.0
+    by_cat: dict[str, dict[str, float]] = defaultdict(lambda: {"revenue": 0.0, "expenses": 0.0})
+    for r in records:
+        fin = extract_record_financials(r)
+        r_amt = float(fin["revenue"])
+        e_amt = float(fin["expense"])
+        rev += r_amt
+        exp += e_amt
+        cat = fin["category"] or "General"
+        by_cat[cat]["revenue"] = round(by_cat[cat]["revenue"] + r_amt, 2)
+        by_cat[cat]["expenses"] = round(by_cat[cat]["expenses"] + e_amt, 2)
+
+    rev = round(rev, 2)
+    exp = round(exp, 2)
     profit = round(rev - exp, 2)
     margin = round((profit / rev) * 100, 2) if rev > 0 else 0.0
 
-    by_cat: dict[str, dict[str, float]] = defaultdict(lambda: {"revenue": 0.0, "expenses": 0.0})
-    for r in records:
-        cat = r.category or "General"
-        amt = float(r.amount or 0)
-        if r.record_type in ("REVENUE", "SALE", "ORDER"):
-            by_cat[cat]["revenue"] = round(by_cat[cat]["revenue"] + amt, 2)
-        elif r.record_type == "EXPENSE":
-            by_cat[cat]["expenses"] = round(by_cat[cat]["expenses"] + amt, 2)
+    # Also run schema-aware dataset intelligence query when a dataset is discovered
+    ds_ai: dict[str, Any] | None = None
+    if target_ds and records:
+        raw_dicts = [extract_row_dict(r) for r in records]
+        intel = infer_dataset_schema_and_profile(
+            raw_dicts,
+            dataset_name=target_ds.name,
+            record_type_filter=target_ds.record_type_filter,
+        )
+        ds_ai = analyze_dataset_with_ai(raw_dicts, intel, body.question)
 
     chart_rows = [
         {"category": k, "revenue": v["revenue"], "expenses": v["expenses"]}
@@ -805,7 +845,14 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
 
     return {
         "question": body.question,
-        "factual_observation": f"Computed across {len(records)} verified tenant records: Revenue = ${rev:,.2f}, Expenses = ${exp:,.2f}, Net = ${profit:,.2f} (Margin {margin}%).",
+        "factual_observation": (
+            ds_ai["answer"]
+            if ds_ai and (rev == 0 or any(k in body.question.lower() for k in ("region", "product", "channel", "segment", "trend", "dataset", "compare", "analyse", "analyze")))
+            else f"Computed across {len(records)} verified tenant records: Recognized Revenue = {rev:,.2f}, Expenses = {exp:,.2f}, Net = {profit:,.2f} (Margin {margin}%)."
+        ),
+        "dataset_context": {"id": str(target_ds.id), "name": target_ds.name, "version": target_ds.version} if target_ds else None,
+        "dataset_query_result": ds_ai["query_result"] if ds_ai else None,
+        "cited_fields": ds_ai["cited_fields"] if ds_ai else [],
         "governed_metrics_used": matched_metrics or [m.metric_key for m in metrics[:3]],
         "executed_sql": executed_sql,
         "chart_rows": chart_rows,
@@ -1006,19 +1053,26 @@ def get_executive_overview(
         curr_recs = records
         prev_recs = []
 
-    def _agg(rows: list[IngestedRecord]) -> tuple[Decimal, Decimal]:
+    def _agg(rows: list[IngestedRecord]) -> tuple[Decimal, Decimal, Decimal, Decimal, Decimal]:
         rev = Decimal("0")
         exp = Decimal("0")
+        gross = Decimal("0")
+        net_ord = Decimal("0")
+        g_profit = Decimal("0")
         for r in rows:
-            amt = Decimal(str(r.amount or 0))
-            if r.record_type in ("SALE", "ORDER", "REVENUE"):
-                rev += amt
-            elif r.record_type == "EXPENSE":
-                exp += amt
-        return rev, exp
+            fin = extract_record_financials(r)
+            rev += fin["revenue"]
+            exp += fin["expense"]
+            if not fin["is_excluded"] and fin["gross_sales"] is not None:
+                gross += fin["gross_sales"]
+            if not fin["is_excluded"] and fin["net_order_value"] is not None:
+                net_ord += fin["net_order_value"]
+            if not fin["is_excluded"] and fin["gross_profit"] is not None:
+                g_profit += fin["gross_profit"]
+        return rev, exp, gross, net_ord, g_profit
 
-    curr_rev, curr_exp = _agg(curr_recs)
-    prev_rev, prev_exp = _agg(prev_recs)
+    curr_rev, curr_exp, curr_gross, curr_net_ord, curr_g_profit = _agg(curr_recs)
+    prev_rev, prev_exp, _, _, _ = _agg(prev_recs)
     curr_net = curr_rev - curr_exp
     prev_net = prev_rev - prev_exp
     margin_pct = float((curr_net / curr_rev) * Decimal("100")) if curr_rev > 0 else 0.0
@@ -1040,17 +1094,36 @@ def get_executive_overview(
             "sparkline": spark,
         }
 
-    # Daily series & sparklines
+    # Daily series & sparklines + Commercial dimensions
     daily: dict[str, dict[str, Decimal]] = defaultdict(lambda: {"rev": Decimal("0"), "exp": Decimal("0")})
     cat_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    prod_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    reg_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    chan_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    seg_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    customer_ids: set[str] = set()
+    order_count = 0
+
     for r in curr_recs:
         day_key = r.occurred_at.strftime("%Y-%m-%d") if r.occurred_at else "Unknown"
-        amt = Decimal(str(r.amount or 0))
-        if r.record_type in ("SALE", "ORDER", "REVENUE"):
-            daily[day_key]["rev"] += amt
-            cat_totals[r.category or "General"] += amt
-        elif r.record_type == "EXPENSE":
-            daily[day_key]["exp"] += amt
+        fin = extract_record_financials(r)
+        if fin["revenue"] > 0 or fin["record_type"] in ("ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"):
+            daily[day_key]["rev"] += fin["revenue"]
+            if not fin["is_excluded"]:
+                cat_totals[fin["category"] or "General"] += fin["revenue"]
+                order_count += 1
+                if fin["product"]:
+                    prod_totals[fin["product"]] += fin["revenue"]
+                if fin["region"]:
+                    reg_totals[fin["region"]] += fin["revenue"]
+                if fin["channel"]:
+                    chan_totals[fin["channel"]] += fin["revenue"]
+                if fin["segment"]:
+                    seg_totals[fin["segment"]] += fin["revenue"]
+                if fin["customer_id"]:
+                    customer_ids.add(fin["customer_id"])
+        if fin["expense"] > 0:
+            daily[day_key]["exp"] += fin["expense"]
 
     sorted_days = sorted(daily.keys())
     series = [
@@ -1190,15 +1263,28 @@ def get_executive_overview(
             "failed_jobs_count": failed_jobs,
         },
         "kpis": {
-            "total_revenue": _kpi_block("Total Revenue", float(curr_rev), float(prev_rev), "CURRENCY", "Sum of SALE, ORDER, and REVENUE records in period.", rev_spark),
+            "total_revenue": _kpi_block("Recognized Revenue", float(curr_rev), float(prev_rev), "CURRENCY", "Sum of recognized revenue (excluding cancelled/returned and pending orders).", rev_spark),
+            "gross_sales": _kpi_block("Gross Sales", float(curr_gross) if curr_gross > 0 else float(curr_rev), 0.0, "CURRENCY", "Gross sales before discounts across active orders.", []),
+            "net_order_value": _kpi_block("Net Order Value", float(curr_net_ord) if curr_net_ord > 0 else float(curr_rev), 0.0, "CURRENCY", "Order value after discounts across active orders.", []),
+            "gross_profit": _kpi_block("Gross Profit", float(curr_g_profit), 0.0, "CURRENCY", "Gross profit across active orders.", []),
             "total_expenses": _kpi_block("Total Expenses", float(curr_exp), float(prev_exp), "CURRENCY", "Sum of EXPENSE records in period.", exp_spark),
             "net_profit": _kpi_block("Net Operating Surplus", float(curr_net), float(prev_net), "CURRENCY", "Period revenue minus period expenses.", net_spark),
             "operating_margin": _kpi_block("Operating Margin", margin_pct, prev_margin_pct, "PCT", "Net operating surplus divided by total revenue.", []),
             "outstanding_receivables": _kpi_block("Outstanding Receivables", float(receivables), float(receivables), "CURRENCY", "Unpaid balance on RECEIVABLE AR/AP items.", []),
             "outstanding_payables": _kpi_block("Outstanding Payables", float(payables), float(payables), "CURRENCY", "Unpaid balance on PAYABLE AR/AP items.", []),
         },
+        "commercial": {
+            "total_orders": order_count,
+            "total_customers": len(customer_ids),
+            "avg_order_value": round(float(curr_rev) / order_count, 2) if order_count > 0 else 0.0,
+            "top_products": [{"name": k, "amount": float(round(v, 2))} for k, v in sorted(prod_totals.items(), key=lambda x: -x[1])[:6]],
+            "by_region": [{"name": k, "amount": float(round(v, 2))} for k, v in sorted(reg_totals.items(), key=lambda x: -x[1])[:6]],
+            "by_channel": [{"name": k, "amount": float(round(v, 2))} for k, v in sorted(chan_totals.items(), key=lambda x: -x[1])[:6]],
+            "by_segment": [{"name": k, "amount": float(round(v, 2))} for k, v in sorted(seg_totals.items(), key=lambda x: -x[1])[:6]],
+        },
         "counts": {
             "records": len(curr_recs),
+            "historical_records_total": len(records),
             "datasets": datasets_count,
             "dashboards": dashboards_count,
             "sources": len(sources),
@@ -1212,6 +1298,14 @@ def get_executive_overview(
         },
         "intelligence_feed": feed,
     }
+
+
+@router.get("/synchronisation")
+def get_synchronisation_status(
+    ctx: TenantContext = Depends(require("org:read")),
+    db: Session = Depends(get_db),
+):
+    return get_sync_status(db, ctx.business_id)
 
 
 class AdvancedAnalyzeIn(BaseModel):

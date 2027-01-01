@@ -58,7 +58,7 @@ const PREFS_KEY = 'aqivo_exec_overview_prefs_v1'
 export default function AnalyticsOverview() {
   const { me } = useAuth()
   const { business } = useBusiness()
-  const [dateRange, setDateRange] = useState<'7D' | '30D' | '90D' | 'YTD' | 'ALL'>('30D')
+  const [dateRange, setDateRange] = useState<'7D' | '30D' | '90D' | 'YTD' | 'ALL'>('ALL')
   const [compareMode, setCompareMode] = useState<'prev' | 'none'>('prev')
   const [customOpen, setCustomOpen] = useState(false)
   const [sections, setSections] = useState<typeof DEFAULT_SECTIONS>(() => {
@@ -150,6 +150,17 @@ export default function AnalyticsOverview() {
   }, [records, dateRange])
 
   const metrics = useMemo(() => {
+    if (exec?.kpis) {
+      const r = Number(exec.kpis.total_revenue?.current ?? 0)
+      const e = Number(exec.kpis.total_expenses?.current ?? 0)
+      const n = Number(exec.kpis.net_profit?.current ?? r - e)
+      const c = (exec.series || []).map((pt: any) => ({
+        month: String(pt.date || '').slice(0, 7),
+        revenue: Number(pt.revenue || 0),
+        expense: Number(pt.expenses || 0),
+      }))
+      return { revenue: r, expenses: e, net: n, chart: c }
+    }
     let revenue = 0
     let expenses = 0
     const byMonth = new Map<string, { month: string; revenue: number; expense: number }>()
@@ -178,7 +189,7 @@ export default function AnalyticsOverview() {
       .map(([, v]) => v)
 
     return { revenue, expenses, net, chart }
-  }, [dateFilteredRecords])
+  }, [exec, dateFilteredRecords])
 
   const filteredRows = useMemo(() => {
     return dateFilteredRecords

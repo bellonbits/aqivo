@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowUpTrayIcon, CheckBadgeIcon, PlayIcon, SparklesIcon } from '@heroicons/react/24/outline'
 import { api } from '@/lib/api'
+import { invalidateDatasetDependentQueries } from '@/lib/syncInvalidation'
 import { useToast } from '@/hooks/useToast'
 import { DataTable, StatusIndicator } from '@/components/analytics/AnalyticsUI'
 
@@ -319,10 +320,7 @@ export function UniversalImportCard() {
         setAiAnalysis(null)
         setValidationResult(null)
       }
-      void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
-      void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
-      void qc.invalidateQueries({ queryKey: ['data-jobs'] })
-      void qc.invalidateQueries({ queryKey: ['analytics-bi-datasets'] })
+      invalidateDatasetDependentQueries(qc)
     },
     onError: (e: Error) => toast.err(e.message),
   })

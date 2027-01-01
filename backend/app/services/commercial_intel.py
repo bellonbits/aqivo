@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.commerce import Order
 from app.models.ingestion import IngestedRecord
 from app.models.org_intel import Branch, Department
+from app.services.data_sync import extract_record_financials
 
 
 def compute_sales_intelligence(
@@ -30,7 +31,7 @@ def compute_sales_intelligence(
     rec_q = select(IngestedRecord).where(
         IngestedRecord.business_id == business_id,
         IngestedRecord.validation_status == "VALID",
-        IngestedRecord.record_type.in_(["REVENUE", "INVOICE", "TRANSACTION"]),
+        IngestedRecord.record_type.in_(["ORDER", "SALE", "SALES", "REVENUE", "INVOICE", "TRANSACTION"]),
         IngestedRecord.occurred_at >= prev_cutoff,
     )
     if branch_id:
@@ -55,24 +56,47 @@ def compute_sales_intelligence(
 
     current_total = Decimal("0")
     previous_total = Decimal("0")
+    gross_sales_total = Decimal("0")
+    net_order_total = Decimal("0")
+    gross_profit_total = Decimal("0")
     by_category: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     by_channel: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     by_branch: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_region: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_product: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
+    by_segment: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     monthly: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
     tx_count = 0
 
     for r in records:
+        fin = extract_record_financials(r)
+        amt = fin["revenue"]
         if r.occurred_at >= cutoff:
-            current_total += r.amount
+            if fin["is_excluded"]:
+                continue
+            current_total += amt
+            if fin["gross_sales"] is not None:
+                gross_sales_total += fin["gross_sales"]
+            if fin["net_order_value"] is not None:
+                net_order_total += fin["net_order_value"]
+            if fin["gross_profit"] is not None:
+                gross_profit_total += fin["gross_profit"]
             tx_count += 1
-            by_category[r.category or "General"] += r.amount
-            channel = str((r.normalized_payload or {}).get("channel") or "Ingested Data")
-            by_channel[channel] += r.amount
+            by_category[fin["category"] or "General"] += amt
+            channel = fin["channel"] or "Ingested Data"
+            by_channel[channel] += amt
+            if fin["region"]:
+                by_region[fin["region"]] += amt
+            if fin["product"]:
+                by_product[fin["product"]] += amt
+            if fin["segment"]:
+                by_segment[fin["segment"]] += amt
             b_name = branches.get(r.branch_id, "Unassigned") if r.branch_id else "Headquarters"
-            by_branch[b_name] += r.amount
-            monthly[r.occurred_at.strftime("%Y-%m")] += r.amount
+            by_branch[b_name] += amt
+            monthly[r.occurred_at.strftime("%Y-%m")] += amt
         else:
-            previous_total += r.amount
+            if not fin["is_excluded"]:
+                previous_total += amt
 
     for o in orders:
         amt = Decimal(str(o.total or 0))
@@ -96,6 +120,10 @@ def compute_sales_intelligence(
     return {
         "window_days": days,
         "total_sales": float(current_total),
+        "gross_sales": float(gross_sales_total) if gross_sales_total > 0 else float(current_total),
+        "net_order_value": float(net_order_total) if net_order_total > 0 else float(current_total),
+        "recognized_revenue": float(current_total),
+        "gross_profit": float(gross_profit_total),
         "previous_period_sales": float(previous_total),
         "growth_pct": growth_pct,
         "transaction_count": tx_count,
@@ -107,6 +135,18 @@ def compute_sales_intelligence(
         "by_channel": [
             {"channel": k, "amount": float(v)}
             for k, v in sorted(by_channel.items(), key=lambda x: -x[1])
+        ],
+        "by_region": [
+            {"region": k, "amount": float(v)}
+            for k, v in sorted(by_region.items(), key=lambda x: -x[1])
+        ],
+        "by_product": [
+            {"product": k, "amount": float(v)}
+            for k, v in sorted(by_product.items(), key=lambda x: -x[1])[:10]
+        ],
+        "by_segment": [
+            {"segment": k, "amount": float(v)}
+            for k, v in sorted(by_segment.items(), key=lambda x: -x[1])
         ],
         "by_branch": [
             {"branch": k, "amount": float(v)}
