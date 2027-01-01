@@ -192,6 +192,17 @@ def refresh_dataset_profile(dataset_id: uuid.UUID, ctx: TenantContext = Depends(
     return {"id": str(ds.id), "row_count": ds.row_count, "quality_score": float(ds.quality_score), "profile": ds.profile_json}
 
 
+@router.delete("/datasets/{dataset_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_dataset(dataset_id: uuid.UUID, ctx: TenantContext = Depends(require("finance:write")), db: Session = Depends(get_db)):
+    ds = db.scalar(select(BiDataset).where(BiDataset.id == dataset_id, BiDataset.business_id == ctx.business_id, BiDataset.is_archived.is_(False)))
+    if not ds:
+        raise HTTPException(status_code=404, detail="Dataset not found")
+    ds.is_archived = True
+    audit(db, "analytics.dataset.delete", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="bi_dataset", resource_id=ds.id)
+    db.commit()
+    return None
+
+
 @router.get("/datasets/{dataset_id}/preview")
 def preview_dataset(
     dataset_id: uuid.UUID,

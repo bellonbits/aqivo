@@ -20,9 +20,15 @@ export const dataApi = {
     ),
   deleteSource: (sourceId: string) => api.del(`/ingestion/sources/${sourceId}`),
   listJobs: () => api.get<{ items: IngestionJobItem[] }>('/ingestion/jobs'),
+  deleteJob: (jobId: string, deleteRecords = true) =>
+    api.del(`/ingestion/jobs/${jobId}?delete_records=${deleteRecords ? 'true' : 'false'}`),
+  deleteRecord: (recordId: string) => api.del(`/ingestion/records/${recordId}`),
+  clearRecords: (recordType?: string) =>
+    api.del(`/ingestion/records${recordType ? `?record_type=${encodeURIComponent(recordType)}` : ''}`),
   listDatasets: () => api.get<{ items: BiDatasetItem[] }>('/analytics-bi/datasets'),
   createDataset: (payload: { name: string; description: string; record_type_filter: string | null }) =>
     api.post<BiDatasetItem>('/analytics-bi/datasets', payload),
+  deleteDataset: (datasetId: string) => api.del(`/analytics-bi/datasets/${datasetId}`),
   previewDataset: (datasetId: string, limit = 50) =>
     api.get<DatasetPreviewData>(`/analytics-bi/datasets/${datasetId}/preview`, { limit }),
   profileDataset: (datasetId: string) =>

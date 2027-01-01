@@ -163,6 +163,15 @@ export default function DataManagementPage() {
     onError: (e: Error) => toast.err(e.message),
   })
 
+  const deleteDsMut = useMutation({
+    mutationFn: (id: string) => dataApi.deleteDataset(id),
+    onSuccess: () => {
+      toast.ok('Dataset removed')
+      void qc.invalidateQueries({ queryKey: ['analytics-bi-datasets'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
   const profileDsMut = useMutation({
     mutationFn: (id: string) => dataApi.profileDataset(id),
     onSuccess: () => {
@@ -474,8 +483,21 @@ export default function DataManagementPage() {
                   <button type="button" onClick={() => navigate(`/analytics-suite/data/datasets/${d.id}/preview`)} className="text-[#0095D4] hover:underline inline-flex items-center gap-1">
                     <Eye className="size-3.5" /> Preview
                   </button>
-                  <button type="button" onClick={() => refreshDsMut.mutate(d.id)} className="text-[#718096] hover:text-[#172033]">
+                  <button type="button" onClick={() => refreshDsMut.mutate(d.id)} title="Refresh dataset" className="text-[#718096] hover:text-[#172033]">
                     <RefreshCw className="size-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    title="Delete dataset"
+                    disabled={deleteDsMut.isPending}
+                    onClick={() => {
+                      if (window.confirm(`Delete dataset "${d.name}"?`)) {
+                        deleteDsMut.mutate(d.id)
+                      }
+                    }}
+                    className="text-rose-500 hover:text-rose-600 disabled:opacity-40"
+                  >
+                    <Trash2 className="size-3.5" />
                   </button>
                 </div>
               ),

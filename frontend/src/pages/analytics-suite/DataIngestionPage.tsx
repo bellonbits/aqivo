@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { type ReactNode, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   CircleStackIcon,
@@ -42,11 +42,19 @@ export default function DataIngestionPage() {
     title: string
     columns: SchemaCol[]
   } | null>(null)
+  const [recordTypeFilter, setRecordTypeFilter] = useState<string>('')
 
   const connectorsQ = useQuery({ queryKey: ['ingestion-connectors'], queryFn: () => api.get<{ items: any[] }>('/ingestion/connectors') })
   const sourcesQ = useQuery({ queryKey: ['ingestion-sources'], queryFn: () => api.get<{ items: any[] }>('/ingestion/sources') })
   const jobsQ = useQuery({ queryKey: ['ingestion-jobs'], queryFn: () => api.get<{ items: any[] }>('/ingestion/jobs') })
-  const recordsQ = useQuery({ queryKey: ['ingestion-records'], queryFn: () => api.get<{ items: any[] }>('/ingestion/records', { limit: 25 }) })
+  const recordsQ = useQuery({
+    queryKey: ['ingestion-records', recordTypeFilter],
+    queryFn: () =>
+      api.get<{ items: any[] }>('/ingestion/records', {
+        limit: 25,
+        ...(recordTypeFilter ? { record_type: recordTypeFilter } : {}),
+      }),
+  })
 
   const createSrcMut = useMutation({
     mutationFn: () => {
@@ -110,10 +118,58 @@ export default function DataIngestionPage() {
     onError: (e: Error) => toast.err(e.message),
   })
 
+  const deleteJobMut = useMutation({
+    mutationFn: (id: string) => api.del<{ deleted_records: number }>(`/ingestion/jobs/${id}?delete_records=true`),
+    onSuccess: (res) => {
+      toast.ok(`Removed import job${res?.deleted_records ? ` and ${res.deleted_records} records` : ''}`)
+      void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
+      void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
+      void qc.invalidateQueries({ queryKey: ['data-jobs'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const deleteRecordMut = useMutation({
+    mutationFn: (id: string) => api.del(`/ingestion/records/${id}`),
+    onSuccess: () => {
+      toast.ok('Record deleted')
+      void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const clearRecordsMut = useMutation({
+    mutationFn: (recType: string) =>
+      api.del<{ deleted: number }>(`/ingestion/records${recType ? `?record_type=${encodeURIComponent(recType)}` : ''}`),
+    onSuccess: (res) => {
+      toast.ok(`Cleared ${res?.deleted ?? 0} ingested record(s)`)
+      void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
   const connectors = connectorsQ.data?.items ?? []
   const sources = sourcesQ.data?.items ?? []
   const jobs = jobsQ.data?.items ?? []
   const records = recordsQ.data?.items ?? []
+
+  const availableRecordTypes = Array.from(new Set(records.map((r) => String(r.record_type || '')).filter(Boolean)))
+  const FINANCIAL_TYPES = new Set(['REVENUE', 'EXPENSE', 'TRANSACTION', 'INVOICE', 'PAYMENT'])
+  const payloadKeys = Array.from(
+    new Set(
+      records
+        .slice(0, 10)
+        .flatMap((r) => Object.keys((r.normalized_payload as Record<string, unknown>) || {}))
+        .filter((k) => !['record_type', 'source', 'raw_row'].includes(k))
+    )
+  ).slice(0, 4)
+  const useAdaptivePayloadColumns =
+    payloadKeys.length > 0 &&
+    records.some(
+      (r) =>
+        !FINANCIAL_TYPES.has(String(r.record_type || '').toUpperCase()) ||
+        (Number(r.amount) === 0 && Object.keys((r.normalized_payload as Record<string, unknown>) || {}).length > 0)
+    )
 
   return (
     <div className="space-y-5">
@@ -372,6 +428,7 @@ export default function DataIngestionPage() {
               { key: 'job', label: 'Source / File' },
               { key: 'counts', label: 'Valid / Dup / Err', align: 'right' },
               { key: 'status', label: 'Status', align: 'right' },
+              { key: 'actions', label: '', align: 'right' },
             ]}
             rows={jobs.slice(0, 10).map((j) => ({
               job: (
@@ -391,24 +448,109 @@ export default function DataIngestionPage() {
                   label={j.status}
                 />
               ),
+              actions: (
+                <button
+                  type="button"
+                  title="Delete job & its records"
+                  disabled={deleteJobMut.isPending}
+                  onClick={() => {
+                    if (
+                      j.valid_rows === 0 ||
+                      window.confirm(`Delete import job "${j.filename || j.connector_type}" and its ${j.valid_rows} ingested records?`)
+                    ) {
+                      deleteJobMut.mutate(j.id)
+                    }
+                  }}
+                  className="text-[#718096] hover:text-rose-600 disabled:opacity-40"
+                >
+                  <TrashIcon className="size-3.5" />
+                </button>
+              ),
             }))}
             emptyTitle="No import jobs yet"
           />
         </div>
 
         <div className="space-y-2.5">
-          <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Latest Ingested Records</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-[#172033] dark:text-white">Latest Ingested Records</h2>
+            <div className="flex items-center gap-2">
+              {(availableRecordTypes.length > 0 || recordTypeFilter) && (
+                <select
+                  value={recordTypeFilter}
+                  onChange={(e) => setRecordTypeFilter(e.target.value)}
+                  className="rounded-md border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] px-2 py-1 text-[11px] outline-none"
+                >
+                  <option value="">All Types</option>
+                  {availableRecordTypes.map((t) => (
+                    <option key={t} value={t}>{t}</option>
+                  ))}
+                </select>
+              )}
+              {records.length > 0 && (
+                <button
+                  type="button"
+                  disabled={clearRecordsMut.isPending}
+                  onClick={() => {
+                    const label = recordTypeFilter ? `${recordTypeFilter} records` : 'ALL ingested records'
+                    if (window.confirm(`Delete ${label}? This cannot be undone.`)) {
+                      clearRecordsMut.mutate(recordTypeFilter)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 rounded-md border border-rose-200 dark:border-rose-500/30 bg-rose-50 dark:bg-rose-500/10 px-2 py-1 text-[11px] font-medium text-rose-600 dark:text-rose-300 hover:bg-rose-100 disabled:opacity-50"
+                >
+                  <TrashIcon className="size-3" />
+                  Clear{recordTypeFilter ? ` ${recordTypeFilter}` : ''}
+                </button>
+              )}
+            </div>
+          </div>
           <DataTable
-            columns={[
-              { key: 'category', label: 'Category' },
-              { key: 'type', label: 'Type' },
-              { key: 'amount', label: 'Amount', align: 'right' },
-            ]}
-            rows={records.slice(0, 10).map((r) => ({
-              category: <span className="font-medium">{r.category || r.description || '—'}</span>,
-              type: <span className="font-mono text-[10px]">{r.record_type}</span>,
-              amount: <span className="font-semibold tabular-nums">{money(Number(r.amount) || 0, r.currency)}</span>,
-            }))}
+            columns={
+              useAdaptivePayloadColumns
+                ? [
+                    ...payloadKeys.map((k) => ({ key: k, label: k.replace(/_/g, ' ') })),
+                    { key: 'type', label: 'Type' },
+                    { key: 'actions', label: '', align: 'right' as const },
+                  ]
+                : [
+                    { key: 'category', label: 'Category' },
+                    { key: 'type', label: 'Type' },
+                    { key: 'amount', label: 'Amount', align: 'right' as const },
+                    { key: 'actions', label: '', align: 'right' as const },
+                  ]
+            }
+            rows={records.slice(0, 10).map((r) => {
+              const payload = (r.normalized_payload as Record<string, unknown>) || {}
+              const deleteBtn = (
+                <button
+                  type="button"
+                  title="Delete record"
+                  disabled={deleteRecordMut.isPending}
+                  onClick={() => deleteRecordMut.mutate(r.id)}
+                  className="text-[#718096] hover:text-rose-600 disabled:opacity-40"
+                >
+                  <TrashIcon className="size-3.5" />
+                </button>
+              )
+              if (useAdaptivePayloadColumns) {
+                const row: Record<string, ReactNode> = {
+                  type: <span className="font-mono text-[10px]">{r.record_type}</span>,
+                  actions: deleteBtn,
+                }
+                for (const k of payloadKeys) {
+                  const val = payload[k]
+                  row[k] = <span className="text-xs truncate max-w-[140px] inline-block">{val !== undefined && val !== null && val !== '' ? String(val) : '—'}</span>
+                }
+                return row
+              }
+              return {
+                category: <span className="font-medium">{r.category || r.description || '—'}</span>,
+                type: <span className="font-mono text-[10px]">{r.record_type}</span>,
+                amount: <span className="font-semibold tabular-nums">{money(Number(r.amount) || 0, r.currency)}</span>,
+                actions: deleteBtn,
+              }
+            })}
             emptyTitle="No ingested records yet"
           />
         </div>

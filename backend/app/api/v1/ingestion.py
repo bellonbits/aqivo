@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from pydantic import BaseModel, Field
-from sqlalchemy import desc, select
+from sqlalchemy import delete, desc, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import TenantContext, require
@@ -538,7 +538,105 @@ def list_ingested_records(
                 "category": r.category,
                 "description": r.description,
                 "validation_status": r.validation_status,
+                "normalized_payload": r.normalized_payload or {},
             }
             for r in rows
         ]
     }
+
+
+@router.delete("/jobs/{job_id}")
+def delete_import_job(
+    job_id: uuid.UUID,
+    delete_records: bool = Query(default=True),
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    job = db.scalar(select(ImportJob).where(ImportJob.id == job_id, ImportJob.business_id == ctx.business_id))
+    if not job:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Import job not found")
+
+    deleted_records = 0
+    if delete_records:
+        res = db.execute(
+            delete(IngestedRecord).where(
+                IngestedRecord.import_job_id == job_id,
+                IngestedRecord.business_id == ctx.business_id,
+            )
+        )
+        deleted_records = int(res.rowcount or 0)
+    else:
+        has_records = db.scalar(
+            select(IngestedRecord.id).where(
+                IngestedRecord.import_job_id == job_id,
+                IngestedRecord.business_id == ctx.business_id,
+            ).limit(1)
+        )
+        if has_records:
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "Import job still has ingested records; pass delete_records=true to remove both.",
+            )
+
+    db.delete(job)
+    audit(
+        db,
+        "ingestion.job.delete",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="import_job",
+        resource_id=job_id,
+        metadata={"deleted_records": deleted_records, "filename": job.filename},
+    )
+    db.commit()
+    return {"deleted_job_id": str(job_id), "deleted_records": deleted_records}
+
+
+@router.delete("/records/{record_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_ingested_record(
+    record_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    rec = db.scalar(
+        select(IngestedRecord).where(IngestedRecord.id == record_id, IngestedRecord.business_id == ctx.business_id)
+    )
+    if not rec:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Ingested record not found")
+    db.delete(rec)
+    audit(
+        db,
+        "ingestion.record.delete",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="ingested_record",
+        resource_id=record_id,
+    )
+    db.commit()
+    return None
+
+
+@router.delete("/records")
+def clear_ingested_records(
+    record_type: str | None = Query(default=None),
+    import_job_id: uuid.UUID | None = Query(default=None),
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    stmt = delete(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id)
+    if record_type:
+        stmt = stmt.where(IngestedRecord.record_type == record_type.upper())
+    if import_job_id:
+        stmt = stmt.where(IngestedRecord.import_job_id == import_job_id)
+    res = db.execute(stmt)
+    deleted_count = int(res.rowcount or 0)
+    audit(
+        db,
+        "ingestion.records.clear",
+        user_id=ctx.user.id,
+        business_id=ctx.business_id,
+        resource_type="ingested_record",
+        metadata={"deleted": deleted_count, "record_type": record_type, "import_job_id": str(import_job_id) if import_job_id else None},
+    )
+    db.commit()
+    return {"deleted": deleted_count}
