@@ -231,7 +231,9 @@ for _c in (CsvConnector(), ExcelConnector(), RestApiConnector(), PostgresConnect
 def _parse_decimal(raw: Any) -> Decimal:
     if raw is None or str(raw).strip() == "":
         raise ValueError("Missing amount")
-    cleaned = str(raw).replace(",", "").strip()
+    cleaned = re.sub(r"[^\d.\-]", "", str(raw).replace(",", "").strip())
+    if not cleaned or cleaned in {"-", "."}:
+        raise ValueError(f"Invalid monetary amount: {raw!r}")
     try:
         return Decimal(cleaned).quantize(Decimal("0.0001"))
     except InvalidOperation as exc:
@@ -244,7 +246,7 @@ def _parse_datetime(raw: Any) -> datetime:
     s = str(raw or "").strip()
     if not s:
         return datetime.now(timezone.utc)
-    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%d/%m/%Y", "%m/%d/%Y"):
+    for fmt in ("%Y-%m-%d", "%Y-%m-%d %H:%M:%S", "%Y/%m/%d", "%d/%m/%Y", "%m/%d/%Y", "%d-%m-%Y", "%Y-%m"):
         try:
             return datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
         except ValueError:
@@ -311,31 +313,86 @@ def run_ingestion_pipeline(
     err_count = 0
     errors: list[dict[str, Any]] = []
 
+    def _norm_key(k: str) -> str:
+        return re.sub(r"[^a-z0-9]", "", k.lower())
+
     def field(row: dict[str, Any], target: str, *fallbacks: str) -> Any:
         mapped_col = mapping.get(target)
         if mapped_col and mapped_col in row:
             return row[mapped_col]
+        norm_row = {_norm_key(rk): rv for rk, rv in row.items()}
         for key in (target, *fallbacks):
             if key in row:
                 return row[key]
-            # case-insensitive lookup
-            for rk, rv in row.items():
-                if rk.lower() == key.lower():
-                    return rv
+            nk = _norm_key(key)
+            if nk in norm_row:
+                return norm_row[nk]
         return None
+
+    record_type_aliases = {
+        "SALE": "REVENUE",
+        "SALES": "REVENUE",
+        "ORDER": "REVENUE",
+        "INCOME": "REVENUE",
+        "CREDIT": "REVENUE",
+        "COST": "EXPENSE",
+        "SPEND": "EXPENSE",
+        "PURCHASE": "EXPENSE",
+        "DEBIT": "EXPENSE",
+        "BILL": "EXPENSE",
+        "TX": "TRANSACTION",
+        "TXN": "TRANSACTION",
+        "PAYMENT": "TRANSACTION",
+    }
 
     for idx, row in enumerate(raw_rows, start=1):
         try:
-            rec_type = str(field(row, "record_type", "type", "kind") or default_record_type).strip().upper()
+            raw_rec_type = str(field(row, "record_type", "type", "kind") or default_record_type).strip().upper()
+            rec_type = record_type_aliases.get(raw_rec_type, raw_rec_type)
             if rec_type not in VALID_RECORD_TYPES:
-                raise ValueError(f"Unsupported record_type {rec_type!r}")
-            amount = _parse_decimal(field(row, "amount", "total", "value", "price"))
+                rec_type = default_record_type if default_record_type in VALID_RECORD_TYPES else "REVENUE"
+            amount = _parse_decimal(
+                field(
+                    row,
+                    "amount",
+                    "total",
+                    "value",
+                    "price",
+                    "revenue",
+                    "sales",
+                    "total_amount",
+                    "net_amount",
+                    "gross_amount",
+                    "amount_usd",
+                    "amount_kes",
+                    "subtotal",
+                    "grand_total",
+                    "cost",
+                    "spend",
+                    "expense",
+                    "balance",
+                )
+            )
             currency = str(field(row, "currency", "curr") or default_currency).strip().upper()[:8]
-            occurred_at = _parse_datetime(field(row, "occurred_at", "date", "timestamp", "created_at"))
-            ext_id_raw = field(row, "external_id", "id", "reference", "ref")
+            occurred_at = _parse_datetime(
+                field(
+                    row,
+                    "occurred_at",
+                    "date",
+                    "timestamp",
+                    "created_at",
+                    "order_date",
+                    "transaction_date",
+                    "invoice_date",
+                    "tx_date",
+                    "period",
+                    "month",
+                )
+            )
+            ext_id_raw = field(row, "external_id", "id", "reference", "ref", "order_id", "invoice_number")
             external_id = str(ext_id_raw).strip() if ext_id_raw is not None and str(ext_id_raw).strip() else None
-            category = str(field(row, "category", "account", "dept") or "General").strip()[:80]
-            description = str(field(row, "description", "memo", "note", "title") or "").strip()[:255]
+            category = str(field(row, "category", "account", "dept", "department", "product", "product_name", "item", "segment", "channel") or "General").strip()[:80]
+            description = str(field(row, "description", "memo", "note", "notes", "title", "name", "customer", "customer_name", "sku") or "").strip()[:255]
 
             fp = _compute_fingerprint(business_id, rec_type, external_id, occurred_at, amount, currency, description)
             if fp in existing_fps:

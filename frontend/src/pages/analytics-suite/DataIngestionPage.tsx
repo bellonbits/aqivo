@@ -71,14 +71,26 @@ export default function DataIngestionPage() {
       const fd = new FormData()
       fd.append('file', file)
       fd.append('default_record_type', recordType)
-      return api.upload<{ valid_rows: number; duplicate_rows: number; error_rows: number }>('/ingestion/upload', fd)
+      return api.upload<{
+        status: string
+        valid_rows: number
+        duplicate_rows: number
+        error_rows: number
+        error_summary?: Array<{ row: number; error: string }>
+      }>('/ingestion/upload', fd)
     },
     onSuccess: (res) => {
-      toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
+      if (res.status === 'FAILED' || (res.valid_rows === 0 && res.error_rows > 0)) {
+        const firstErr = res.error_summary?.[0]?.error || 'No valid rows could be parsed'
+        toast.err(`CSV import failed (${res.error_rows} errors): ${firstErr}`)
+      } else {
+        toast.ok(`Imported ${res.valid_rows} records (${res.duplicate_rows} duplicates skipped, ${res.error_rows} errors)`)
+      }
       setFile(null)
       setFileSchema(null)
       void qc.invalidateQueries({ queryKey: ['ingestion-jobs'] })
       void qc.invalidateQueries({ queryKey: ['ingestion-records'] })
+      void qc.invalidateQueries({ queryKey: ['data-jobs'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
