@@ -188,10 +188,16 @@ export default function AiAnalystPage() {
         query_trace: sem.query_trace,
         executed_sql: sem.executed_sql || sqlToRun,
         latency_ms: sem.latency_ms ?? sqlData?.duration_ms ?? elapsed,
-        chart_rows: (sqlData?.rows || []).map((r) => ({
-          label: String(r.label || 'Other'),
-          value: Number(r.value) || 0,
-        })),
+        chart_rows:
+          Array.isArray(sem.chart_rows) && sem.chart_rows.length > 0
+            ? sem.chart_rows.map((r: any) => ({
+                label: String(r.category || r.label || 'Other'),
+                value: Number(r.revenue || r.expenses || r.value || 0),
+              }))
+            : (sqlData?.rows || []).map((r) => ({
+                label: String(r.label || 'Other'),
+                value: Number(r.value) || 0,
+              })),
         feedback: null,
         error: semanticRes.status === 'rejected' && analystRes.status === 'rejected' ? 'Backend AI endpoints failed' : null,
       }
@@ -461,8 +467,18 @@ export default function AiAnalystPage() {
                           <BarChart data={turn.chart_rows.slice(0, 8)}>
                             <CartesianGrid strokeDasharray="3 3" stroke="rgba(148,163,184,0.2)" vertical={false} />
                             <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#718096' }} />
-                            <YAxis tick={{ fontSize: 10, fill: '#718096' }} />
-                            <Tooltip />
+                            <YAxis
+                              width={56}
+                              tick={{ fontSize: 10, fill: '#718096' }}
+                              tickFormatter={(v: number) =>
+                                Math.abs(v) >= 1_000_000
+                                  ? `${(v / 1_000_000).toFixed(1)}M`
+                                  : Math.abs(v) >= 1_000
+                                    ? `${(v / 1_000).toFixed(0)}K`
+                                    : String(v)
+                              }
+                            />
+                            <Tooltip formatter={(v: any) => Number(v).toLocaleString()} />
                             <Bar dataKey="value" name="Amount" fill="#00BFFF" radius={[4, 4, 0, 0]} />
                           </BarChart>
                         </ResponsiveContainer>
