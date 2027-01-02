@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.models.finance_intel import ReceivablePayable
 from app.models.ingestion import IngestedRecord
@@ -502,11 +502,13 @@ def compute_forecast(
     records = list(
         db.scalars(
             select(IngestedRecord)
+            .options(load_only(IngestedRecord.occurred_at, IngestedRecord.record_type, IngestedRecord.amount))
             .where(
                 IngestedRecord.business_id == business_id,
                 IngestedRecord.validation_status == "VALID",
             )
             .order_by(IngestedRecord.occurred_at)
+            .limit(5000)
         ).all()
     )
 
@@ -583,9 +585,15 @@ def compute_forecast(
     }
 
 
-def compute_risk_alerts(db: Session, business_id: uuid.UUID) -> list[dict[str, Any]]:
-    stmts = compute_financial_statements(db, business_id)
-    exp = compute_expense_intelligence(db, business_id, days=180)
+def compute_risk_alerts(
+    db: Session,
+    business_id: uuid.UUID,
+    *,
+    stmts: dict[str, Any] | None = None,
+    exp: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    stmts = stmts or compute_financial_statements(db, business_id)
+    exp = exp or compute_expense_intelligence(db, business_id, days=180)
     today = date.today()
 
     alerts: list[dict[str, Any]] = []

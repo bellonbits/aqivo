@@ -28,7 +28,7 @@ def answer_financial_question(
         if all_exp["total_expenses"] > 0:
             expenses = all_exp
     forecast = compute_forecast(db, business_id, horizon_months=6, scenario="base")
-    risks = compute_risk_alerts(db, business_id)
+    risks = compute_risk_alerts(db, business_id, stmts=stmts, exp=expenses)
 
     pnl = stmts["profit_and_loss"]
     cf = stmts["cash_flow"]
