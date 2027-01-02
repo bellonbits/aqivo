@@ -11,7 +11,10 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import TenantContext, require
 from app.core.db import get_db
-from app.models import DataSource, ImportJob, IngestedRecord
+import re
+from decimal import Decimal
+from app.models import BiDataset, DataQualityIssue, DataQualityRule, DataSource, ImportJob, IngestedRecord
+from app.services.dataset_intelligence import _try_parse_number, extract_row_dict
 from app.services.audit import audit
 from app.services.data_sync import emit_sync_event
 from app.services.ingestion_engine import (
@@ -800,3 +803,313 @@ def clear_ingested_records(
     )
     db.commit()
     return {"deleted": deleted_count}
+
+
+# ── Custom Quality Rules & Issue Workflow ────────────────────────────────────
+
+class QualityRuleIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    name: str = Field(min_length=2, max_length=140)
+    column_name: str = Field(min_length=1, max_length=100)
+    rule_type: str = Field(pattern="^(NOT_NULL|NUMERIC_RANGE|REGEX|ALLOWED_VALUES|UNIQUE)$")
+    params: dict[str, Any] = Field(default_factory=dict)
+    severity: str = Field(default="MEDIUM", pattern="^(HIGH|MEDIUM|LOW)$")
+
+
+class QualityRulePatchIn(BaseModel):
+    is_active: bool | None = None
+    severity: str | None = Field(default=None, pattern="^(HIGH|MEDIUM|LOW)$")
+    params: dict[str, Any] | None = None
+
+
+class QualityIssueIn(BaseModel):
+    dataset_id: uuid.UUID | None = None
+    title: str = Field(min_length=2, max_length=180)
+    column_name: str = Field(min_length=1, max_length=100)
+    severity: str = Field(default="MEDIUM", pattern="^(HIGH|MEDIUM|LOW)$")
+    affected_rows: int = Field(default=0, ge=0)
+    assignee_email: str | None = Field(default=None, max_length=180)
+
+
+class QualityIssuePatchIn(BaseModel):
+    status: str | None = Field(default=None, pattern="^(OPEN|IN_PROGRESS|RESOLVED|DISMISSED)$")
+    assignee_email: str | None = Field(default=None, max_length=180)
+    resolution_note: str | None = None
+    severity: str | None = Field(default=None, pattern="^(HIGH|MEDIUM|LOW)$")
+
+
+def _serialize_rule(r: DataQualityRule) -> dict[str, Any]:
+    return {
+        "id": str(r.id),
+        "dataset_id": str(r.dataset_id) if r.dataset_id else None,
+        "name": r.name,
+        "column_name": r.column_name,
+        "rule_type": r.rule_type,
+        "params": r.params_json or {},
+        "severity": r.severity,
+        "is_active": r.is_active,
+        "last_evaluated_at": r.last_evaluated_at.isoformat() if r.last_evaluated_at else None,
+        "last_pass_rate": float(r.last_pass_rate) if r.last_pass_rate is not None else None,
+        "last_violation_count": r.last_violation_count,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+    }
+
+
+def _serialize_issue(i: DataQualityIssue) -> dict[str, Any]:
+    return {
+        "id": str(i.id),
+        "rule_id": str(i.rule_id) if i.rule_id else None,
+        "dataset_id": str(i.dataset_id) if i.dataset_id else None,
+        "title": i.title,
+        "column_name": i.column_name,
+        "severity": i.severity,
+        "status": i.status,
+        "affected_rows": i.affected_rows,
+        "sample_values": i.sample_values or [],
+        "assignee_email": i.assignee_email,
+        "resolution_note": i.resolution_note,
+        "resolved_at": i.resolved_at.isoformat() if i.resolved_at else None,
+        "created_at": i.created_at.isoformat() if i.created_at else None,
+    }
+
+
+@router.get("/quality/rules")
+def list_quality_rules(
+    dataset_id: uuid.UUID | None = None,
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(DataQualityRule).where(DataQualityRule.business_id == ctx.business_id)
+    if dataset_id:
+        stmt = stmt.where(DataQualityRule.dataset_id == dataset_id)
+    rows = db.scalars(stmt.order_by(desc(DataQualityRule.created_at))).all()
+    return {"items": [_serialize_rule(r) for r in rows]}
+
+
+@router.post("/quality/rules", status_code=status.HTTP_201_CREATED)
+def create_quality_rule(
+    body: QualityRuleIn,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    rule = DataQualityRule(
+        business_id=ctx.business_id,
+        dataset_id=body.dataset_id,
+        name=body.name.strip(),
+        column_name=body.column_name.strip(),
+        rule_type=body.rule_type,
+        params_json=body.params,
+        severity=body.severity,
+    )
+    db.add(rule)
+    db.flush()
+    audit(db, "ingestion.quality_rule.create", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="data_quality_rule", resource_id=rule.id)
+    db.commit()
+    return _serialize_rule(rule)
+
+
+@router.patch("/quality/rules/{rule_id}")
+def update_quality_rule(
+    rule_id: uuid.UUID,
+    body: QualityRulePatchIn,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    rule = db.scalar(select(DataQualityRule).where(DataQualityRule.id == rule_id, DataQualityRule.business_id == ctx.business_id))
+    if not rule:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quality rule not found")
+    if body.is_active is not None:
+        rule.is_active = body.is_active
+    if body.severity is not None:
+        rule.severity = body.severity
+    if body.params is not None:
+        rule.params_json = body.params
+    db.commit()
+    return _serialize_rule(rule)
+
+
+@router.delete("/quality/rules/{rule_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_quality_rule(
+    rule_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    rule = db.scalar(select(DataQualityRule).where(DataQualityRule.id == rule_id, DataQualityRule.business_id == ctx.business_id))
+    if not rule:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quality rule not found")
+    db.delete(rule)
+    db.commit()
+    return None
+
+
+@router.post("/quality/rules/{rule_id}/evaluate")
+def evaluate_quality_rule(
+    rule_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    rule = db.scalar(select(DataQualityRule).where(DataQualityRule.id == rule_id, DataQualityRule.business_id == ctx.business_id))
+    if not rule:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quality rule not found")
+
+    stmt = select(IngestedRecord).where(IngestedRecord.business_id == ctx.business_id, IngestedRecord.validation_status == "VALID")
+    if rule.dataset_id:
+        ds = db.scalar(select(BiDataset).where(BiDataset.id == rule.dataset_id, BiDataset.business_id == ctx.business_id))
+        if ds and ds.record_type_filter:
+            stmt = stmt.where(IngestedRecord.record_type == ds.record_type_filter)
+    records = list(db.scalars(stmt.limit(5000)).all())
+    raw_dicts = [extract_row_dict(r) for r in records]
+    total = len(raw_dicts)
+    col = rule.column_name
+    params = rule.params_json or {}
+    violations: list[Any] = []
+
+    if rule.rule_type == "NOT_NULL":
+        for d in raw_dicts:
+            v = d.get(col)
+            if v is None or str(v).strip() == "":
+                violations.append("(null)")
+    elif rule.rule_type == "NUMERIC_RANGE":
+        mn = params.get("min")
+        mx = params.get("max")
+        for d in raw_dicts:
+            num = _try_parse_number(d.get(col))
+            if num is None or (mn is not None and num < float(mn)) or (mx is not None and num > float(mx)):
+                violations.append(d.get(col))
+    elif rule.rule_type == "REGEX":
+        pat = str(params.get("pattern") or ".*")
+        try:
+            rx = re.compile(pat)
+        except re.error as exc:
+            raise HTTPException(status.HTTP_400_BAD_REQUEST, f"Invalid regex pattern: {exc}")
+        for d in raw_dicts:
+            s = "" if d.get(col) is None else str(d.get(col))
+            if not rx.search(s):
+                violations.append(s)
+    elif rule.rule_type == "ALLOWED_VALUES":
+        allowed = {str(x).strip() for x in (params.get("allowed_values") or []) if str(x).strip()}
+        for d in raw_dicts:
+            s = "" if d.get(col) is None else str(d.get(col)).strip()
+            if s not in allowed:
+                violations.append(s)
+    elif rule.rule_type == "UNIQUE":
+        seen: set[str] = set()
+        for d in raw_dicts:
+            s = "" if d.get(col) is None else str(d.get(col)).strip()
+            if s in seen:
+                violations.append(s)
+            else:
+                seen.add(s)
+
+    v_count = len(violations)
+    pass_rate = round(((total - v_count) / total) * 100.0, 2) if total > 0 else 100.0
+    rule.last_evaluated_at = datetime.now(timezone.utc)
+    rule.last_pass_rate = Decimal(str(pass_rate))
+    rule.last_violation_count = v_count
+
+    issue_obj: DataQualityIssue | None = None
+    if v_count > 0:
+        existing_issue = db.scalar(
+            select(DataQualityIssue).where(
+                DataQualityIssue.business_id == ctx.business_id,
+                DataQualityIssue.rule_id == rule.id,
+                DataQualityIssue.status.in_(["OPEN", "IN_PROGRESS"]),
+            )
+        )
+        if existing_issue:
+            existing_issue.affected_rows = v_count
+            existing_issue.sample_values = [str(x) for x in violations[:10]]
+            issue_obj = existing_issue
+        else:
+            issue_obj = DataQualityIssue(
+                business_id=ctx.business_id,
+                rule_id=rule.id,
+                dataset_id=rule.dataset_id,
+                title=f"Rule '{rule.name}' failed on {col}",
+                column_name=col,
+                severity=rule.severity,
+                status="OPEN",
+                affected_rows=v_count,
+                sample_values=[str(x) for x in violations[:10]],
+            )
+            db.add(issue_obj)
+
+    db.commit()
+    return {
+        "rule": _serialize_rule(rule),
+        "evaluated_rows": total,
+        "violation_count": v_count,
+        "pass_rate": pass_rate,
+        "issue": _serialize_issue(issue_obj) if issue_obj else None,
+    }
+
+
+@router.get("/quality/issues")
+def list_quality_issues(
+    status_filter: str | None = Query(default=None, alias="status"),
+    ctx: TenantContext = Depends(require("ingestion:read")),
+    db: Session = Depends(get_db),
+):
+    stmt = select(DataQualityIssue).where(DataQualityIssue.business_id == ctx.business_id)
+    if status_filter:
+        stmt = stmt.where(DataQualityIssue.status == status_filter.upper())
+    rows = db.scalars(stmt.order_by(desc(DataQualityIssue.created_at))).all()
+    return {"items": [_serialize_issue(i) for i in rows]}
+
+
+@router.post("/quality/issues", status_code=status.HTTP_201_CREATED)
+def create_quality_issue(
+    body: QualityIssueIn,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    issue = DataQualityIssue(
+        business_id=ctx.business_id,
+        dataset_id=body.dataset_id,
+        title=body.title.strip(),
+        column_name=body.column_name.strip(),
+        severity=body.severity,
+        status="OPEN",
+        affected_rows=body.affected_rows,
+        assignee_email=body.assignee_email,
+    )
+    db.add(issue)
+    db.commit()
+    return _serialize_issue(issue)
+
+
+@router.patch("/quality/issues/{issue_id}")
+def update_quality_issue(
+    issue_id: uuid.UUID,
+    body: QualityIssuePatchIn,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    issue = db.scalar(select(DataQualityIssue).where(DataQualityIssue.id == issue_id, DataQualityIssue.business_id == ctx.business_id))
+    if not issue:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quality issue not found")
+    if body.status is not None:
+        issue.status = body.status
+        issue.resolved_at = datetime.now(timezone.utc) if body.status in ("RESOLVED", "DISMISSED") else None
+    if body.assignee_email is not None:
+        issue.assignee_email = body.assignee_email or None
+    if body.resolution_note is not None:
+        issue.resolution_note = body.resolution_note
+    if body.severity is not None:
+        issue.severity = body.severity
+    db.commit()
+    return _serialize_issue(issue)
+
+
+@router.delete("/quality/issues/{issue_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_quality_issue(
+    issue_id: uuid.UUID,
+    ctx: TenantContext = Depends(require("ingestion:write")),
+    db: Session = Depends(get_db),
+):
+    issue = db.scalar(select(DataQualityIssue).where(DataQualityIssue.id == issue_id, DataQualityIssue.business_id == ctx.business_id))
+    if not issue:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Quality issue not found")
+    db.delete(issue)
+    db.commit()
+    return None

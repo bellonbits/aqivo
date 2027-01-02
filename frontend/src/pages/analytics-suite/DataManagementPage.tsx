@@ -17,6 +17,7 @@ import {
   Trash2,
   Wrench,
 } from 'lucide-react'
+import { api } from '@/lib/api'
 import { useToast } from '@/hooks/useToast'
 import { fmtDate } from '@/lib/format'
 import DataIngestionPage from './DataIngestionPage'
@@ -31,7 +32,6 @@ import {
 } from '@/components/analytics/AnalyticsUI'
 import type { DataTab } from '@/features/data/types'
 import { dataApi } from '@/features/data/services/dataApi'
-import { DataUnavailableNotice } from '@/features/data/components/DataUnavailableNotice'
 
 const DATA_NAV: Array<{ id: DataTab; label: string; path: string }> = [
   { id: 'overview', label: 'Overview', path: '/analytics-suite/data/overview' },
@@ -218,6 +218,95 @@ export default function DataManagementPage() {
       toast.ok('Data source deleted')
       void qc.invalidateQueries({ queryKey: ['data-sources'] })
       navigate('/analytics-suite/data/sources')
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const [ruleForm, setRuleForm] = useState({
+    name: '',
+    column_name: '',
+    rule_type: 'NOT_NULL' as 'NOT_NULL' | 'NUMERIC_RANGE' | 'REGEX' | 'ALLOWED_VALUES' | 'UNIQUE',
+    severity: 'MEDIUM' as 'HIGH' | 'MEDIUM' | 'LOW',
+    min: '',
+    max: '',
+    pattern: '',
+    allowed_values: '',
+  })
+
+  const qualityRulesQ = useQuery({
+    queryKey: ['ingestion-quality-rules'],
+    queryFn: () => api.get<{ items: any[] }>('/ingestion/quality/rules'),
+    enabled: tab === 'quality' || tab === 'quality-rules' || tab === 'quality-issues',
+  })
+
+  const qualityIssuesQ = useQuery({
+    queryKey: ['ingestion-quality-issues'],
+    queryFn: () => api.get<{ items: any[] }>('/ingestion/quality/issues'),
+    enabled: tab === 'quality' || tab === 'quality-rules' || tab === 'quality-issues',
+  })
+
+  const createRuleMut = useMutation({
+    mutationFn: () => {
+      const params: Record<string, any> = {}
+      if (ruleForm.rule_type === 'NUMERIC_RANGE') {
+        if (ruleForm.min !== '') params.min = Number(ruleForm.min)
+        if (ruleForm.max !== '') params.max = Number(ruleForm.max)
+      } else if (ruleForm.rule_type === 'REGEX') {
+        params.pattern = ruleForm.pattern
+      } else if (ruleForm.rule_type === 'ALLOWED_VALUES') {
+        params.allowed_values = ruleForm.allowed_values.split(',').map((s) => s.trim()).filter(Boolean)
+      }
+      return api.post('/ingestion/quality/rules', {
+        dataset_id: effectiveDatasetId || null,
+        name: ruleForm.name.trim(),
+        column_name: ruleForm.column_name.trim(),
+        rule_type: ruleForm.rule_type,
+        severity: ruleForm.severity,
+        params,
+      })
+    },
+    onSuccess: () => {
+      toast.ok('Quality rule created')
+      setRuleForm({ name: '', column_name: '', rule_type: 'NOT_NULL', severity: 'MEDIUM', min: '', max: '', pattern: '', allowed_values: '' })
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-rules'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const evaluateRuleMut = useMutation({
+    mutationFn: (id: string) => api.post<any>(`/ingestion/quality/rules/${id}/evaluate`, {}),
+    onSuccess: (res) => {
+      toast.ok(`Evaluated: ${res.pass_rate}% pass (${res.violation_count} violations)`)
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-rules'] })
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-issues'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const deleteRuleMut = useMutation({
+    mutationFn: (id: string) => api.del(`/ingestion/quality/rules/${id}`),
+    onSuccess: () => {
+      toast.ok('Quality rule deleted')
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-rules'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const updateIssueMut = useMutation({
+    mutationFn: (payload: { id: string; body: Record<string, any> }) =>
+      api.patch(`/ingestion/quality/issues/${payload.id}`, payload.body),
+    onSuccess: () => {
+      toast.ok('Issue updated')
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-issues'] })
+    },
+    onError: (e: Error) => toast.err(e.message),
+  })
+
+  const deleteIssueMut = useMutation({
+    mutationFn: (id: string) => api.del(`/ingestion/quality/issues/${id}`),
+    onSuccess: () => {
+      toast.ok('Issue removed')
+      void qc.invalidateQueries({ queryKey: ['ingestion-quality-issues'] })
     },
     onError: (e: Error) => toast.err(e.message),
   })
@@ -744,14 +833,205 @@ export default function DataManagementPage() {
               <MetricCard label="Completeness" value={`${previewQ.data.quality.completeness_pct}%`} />
               <MetricCard label="Validity" value={`${previewQ.data.quality.validity_pct}%`} comparison={`${previewQ.data.quality.invalid_rows} invalid rows`} status={previewQ.data.quality.invalid_rows > 0 ? 'negative' : 'positive'} />
               <MetricCard label="Uniqueness" value={`${previewQ.data.quality.uniqueness_pct}%`} comparison={`${previewQ.data.quality.duplicate_rows} duplicates`} />
-              <MetricCard label="Overall Quality Score" value={`${previewQ.data.dataset.quality_score}%`} />
+              <MetricCard label="Overall Quality Score" value={`${previewQ.data.dataset.quality_score}%`} comparison={`${(qualityRulesQ.data?.items || []).length} rules · ${(qualityIssuesQ.data?.items || []).filter((i: any) => i.status === 'OPEN').length} open issues`} />
             </div>
           )}
-          <DataUnavailableNotice
-            title="Custom Quality Rules & Issue Workflow"
-            description="Dataset completeness, validity, and uniqueness metrics are computed by the backend dataset profiler. Custom column-level rule definitions and issue assignment workflows await dedicated backend endpoints."
-            requiredContract="Requires backend endpoints: /api/v1/ingestion/quality/rules and /api/v1/ingestion/quality/issues"
-          />
+
+          {(tab === 'quality' || tab === 'quality-rules') && (
+            <div className="space-y-4">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  createRuleMut.mutate()
+                }}
+                className="rounded-lg border border-[#E7ECF2] dark:border-white/10 bg-white dark:bg-[#101A2B] p-4 space-y-3 text-xs"
+              >
+                <div className="font-semibold text-[#172033] dark:text-white">Create Column Quality Rule</div>
+                <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
+                  <input
+                    required
+                    placeholder="Rule name (e.g. Non-negative Sales)"
+                    value={ruleForm.name}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, name: e.target.value }))}
+                    className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                  />
+                  <input
+                    required
+                    placeholder="Column name (e.g. gross_sales_kes)"
+                    value={ruleForm.column_name}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, column_name: e.target.value }))}
+                    className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                  />
+                  <select
+                    value={ruleForm.rule_type}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, rule_type: e.target.value as any }))}
+                    className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                  >
+                    <option value="NOT_NULL">Not Null</option>
+                    <option value="NUMERIC_RANGE">Numeric Range</option>
+                    <option value="REGEX">Regex Match</option>
+                    <option value="ALLOWED_VALUES">Allowed Values</option>
+                    <option value="UNIQUE">Unique</option>
+                  </select>
+                  <select
+                    value={ruleForm.severity}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, severity: e.target.value as any }))}
+                    className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5"
+                  >
+                    <option value="HIGH">High Severity</option>
+                    <option value="MEDIUM">Medium Severity</option>
+                    <option value="LOW">Low Severity</option>
+                  </select>
+                </div>
+
+                {ruleForm.rule_type === 'NUMERIC_RANGE' && (
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      placeholder="Min value (optional)"
+                      value={ruleForm.min}
+                      onChange={(e) => setRuleForm((f) => ({ ...f, min: e.target.value }))}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                    />
+                    <input
+                      type="number"
+                      placeholder="Max value (optional)"
+                      value={ruleForm.max}
+                      onChange={(e) => setRuleForm((f) => ({ ...f, max: e.target.value }))}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                    />
+                  </div>
+                )}
+                {ruleForm.rule_type === 'REGEX' && (
+                  <input
+                    required
+                    placeholder="Regex pattern (e.g. ^AQV-\\d+$)"
+                    value={ruleForm.pattern}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, pattern: e.target.value }))}
+                    className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                  />
+                )}
+                {ruleForm.rule_type === 'ALLOWED_VALUES' && (
+                  <input
+                    required
+                    placeholder="Comma-separated allowed values (e.g. Completed, Pending, Refunded)"
+                    value={ruleForm.allowed_values}
+                    onChange={(e) => setRuleForm((f) => ({ ...f, allowed_values: e.target.value }))}
+                    className="w-full rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2.5 py-1.5 outline-none"
+                  />
+                )}
+
+                <div className="flex justify-end">
+                  <button
+                    type="submit"
+                    disabled={createRuleMut.isPending}
+                    className="rounded bg-[#0095D4] text-white px-3 py-1.5 font-semibold disabled:opacity-50"
+                  >
+                    {createRuleMut.isPending ? 'Saving...' : 'Add Quality Rule'}
+                  </button>
+                </div>
+              </form>
+
+              <ChartContainer title="Configured Quality Rules" subtitle="Evaluate rules against live tenant records">
+                <DataTable
+                  columns={[
+                    { key: 'name', label: 'Rule' },
+                    { key: 'column', label: 'Column' },
+                    { key: 'type', label: 'Type' },
+                    { key: 'pass', label: 'Pass Rate', align: 'right' },
+                    { key: 'violations', label: 'Violations', align: 'right' },
+                    { key: 'actions', label: 'Actions', align: 'right' },
+                  ]}
+                  rows={(qualityRulesQ.data?.items || []).map((r: any) => ({
+                    name: <span className="font-medium">{r.name}</span>,
+                    column: <span className="font-mono text-[11px]">{r.column_name}</span>,
+                    type: <span className="text-[11px] text-[#718096]">{r.rule_type}</span>,
+                    pass: (
+                      <span className="tabular-nums font-semibold">
+                        {r.last_pass_rate != null ? `${r.last_pass_rate}%` : '—'}
+                      </span>
+                    ),
+                    violations: <span className="tabular-nums">{r.last_violation_count ?? 0}</span>,
+                    actions: (
+                      <div className="inline-flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => evaluateRuleMut.mutate(r.id)}
+                          className="text-[#0095D4] hover:underline font-medium"
+                        >
+                          Run Check
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteRuleMut.mutate(r.id)}
+                          className="text-rose-500 hover:underline"
+                        >
+                          Delete
+                        </button>
+                      </div>
+                    ),
+                  }))}
+                  emptyTitle="No custom quality rules yet"
+                  emptyDescription="Create a column rule above and click Run Check to evaluate it."
+                />
+              </ChartContainer>
+            </div>
+          )}
+
+          {(tab === 'quality' || tab === 'quality-issues') && (
+            <ChartContainer title="Quality Issues Workflow" subtitle="Track, assign, and resolve rule violations">
+              <DataTable
+                columns={[
+                  { key: 'title', label: 'Issue' },
+                  { key: 'column', label: 'Column' },
+                  { key: 'affected', label: 'Affected Rows', align: 'right' },
+                  { key: 'status', label: 'Status' },
+                  { key: 'assignee', label: 'Assignee' },
+                  { key: 'actions', label: 'Actions', align: 'right' },
+                ]}
+                rows={(qualityIssuesQ.data?.items || []).map((iss: any) => ({
+                  title: <span className="font-medium">{iss.title}</span>,
+                  column: <span className="font-mono text-[11px]">{iss.column_name}</span>,
+                  affected: <span className="tabular-nums">{iss.affected_rows.toLocaleString()}</span>,
+                  status: (
+                    <select
+                      value={iss.status}
+                      onChange={(e) => updateIssueMut.mutate({ id: iss.id, body: { status: e.target.value } })}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-0.5 text-[11px]"
+                    >
+                      <option value="OPEN">OPEN</option>
+                      <option value="IN_PROGRESS">IN_PROGRESS</option>
+                      <option value="RESOLVED">RESOLVED</option>
+                      <option value="DISMISSED">DISMISSED</option>
+                    </select>
+                  ),
+                  assignee: (
+                    <input
+                      defaultValue={iss.assignee_email || ''}
+                      placeholder="owner@company.com"
+                      onBlur={(e) => {
+                        if (e.target.value !== (iss.assignee_email || '')) {
+                          updateIssueMut.mutate({ id: iss.id, body: { assignee_email: e.target.value } })
+                        }
+                      }}
+                      className="rounded border border-[#E7ECF2] dark:border-white/10 bg-[#F7F9FC] dark:bg-[#0B1220] px-2 py-0.5 text-[11px] w-40 outline-none"
+                    />
+                  ),
+                  actions: (
+                    <button
+                      type="button"
+                      onClick={() => deleteIssueMut.mutate(iss.id)}
+                      className="text-rose-500 hover:underline text-[11px]"
+                    >
+                      Remove
+                    </button>
+                  ),
+                }))}
+                emptyTitle="No quality issues open"
+                emptyDescription="Issues appear automatically when a quality rule check detects violations."
+              />
+            </ChartContainer>
+          )}
         </div>
       )}
 

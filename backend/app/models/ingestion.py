@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from decimal import Decimal
 
-from sqlalchemy import DateTime, Index, Integer, JSON, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, Index, Integer, JSON, Numeric, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, IdMixin, SoftDeleteMixin, TenantMixin, TimestampMixin, fk
@@ -67,3 +67,40 @@ class IngestedRecord(Base, IdMixin, TimestampMixin, TenantMixin):
     raw_payload: Mapped[dict] = mapped_column(JSON, default=dict)
     normalized_payload: Mapped[dict] = mapped_column(JSON, default=dict)
     validation_status: Mapped[str] = mapped_column(String(16), default="VALID")  # VALID | DUPLICATE | INVALID
+
+
+class DataQualityRule(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "data_quality_rules"
+    __table_args__ = (
+        Index("ix_dq_rules_business", "business_id"),
+    )
+
+    dataset_id: Mapped[uuid.UUID | None] = fk("bi_datasets.id", nullable=True, ondelete="SET NULL")
+    name: Mapped[str] = mapped_column(String(140))
+    column_name: Mapped[str] = mapped_column(String(100))
+    rule_type: Mapped[str] = mapped_column(String(32))  # NOT_NULL | NUMERIC_RANGE | REGEX | ALLOWED_VALUES | UNIQUE
+    params_json: Mapped[dict] = mapped_column(JSON, default=dict)
+    severity: Mapped[str] = mapped_column(String(16), default="MEDIUM")  # HIGH | MEDIUM | LOW
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    last_evaluated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_pass_rate: Mapped[Decimal | None] = mapped_column(Numeric(5, 2), nullable=True)
+    last_violation_count: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DataQualityIssue(Base, IdMixin, TimestampMixin, TenantMixin):
+    __tablename__ = "data_quality_issues"
+    __table_args__ = (
+        Index("ix_dq_issues_business_status", "business_id", "status"),
+    )
+
+    rule_id: Mapped[uuid.UUID | None] = fk("data_quality_rules.id", nullable=True, ondelete="SET NULL")
+    dataset_id: Mapped[uuid.UUID | None] = fk("bi_datasets.id", nullable=True, ondelete="SET NULL")
+    title: Mapped[str] = mapped_column(String(180))
+    column_name: Mapped[str] = mapped_column(String(100))
+    severity: Mapped[str] = mapped_column(String(16), default="MEDIUM")  # HIGH | MEDIUM | LOW
+    status: Mapped[str] = mapped_column(String(20), default="OPEN")  # OPEN | IN_PROGRESS | RESOLVED | DISMISSED
+    affected_rows: Mapped[int] = mapped_column(Integer, default=0)
+    sample_values: Mapped[list] = mapped_column(JSON, default=list)
+    assignee_email: Mapped[str | None] = mapped_column(String(180), nullable=True)
+    resolution_note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
