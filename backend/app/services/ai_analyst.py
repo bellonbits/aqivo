@@ -18,7 +18,15 @@ def answer_financial_question(
 ) -> dict[str, Any]:
     stmts = compute_financial_statements(db, business_id)
     sales = compute_sales_intelligence(db, business_id, days=90)
+    if sales["total_sales"] == 0:
+        all_sales = compute_sales_intelligence(db, business_id, days=0)
+        if all_sales["total_sales"] > 0:
+            sales = all_sales
     expenses = compute_expense_intelligence(db, business_id, days=90)
+    if expenses["total_expenses"] == 0:
+        all_exp = compute_expense_intelligence(db, business_id, days=0)
+        if all_exp["total_expenses"] > 0:
+            expenses = all_exp
     forecast = compute_forecast(db, business_id, horizon_months=6, scenario="base")
     risks = compute_risk_alerts(db, business_id)
 
@@ -60,20 +68,25 @@ def answer_financial_question(
             f"{forecast['projected_net_cash_flow']:,.2f}."
         )
         recommendations.append("Compare base, optimistic (+15%), and pessimistic (-15%) scenarios before committing fixed CapEx.")
-    elif any(k in q_lower for k in ("sale", "revenue", "growth", "product", "channel")):
+    elif any(k in q_lower for k in ("sale", "revenue", "reveu", "revnue", "growth", "product", "channel", "income", "turnover")):
         top_rev = sales["by_category"][0] if sales["by_category"] else None
         top_txt = f"{top_rev['category']} ({top_rev['amount']:,.2f})" if top_rev else "N/A"
+        win_label = f"{sales['window_days']}-day" if sales.get("window_days") else "All-time"
         answer = (
-            f"90-day sales total {sales['total_sales']:,.2f} ({sales['growth_pct']:+.1f}% vs prior period) "
+            f"{win_label} sales total {sales['total_sales']:,.2f} ({sales['growth_pct']:+.1f}% vs prior period) "
             f"across {sales['transaction_count']} transactions (average ticket {sales['average_ticket']:,.2f}). "
             f"Top revenue driver: {top_txt}."
         )
         recommendations.append("Double down on your highest-converting category while diversifying concentrated revenue streams.")
     else:
+        eff_rev = pnl["total_revenue"] if pnl["total_revenue"] > 0 else sales["total_sales"]
+        eff_exp = pnl["operating_expenses"] if pnl["operating_expenses"] > 0 else expenses["total_expenses"]
+        eff_net = round(eff_rev - eff_exp, 2)
+        eff_margin = round((eff_net / eff_rev) * 100, 1) if eff_rev > 0 else 0.0
         answer = (
-            f"Executive Summary: Total revenue is {pnl['total_revenue']:,.2f}, operating expenses are "
-            f"{pnl['operating_expenses']:,.2f}, and net profit is {pnl['net_profit']:,.2f} "
-            f"(net margin {ratios['net_margin_pct']}%, gross margin {ratios['gross_margin_pct']}%). "
+            f"Executive Summary: Total revenue is {eff_rev:,.2f}, operating expenses are "
+            f"{eff_exp:,.2f}, and net profit is {eff_net:,.2f} "
+            f"(net margin {eff_margin}%, gross margin {ratios['gross_margin_pct']}%). "
             f"6-month projected net cash flow is {forecast['projected_net_cash_flow']:,.2f}."
         )
         if risks:

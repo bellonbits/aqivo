@@ -866,19 +866,24 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
             .limit(1)
         )
 
-    records = list(
-        db.scalars(
-            select(IngestedRecord).where(
-                IngestedRecord.business_id == ctx.business_id,
-                IngestedRecord.validation_status == "VALID",
-                *(
-                    [IngestedRecord.record_type == target_ds.record_type_filter]
-                    if target_ds and target_ds.record_type_filter
-                    else []
-                ),
-            ).limit(3000)
-        ).all()
-    )
+    if target_ds:
+        loaded = _load_dataset_records(
+            db,
+            ctx.business_id,
+            target_ds.record_type_filter,
+            limit=3000,
+            import_job_id=(target_ds.profile_json or {}).get("import_job_id"),
+        )
+        records = [r for r in loaded if r.validation_status == "VALID"]
+    else:
+        records = list(
+            db.scalars(
+                select(IngestedRecord).where(
+                    IngestedRecord.business_id == ctx.business_id,
+                    IngestedRecord.validation_status == "VALID",
+                ).limit(3000)
+            ).all()
+        )
 
     rev = 0.0
     exp = 0.0
@@ -925,20 +930,37 @@ def ask_semantic_ai(body: SemanticAskIn, ctx: TenantContext = Depends(require("f
         recommendations.append("Validate findings against the double-entry ledger in Financial Reconciliation.")
 
     matched_metrics = [m.metric_key for m in metrics if m.metric_key in body.question.lower() or m.name.lower() in body.question.lower()]
-    executed_sql = (
-        "SELECT record_type, category, SUM(amount) AS total_amount "
+    ds_sql = ((ds_ai or {}).get("query_result") or {}).get("generated_sql") or {}
+    executed_sql = ds_sql.get("sql") or (
+        "SELECT category, SUM(COALESCE(NULLIF(normalized_payload->>'recognized_revenue','')::numeric, "
+        "NULLIF(normalized_payload->>'gross_sales_kes','')::numeric, amount, 0)) AS total_revenue "
         "FROM ingested_records WHERE business_id = :tenant_id AND validation_status = 'VALID' "
-        "GROUP BY record_type, category"
+        "GROUP BY category ORDER BY total_revenue DESC"
     )
     audit(db, "analytics.ai.ask", user_id=ctx.user.id, business_id=ctx.business_id, resource_type="ai_analyst", meta={"question": body.question[:120]})
     db.commit()
     latency_ms = max(1, int((time.perf_counter() - t0) * 1000))
 
+    q_low = body.question.lower()
+    use_ds_answer = bool(
+        ds_ai
+        and (
+            rev == 0
+            or any(
+                k in q_low
+                for k in (
+                    "region", "product", "channel", "segment", "trend", "dataset",
+                    "compare", "analyse", "analyze", "reven", "reveu", "sale", "top", "category",
+                )
+            )
+        )
+    )
+
     return {
         "question": body.question,
         "factual_observation": (
             ds_ai["answer"]
-            if ds_ai and (rev == 0 or any(k in body.question.lower() for k in ("region", "product", "channel", "segment", "trend", "dataset", "compare", "analyse", "analyze")))
+            if use_ds_answer
             else f"Computed across {len(records)} verified tenant records: Recognized Revenue = {rev:,.2f}, Expenses = {exp:,.2f}, Net = {profit:,.2f} (Margin {margin}%)."
         ),
         "dataset_context": {"id": str(target_ds.id), "name": target_ds.name, "version": target_ds.version} if target_ds else None,
